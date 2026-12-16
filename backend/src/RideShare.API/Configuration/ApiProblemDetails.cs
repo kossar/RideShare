@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using RideShare.Application.DTOs.Common;
 
 namespace RideShare.API.Configuration;
@@ -156,6 +157,102 @@ public static class ApiProblemDetails
     }
 
     /// <summary>
+    /// Detects request body / multipart length limit errors captured in <paramref name="modelState"/>
+    /// by MVC form model binders so they return <c>413 Payload Too Large</c> instead of <c>400</c>.
+    /// </summary>
+    public static ProblemDetails? TryCreateFormSizeLimitProblem(
+        HttpContext httpContext,
+        ModelStateDictionary modelState)
+    {
+        foreach (var entry in modelState.Values)
+        {
+            foreach (var error in entry.Errors)
+            {
+                if (error.Exception is BadHttpRequestException badRequestEx
+                    && badRequestEx.StatusCode == StatusCodes.Status413PayloadTooLarge)
+                {
+                    return Create(
+                        httpContext,
+                        StatusCodes.Status413PayloadTooLarge,
+                        GetDefaultTitle(StatusCodes.Status413PayloadTooLarge),
+                        errorCode: ApiErrorCodes.PayloadTooLarge);
+                }
+
+                if (error.Exception is InvalidDataException invalidDataEx
+                    && IsPayloadTooLargeMessage(invalidDataEx.Message))
+                {
+                    return Create(
+                        httpContext,
+                        StatusCodes.Status413PayloadTooLarge,
+                        GetDefaultTitle(StatusCodes.Status413PayloadTooLarge),
+                        errorCode: ApiErrorCodes.PayloadTooLarge);
+                }
+
+                if (!string.IsNullOrEmpty(error.ErrorMessage) && IsPayloadTooLargeMessage(error.ErrorMessage))
+                {
+                    return Create(
+                        httpContext,
+                        StatusCodes.Status413PayloadTooLarge,
+                        GetDefaultTitle(StatusCodes.Status413PayloadTooLarge),
+                        errorCode: ApiErrorCodes.PayloadTooLarge);
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Creates, enriches, and writes a <see cref="ProblemDetails"/> response for an unhandled exception,
+    /// preserving client error status codes from <see cref="BadHttpRequestException"/> and multipart
+    /// <see cref="InvalidDataException"/> while hiding internal failure details on 500 responses.
+    /// </summary>
+    public static Task WriteExceptionProblemAsync(
+        HttpContext httpContext,
+        Exception? exception,
+        CancellationToken cancellationToken = default)
+    {
+        var (statusCode, title, errorCode) = ResolveExceptionProblem(httpContext, exception);
+        return WriteProblemAsync(httpContext, statusCode, title, errorCode, cancellationToken: cancellationToken);
+    }
+
+    internal static (int StatusCode, string Title, string ErrorCode) ResolveExceptionProblem(
+        HttpContext httpContext,
+        Exception? exception)
+    {
+        if (exception is BadHttpRequestException badRequestEx)
+        {
+            var statusCode = badRequestEx.StatusCode is >= 400 and < 500
+                ? badRequestEx.StatusCode
+                : StatusCodes.Status400BadRequest;
+            return (statusCode, GetDefaultTitle(statusCode), GetDefaultCode(statusCode));
+        }
+
+        if (exception is InvalidDataException invalidDataEx && IsMultipartOrFormException(httpContext, invalidDataEx))
+        {
+            var statusCode = IsPayloadTooLargeMessage(invalidDataEx.Message)
+                ? StatusCodes.Status413PayloadTooLarge
+                : StatusCodes.Status400BadRequest;
+            return (statusCode, GetDefaultTitle(statusCode), GetDefaultCode(statusCode));
+        }
+
+        return (
+            StatusCodes.Status500InternalServerError,
+            GetDefaultTitle(StatusCodes.Status500InternalServerError),
+            ApiErrorCodes.InternalError);
+    }
+
+    private static bool IsPayloadTooLargeMessage(string? message) =>
+        !string.IsNullOrEmpty(message)
+        && (message.Contains("Multipart body length limit", StringComparison.OrdinalIgnoreCase)
+            || message.Contains("Request body too large", StringComparison.OrdinalIgnoreCase));
+
+    private static bool IsMultipartOrFormException(HttpContext httpContext, InvalidDataException exception) =>
+        httpContext.Request.HasFormContentType
+        || (httpContext.Request.ContentType?.StartsWith("multipart/", StringComparison.OrdinalIgnoreCase) ?? false)
+        || exception.Source is "Microsoft.AspNetCore.Http" or "Microsoft.AspNetCore.WebUtilities";
+
+    /// <summary>
     /// Creates an <see cref="ActionResult"/> that writes <paramref name="problem"/> with
     /// <c>application/problem+json</c> media type regardless of controller <c>[Produces]</c> filters.
     /// </summary>
@@ -173,6 +270,7 @@ public static class ApiProblemDetails
         StatusCodes.Status404NotFound => "https://tools.ietf.org/html/rfc9110#section-15.5.5",
         StatusCodes.Status405MethodNotAllowed => "https://tools.ietf.org/html/rfc9110#section-15.5.6",
         StatusCodes.Status409Conflict => "https://tools.ietf.org/html/rfc9110#section-15.5.10",
+        StatusCodes.Status413PayloadTooLarge => "https://tools.ietf.org/html/rfc9110#section-15.5.14",
         StatusCodes.Status415UnsupportedMediaType => "https://tools.ietf.org/html/rfc9110#section-15.5.16",
         StatusCodes.Status423Locked => "https://tools.ietf.org/html/rfc4918#section-11.3",
         StatusCodes.Status429TooManyRequests => "https://tools.ietf.org/html/rfc6585#section-4",
@@ -191,6 +289,7 @@ public static class ApiProblemDetails
         StatusCodes.Status404NotFound => "The requested resource was not found.",
         StatusCodes.Status405MethodNotAllowed => "The HTTP method is not allowed for this endpoint.",
         StatusCodes.Status409Conflict => "A conflict occurred while processing the request.",
+        StatusCodes.Status413PayloadTooLarge => "The request payload is too large.",
         StatusCodes.Status415UnsupportedMediaType => "The request media type is not supported.",
         StatusCodes.Status423Locked => "Account is locked.",
         StatusCodes.Status429TooManyRequests => "Too many requests. Please try again later.",
@@ -209,6 +308,7 @@ public static class ApiProblemDetails
         StatusCodes.Status404NotFound => ApiErrorCodes.NotFound,
         StatusCodes.Status405MethodNotAllowed => ApiErrorCodes.MethodNotAllowed,
         StatusCodes.Status409Conflict => ApiErrorCodes.Conflict,
+        StatusCodes.Status413PayloadTooLarge => ApiErrorCodes.PayloadTooLarge,
         StatusCodes.Status415UnsupportedMediaType => ApiErrorCodes.UnsupportedMediaType,
         StatusCodes.Status423Locked => ApiErrorCodes.AccountLocked,
         StatusCodes.Status429TooManyRequests => ApiErrorCodes.RateLimitExceeded,

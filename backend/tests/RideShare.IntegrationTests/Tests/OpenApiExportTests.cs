@@ -284,6 +284,21 @@ public class OpenApiExportTests : IClassFixture<RideShareWebApplicationFactory>
 
         // Explicit chat read-receipt endpoint exists
         var paths = root.GetProperty("paths");
+
+        // Account_UploadAvatar requires multipart 'file' and declares 413/415 ProblemDetails responses
+        var uploadAvatarOp = paths.GetProperty("/api/v1/Account/Avatar").GetProperty("post");
+        var uploadAvatarSchema = uploadAvatarOp
+            .GetProperty("requestBody")
+            .GetProperty("content")
+            .GetProperty("multipart/form-data")
+            .GetProperty("schema");
+        uploadAvatarSchema.GetProperty("required")
+            .EnumerateArray()
+            .Select(e => e.GetString())
+            .Should().Contain("file");
+        var uploadAvatarResponses = uploadAvatarOp.GetProperty("responses");
+        uploadAvatarResponses.TryGetProperty("413", out _).Should().BeTrue();
+        uploadAvatarResponses.TryGetProperty("415", out _).Should().BeTrue();
         var expectedAdFilterQueryParams = new[]
         {
             "page",

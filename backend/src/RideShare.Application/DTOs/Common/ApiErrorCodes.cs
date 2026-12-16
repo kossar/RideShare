@@ -22,6 +22,7 @@ public static class ApiErrorCodes
     public const string AlreadyCancelled = "already_cancelled";
     public const string AlreadyCompleted = "already_completed";
     public const string AlreadyNoShow = "already_no_show";
+    public const string PayloadTooLarge = "payload_too_large";
     public const string UnsupportedMediaType = "unsupported_media_type";
     public const string RateLimitExceeded = "rate_limit_exceeded";
     public const string NoShowCooldown = "no_show_cooldown";
@@ -58,6 +59,7 @@ public sealed record ApiErrorCode
     public static readonly ApiErrorCode AlreadyCancelled = new(ApiErrorCodes.AlreadyCancelled);
     public static readonly ApiErrorCode AlreadyCompleted = new(ApiErrorCodes.AlreadyCompleted);
     public static readonly ApiErrorCode AlreadyNoShow = new(ApiErrorCodes.AlreadyNoShow);
+    public static readonly ApiErrorCode PayloadTooLarge = new(ApiErrorCodes.PayloadTooLarge);
     public static readonly ApiErrorCode UnsupportedMediaType = new(ApiErrorCodes.UnsupportedMediaType);
     public static readonly ApiErrorCode RateLimitExceeded = new(ApiErrorCodes.RateLimitExceeded);
     public static readonly ApiErrorCode NoShowCooldown = new(ApiErrorCodes.NoShowCooldown);

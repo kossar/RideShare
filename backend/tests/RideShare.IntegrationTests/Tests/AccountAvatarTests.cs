@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
+using System.Text.Json;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -194,6 +195,53 @@ public class AccountAvatarTests : IClassFixture<RideShareWebApplicationFactory>
     }
 
     [Fact]
+    public async Task UploadAvatar_RejectsPayloadExceedingRequestSizeLimit_With413ProblemDetails()
+    {
+        using var client = CreateClient();
+        var email = $"avatar-too-large-{Guid.NewGuid():N}@rideshare.ee";
+        var (token, _) = await RegisterAndConfirmUserAsync(client, email);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+        var oversizedBytes = new byte[(10 * 1024 * 1024) + 1024];
+        oversizedBytes[0] = 0xFF;
+        oversizedBytes[1] = 0xD8;
+        oversizedBytes[2] = 0xFF;
+        using var oversizedForm = CreateFileContent(oversizedBytes, "oversized-camera-photo.jpg", "image/jpeg");
+
+        var response = await client.PostAsync("api/v1/Account/Avatar", oversizedForm);
+        var json = await AssertProblemDetailsAsync(response, HttpStatusCode.RequestEntityTooLarge, ApiErrorCodes.PayloadTooLarge);
+        json.GetProperty("title").GetString().Should().Be("The request payload is too large.");
+    }
+
+    [Fact]
+    public async Task UploadAvatar_RejectsMalformedMultipartAndUnsupportedMediaType_With400And415ProblemDetails()
+    {
+        using var client = CreateClient();
+        var email = $"avatar-malformed-{Guid.NewGuid():N}@rideshare.ee";
+        var (token, _) = await RegisterAndConfirmUserAsync(client, email);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+        // 1. Multipart request missing boundary
+        using var missingBoundaryContent = new ByteArrayContent(Encoding.UTF8.GetBytes("not-a-valid-multipart-body"));
+        missingBoundaryContent.Headers.ContentType = new MediaTypeHeaderValue("multipart/form-data");
+        var missingBoundaryResp = await client.PostAsync("api/v1/Account/Avatar", missingBoundaryContent);
+        await AssertProblemDetailsAsync(missingBoundaryResp, HttpStatusCode.BadRequest, ApiErrorCodes.ValidationFailed);
+
+        // 2. Truncated multipart body with boundary
+        using var truncatedMultipart = new ByteArrayContent(Encoding.UTF8.GetBytes("--test-boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.jpg\"\r\n\r\npartial"));
+        var multipartHeader = new MediaTypeHeaderValue("multipart/form-data");
+        multipartHeader.Parameters.Add(new NameValueHeaderValue("boundary", "test-boundary"));
+        truncatedMultipart.Headers.ContentType = multipartHeader;
+        var truncatedResp = await client.PostAsync("api/v1/Account/Avatar", truncatedMultipart);
+        await AssertProblemDetailsAsync(truncatedResp, HttpStatusCode.BadRequest, ApiErrorCodes.ValidationFailed);
+
+        // 3. Unsupported Content-Type (application/json instead of multipart/form-data)
+        using var jsonContent = new StringContent("{}", Encoding.UTF8, "application/json");
+        var unsupportedResp = await client.PostAsync("api/v1/Account/Avatar", jsonContent);
+        await AssertProblemDetailsAsync(unsupportedResp, HttpStatusCode.UnsupportedMediaType, ApiErrorCodes.UnsupportedMediaType);
+    }
+
+    [Fact]
     public async Task DeleteProfile_CleansUpStoredAvatarFile()
     {
         using var client = CreateClient();
@@ -248,5 +296,26 @@ public class AccountAvatarTests : IClassFixture<RideShareWebApplicationFactory>
         ms.Write(payload, 0, payload.Length);
         ms.Write(jpegBytes, 2, jpegBytes.Length - 2);
         return ms.ToArray();
+    }
+
+    private static async Task<JsonElement> AssertProblemDetailsAsync(
+        HttpResponseMessage response,
+        HttpStatusCode expectedStatus,
+        string expectedCode)
+    {
+        response.StatusCode.Should().Be(expectedStatus);
+        response.Content.Headers.ContentType?.MediaType.Should().Be("application/problem+json");
+
+        var json = await response.Content.ReadFromJsonAsync<JsonElement>();
+        json.ValueKind.Should().Be(JsonValueKind.Object);
+        json.GetProperty("status").GetInt32().Should().Be((int)expectedStatus);
+        json.GetProperty("type").GetString().Should().StartWith("https://");
+        json.GetProperty("title").GetString().Should().NotBeNullOrWhiteSpace();
+        json.GetProperty("instance").GetString().Should().StartWith("/");
+        json.GetProperty("traceId").GetString().Should().NotBeNullOrWhiteSpace();
+        json.GetProperty("correlationId").GetString().Should().NotBeNullOrWhiteSpace();
+        json.GetProperty("code").GetString().Should().Be(expectedCode);
+
+        return json;
     }
 }

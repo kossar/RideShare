@@ -8,6 +8,7 @@ using Asp.Versioning;
 using Asp.Versioning.ApiExplorer;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
@@ -308,6 +309,14 @@ builder.Services.AddControllers(options =>
 {
     options.InvalidModelStateResponseFactory = context =>
     {
+        var payloadTooLargeProblem = ApiProblemDetails.TryCreateFormSizeLimitProblem(
+            context.HttpContext,
+            context.ModelState);
+        if (payloadTooLargeProblem != null)
+        {
+            return ApiProblemDetails.ToActionResult(payloadTooLargeProblem);
+        }
+
         var factory = context.HttpContext.RequestServices.GetRequiredService<ProblemDetailsFactory>();
         var problemDetails = factory.CreateValidationProblemDetails(
             context.HttpContext,
@@ -492,12 +501,11 @@ app.UseExceptionHandler(exceptionApp =>
 {
     exceptionApp.Run(async context =>
     {
-        await ApiProblemDetails.WriteProblemAsync(
+        var exception = context.Features.Get<IExceptionHandlerFeature>()?.Error;
+        await ApiProblemDetails.WriteExceptionProblemAsync(
             context,
-            StatusCodes.Status500InternalServerError,
-            "An unexpected error occurred.",
-            ApiErrorCodes.InternalError,
-            cancellationToken: context.RequestAborted);
+            exception,
+            context.RequestAborted);
     });
 });
 
