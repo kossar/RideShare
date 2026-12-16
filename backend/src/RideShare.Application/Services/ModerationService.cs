@@ -321,14 +321,12 @@ public class ModerationService : IModerationService
 
                     if (accusedUserId.HasValue)
                     {
-                        var remainingCount = await _unitOfWork.Transports.GetConfirmedNoShowCountInWindowAsync(
+                        await NoShowPolicyHelper.ClearCooldownIfBelowThresholdsAsync(
+                            _unitOfWork.Transports,
+                            _unitOfWork.Users,
                             accusedUserId.Value,
-                            utcNow - NoShowPolicyHelper.RollingWindow,
+                            utcNow,
                             ct);
-                        if (remainingCount < NoShowPolicyHelper.CooldownThreshold)
-                        {
-                            await _unitOfWork.Users.SetNoShowCooldownUntilAsync(accusedUserId.Value, null, ct);
-                        }
 
                         notifyUserId = accusedUserId.Value;
                         relatedTransportId = report.TransportId.Value;

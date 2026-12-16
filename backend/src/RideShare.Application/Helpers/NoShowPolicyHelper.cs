@@ -43,4 +43,37 @@ public static class NoShowPolicyHelper
                 ["untilUtc"] = $"{cooldownUntil:yyyy-MM-dd HH:mm} UTC"
             });
     }
+
+    /// <summary>
+    /// Clears a user's cooldown only when both rolling confirmed no-shows and rolling
+    /// late cancellations are below their respective thresholds.
+    /// </summary>
+    public static async Task ClearCooldownIfBelowThresholdsAsync(
+        ITransportRepository transports,
+        IUserRepository users,
+        Guid userId,
+        DateTime utcNow,
+        CancellationToken cancellationToken = default)
+    {
+        var windowStartUtc = utcNow - RollingWindow;
+        var confirmedNoShowCount = await transports.GetConfirmedNoShowCountInWindowAsync(
+            userId,
+            windowStartUtc,
+            cancellationToken);
+        if (confirmedNoShowCount >= CooldownThreshold)
+        {
+            return;
+        }
+
+        var lateCancellationCount = await transports.GetLateCancellationCountInWindowAsync(
+            userId,
+            windowStartUtc,
+            cancellationToken);
+        if (lateCancellationCount >= LateCancellationCooldownThreshold)
+        {
+            return;
+        }
+
+        await users.SetNoShowCooldownUntilAsync(userId, null, cancellationToken);
+    }
 }

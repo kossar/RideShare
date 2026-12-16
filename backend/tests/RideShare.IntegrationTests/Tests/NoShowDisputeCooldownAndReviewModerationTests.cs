@@ -1091,4 +1091,100 @@ public class NoShowDisputeCooldownAndReviewModerationTests : IClassFixture<RideS
         (await blockedNeedResp.Content.ReadFromJsonAsync<ProblemDetails>())!
             .Extensions["code"]?.ToString().Should().Be("no_show_cooldown");
     }
+
+    [Fact]
+    public async Task DisputingOrDismissingNoShow_WhenRollingLateCancellationsAtOrAboveThreshold_PreservesActiveCooldown()
+    {
+        using var offender = CreateClient();
+        using var counterpart = CreateClient();
+        using var victim = CreateClient();
+        using var admin = CreateClient();
+
+        await RegisterWithIdAsync(offender, $"preserve-off-{Guid.NewGuid():N}@rideshare.ee", "Kalle", "Kivi");
+        await RegisterWithIdAsync(counterpart, $"preserve-cp-{Guid.NewGuid():N}@rideshare.ee", "Liis", "Lepp");
+        await RegisterWithIdAsync(victim, $"preserve-vic-{Guid.NewGuid():N}@rideshare.ee", "Mati", "Mets");
+        await PromoteAdminAndLoginAsync(admin, $"preserve-adm-{Guid.NewGuid():N}@rideshare.ee");
+
+        // Create and accept a separate ride before triggering the late-cancellation cooldown
+        var victimOffer = await (await offender.PostAsJsonAsync("api/v1/TransportOffers", BuildOfferPayload(DateTime.UtcNow.AddHours(2))))
+            .Content.ReadFromJsonAsync<TransportOfferModel>();
+        var victimMatch = await (await victim.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{victimOffer!.Id}",
+            new RequestForOfferRequest { PersonCount = 1 }))
+            .Content.ReadFromJsonAsync<TransportMatchModel>();
+        (await offender.PostAsync($"api/v1/Transports/{victimMatch!.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Trigger 3 rolling late cancellations (<24h Accepted) -> imposes active cooldown
+        for (var i = 0; i < 3; i++)
+        {
+            var offerResp = await offender.PostAsJsonAsync(
+                "api/v1/TransportOffers",
+                BuildOfferPayload(DateTime.UtcNow.AddHours(6 + (i * 4))));
+            offerResp.StatusCode.Should().Be(HttpStatusCode.Created);
+            var offer = (await offerResp.Content.ReadFromJsonAsync<TransportOfferModel>())!;
+            var matchResp = await counterpart.PostAsJsonAsync(
+                $"api/v1/Transports/request-for-offer/{offer.Id}",
+                new RequestForOfferRequest { PersonCount = 1 });
+            matchResp.StatusCode.Should().Be(HttpStatusCode.Created);
+            var match = (await matchResp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+            (await offender.PostAsync($"api/v1/Transports/{match.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+            (await offender.PostAsJsonAsync(
+                $"api/v1/Transports/{match.Id}/cancel",
+                new CancelTransportRequest { Reason = $"Late cancel {i + 1}" }))
+                .StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        var profileAfterLateCancels = await (await offender.GetAsync("api/v1/Account/Profile"))
+            .Content.ReadFromJsonAsync<UserProfile>();
+        var originalCooldown = profileAfterLateCancels!.NoShowCooldownUntilUtc;
+        originalCooldown.Should().NotBeNull();
+        originalCooldown!.Value.Should().BeAfter(DateTime.UtcNow.AddDays(6));
+
+        // Backdate the separate accepted ride and have victim report a single no-show
+        await BackdateOfferAsync(victimOffer.Id, DateTime.UtcNow.AddHours(-2));
+        (await victim.PostAsJsonAsync(
+            $"api/v1/Transports/{victimMatch.Id}/no-show",
+            new ReportNoShowRequest { Reason = "Driver did not arrive" }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // 1. Disputing the no-show (0 remaining confirmed no-shows) must preserve the late-cancellation cooldown
+        (await offender.PostAsJsonAsync(
+            $"api/v1/Transports/{victimMatch.Id}/dispute-no-show",
+            new DisputeNoShowRequest { Reason = "Passenger was at the wrong pickup point" }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var profileAfterDispute = await (await offender.GetAsync("api/v1/Account/Profile"))
+            .Content.ReadFromJsonAsync<UserProfile>();
+        profileAfterDispute!.NoShowCooldownUntilUtc.Should().NotBeNull();
+        profileAfterDispute.NoShowCooldownUntilUtc!.Value.Should().BeCloseTo(originalCooldown.Value, TimeSpan.FromSeconds(1));
+
+        var blockedAfterDispute = await offender.PostAsJsonAsync("api/v1/TransportOffers", BuildOfferPayload(DateTime.UtcNow.AddDays(4)));
+        blockedAfterDispute.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await blockedAfterDispute.Content.ReadFromJsonAsync<ProblemDetails>())!
+            .Extensions["code"]?.ToString().Should().Be("no_show_cooldown");
+
+        // 2. Admin dismissing the no-show report must restore Completed while preserving the late-cancellation cooldown
+        var reports = await (await admin.GetAsync("api/v1/Admin/reports?status=Open&category=NoShow"))
+            .Content.ReadFromJsonAsync<PagedResult<ReportModel>>();
+        var report = reports!.Items.Single(r => r.TransportId == victimMatch.Id);
+
+        (await admin.PostAsJsonAsync(
+            $"api/v1/Admin/reports/{report.Id}/resolve",
+            new ResolveReportRequest { Status = "Dismissed", ResolutionNote = "Dismissing no-show only" }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var restoredMatch = await (await offender.GetAsync($"api/v1/Transports/{victimMatch.Id}"))
+            .Content.ReadFromJsonAsync<TransportMatchModel>();
+        restoredMatch!.Status.Should().Be("Completed");
+
+        var profileAfterDismiss = await (await offender.GetAsync("api/v1/Account/Profile"))
+            .Content.ReadFromJsonAsync<UserProfile>();
+        profileAfterDismiss!.NoShowCooldownUntilUtc.Should().NotBeNull();
+        profileAfterDismiss.NoShowCooldownUntilUtc!.Value.Should().BeCloseTo(originalCooldown.Value, TimeSpan.FromSeconds(1));
+
+        var blockedAfterDismiss = await offender.PostAsJsonAsync("api/v1/TransportOffers", BuildOfferPayload(DateTime.UtcNow.AddDays(4)));
+        blockedAfterDismiss.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await blockedAfterDismiss.Content.ReadFromJsonAsync<ProblemDetails>())!
+            .Extensions["code"]?.ToString().Should().Be("no_show_cooldown");
+    }
 }

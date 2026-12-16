@@ -1588,14 +1588,12 @@ public class TransportService : ITransportService
 
                 await _unitOfWork.SaveChangesAsync(ct);
 
-                var remainingConfirmedCount = await _unitOfWork.Transports.GetConfirmedNoShowCountInWindowAsync(
+                await NoShowPolicyHelper.ClearCooldownIfBelowThresholdsAsync(
+                    _unitOfWork.Transports,
+                    _unitOfWork.Users,
                     actingUserId,
-                    utcNow - NoShowPolicyHelper.RollingWindow,
+                    utcNow,
                     ct);
-                if (remainingConfirmedCount < NoShowPolicyHelper.CooldownThreshold)
-                {
-                    await _unitOfWork.Users.SetNoShowCooldownUntilAsync(actingUserId, null, ct);
-                }
 
                 var needUserId = transport.TransportNeed!.UserId;
                 var offerUserId = transport.TransportOffer!.UserId;

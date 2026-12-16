@@ -369,6 +369,53 @@ public class TransportServiceTests
         expiredDispute.Outcome.Should().Be(ServiceOutcome.Conflict);
     }
 
+    [Theory]
+    [InlineData(1, 0, true)]
+    [InlineData(1, 2, true)]
+    [InlineData(1, 3, false)]
+    [InlineData(0, 4, false)]
+    [InlineData(2, 0, false)]
+    public async Task DisputeNoShowAsync_ClearsCooldownOnlyWhenBothNoShowsAndLateCancellationsAreBelowThresholds(
+        int remainingConfirmedNoShows,
+        int rollingLateCancellations,
+        bool expectCooldownCleared)
+    {
+        var fixedNow = new DateTimeOffset(2026, 12, 12, 12, 0, 0, TimeSpan.Zero);
+        var activeCooldown = fixedNow.UtcDateTime.AddDays(5);
+        var harness = CreateMatchHarness(
+            ETransportStatus.NoShow,
+            startAt: fixedNow.UtcDateTime.AddHours(-2),
+            isNeedAd: false,
+            timeProvider: new MutableTimeProvider(fixedNow),
+            noShowReportedAtUtc: fixedNow.UtcDateTime.AddHours(-1));
+        harness.UnitOfWork.UserRepo.Cooldowns[harness.DriverId] = activeCooldown;
+        harness.UnitOfWork.TransportRepo.ConfirmedNoShowCountInWindow = remainingConfirmedNoShows;
+        harness.UnitOfWork.TransportRepo.LateCancellationCountInWindow = rollingLateCancellations;
+
+        var result = await harness.Service.DisputeNoShowAsync(
+            harness.Transport.Id,
+            new DisputeNoShowRequest { Reason = "I arrived on time" },
+            harness.DriverId);
+
+        result.Outcome.Should().Be(ServiceOutcome.Success);
+        harness.UnitOfWork.TransportRepo.LastNoShowWindowStartUtc.Should()
+            .Be(fixedNow.UtcDateTime - RideShare.Application.Helpers.NoShowPolicyHelper.RollingWindow);
+        if (remainingConfirmedNoShows < RideShare.Application.Helpers.NoShowPolicyHelper.CooldownThreshold)
+        {
+            harness.UnitOfWork.TransportRepo.LastLateCancelWindowStartUtc.Should()
+                .Be(fixedNow.UtcDateTime - RideShare.Application.Helpers.NoShowPolicyHelper.RollingWindow);
+        }
+
+        if (expectCooldownCleared)
+        {
+            harness.UnitOfWork.UserRepo.Cooldowns[harness.DriverId].Should().BeNull();
+        }
+        else
+        {
+            harness.UnitOfWork.UserRepo.Cooldowns[harness.DriverId].Should().Be(activeCooldown);
+        }
+    }
+
     [Fact]
     public async Task DecisionAndNoShowMutations_WhenNotificationOrRealtimeThrowsPostCommit_StillReturnSuccess()
     {
