@@ -38,7 +38,9 @@ public class FcmPushIntegrationTests : IClassFixture<RideShareWebApplicationFact
     {
         using var scope = _baseFactory.Services.CreateScope();
         var sender = scope.ServiceProvider.GetRequiredService<IPushNotificationSender>();
-        sender.Should().BeOfType<LoggingPushNotificationSender>();
+        sender.Should().BeOfType<QueuedPushNotificationSender>();
+        var transport = scope.ServiceProvider.GetRequiredService<IPushNotificationTransport>();
+        transport.Should().BeOfType<LoggingPushNotificationSender>();
     }
 
     [Fact]
@@ -67,7 +69,7 @@ public class FcmPushIntegrationTests : IClassFixture<RideShareWebApplicationFact
             builder.UseSetting("PushNotifications:Fcm:ServiceAccountJson", serviceAccountJson);
             builder.ConfigureTestServices(services =>
             {
-                services.AddHttpClient<IPushNotificationSender, FcmPushNotificationSender>()
+                services.AddHttpClient<IPushNotificationTransport, FcmPushNotificationSender>()
                     .ConfigurePrimaryHttpMessageHandler(() => handler);
             });
         });
@@ -157,6 +159,20 @@ public class FcmPushIntegrationTests : IClassFixture<RideShareWebApplicationFact
                 relatedTransportId: transportId);
         }
 
+        // Wait for background push dispatch and stale-token pruning to finish
+        await WaitUntilAsync(async () =>
+        {
+            if (handler.FcmPayloads.Count < 3)
+            {
+                return false;
+            }
+
+            using var pollScope = factory.Services.CreateScope();
+            var pollDb = pollScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var stale = await pollDb.UserDevices.AsNoTracking().SingleAsync(d => d.PushToken == staleToken);
+            return stale.IsDeleted;
+        }, TimeSpan.FromSeconds(5));
+
         // OAuth token fetched once and reused across all 3 device deliveries
         handler.OAuthRequestCount.Should().Be(1);
         handler.FcmPayloads.Should().HaveCount(3);
@@ -188,6 +204,22 @@ public class FcmPushIntegrationTests : IClassFixture<RideShareWebApplicationFact
 
         var devicesAfter = await client.GetFromJsonAsync<PagedResult<UserDeviceModel>>("api/v1/Devices");
         devicesAfter!.TotalCount.Should().Be(2);
+    }
+
+    private static async Task WaitUntilAsync(Func<Task<bool>> condition, TimeSpan timeout)
+    {
+        var deadline = DateTime.UtcNow + timeout;
+        while (DateTime.UtcNow < deadline)
+        {
+            if (await condition())
+            {
+                return;
+            }
+
+            await Task.Delay(25);
+        }
+
+        throw new TimeoutException("Timed out waiting for background FCM push dispatch and pruning.");
     }
 
     private static string CreateTestServiceAccountJson()

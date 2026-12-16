@@ -31,6 +31,21 @@ public sealed class PushNotificationsOptionsValidator : IValidateOptions<PushNot
     private static List<string> ValidateCore(PushNotificationsOptions options)
     {
         var failures = new List<string>();
+        if (options.MaxQueueCapacity <= 0)
+        {
+            failures.Add("PushNotifications:MaxQueueCapacity must be greater than zero.");
+        }
+
+        if (options.MaxConcurrency <= 0)
+        {
+            failures.Add("PushNotifications:MaxConcurrency must be greater than zero.");
+        }
+
+        if (options.ShutdownDrainTimeout <= TimeSpan.Zero)
+        {
+            failures.Add("PushNotifications:ShutdownDrainTimeout must be greater than zero.");
+        }
+
         var provider = string.IsNullOrWhiteSpace(options.Provider)
             ? PushNotificationsOptions.LoggingProvider
             : options.Provider.Trim();

@@ -77,11 +77,14 @@ public static class DependencyInjection
             .ValidateOnStart();
         services.AddSingleton<IValidateOptions<PushNotificationsOptions>, PushNotificationsOptionsValidator>();
 
+        services.AddSingleton<QueuedPushNotificationSender>();
+        services.AddSingleton<IPushNotificationSender>(sp => sp.GetRequiredService<QueuedPushNotificationSender>());
+
         var pushProvider = configuration[$"{PushNotificationsOptions.SectionName}:Provider"];
         if (string.Equals(pushProvider?.Trim(), PushNotificationsOptions.FcmProvider, StringComparison.OrdinalIgnoreCase))
         {
             services.AddSingleton<FcmAccessTokenProvider>();
-            services.AddHttpClient<IPushNotificationSender, FcmPushNotificationSender>((sp, client) =>
+            services.AddHttpClient<IPushNotificationTransport, FcmPushNotificationSender>((sp, client) =>
             {
                 var opts = sp.GetRequiredService<IOptions<PushNotificationsOptions>>().Value;
                 client.Timeout = opts.Fcm.RequestTimeout > TimeSpan.Zero
@@ -91,10 +94,11 @@ public static class DependencyInjection
         }
         else
         {
-            services.AddSingleton<IPushNotificationSender, LoggingPushNotificationSender>();
+            services.AddSingleton<IPushNotificationTransport, LoggingPushNotificationSender>();
         }
 
         services.AddHostedService<EmailBackgroundService>();
+        services.AddHostedService<PushNotificationBackgroundService>();
         services.Configure<RideCompletionOptions>(configuration.GetSection(RideCompletionOptions.SectionName));
         services.AddHostedService<RideCompletionBackgroundService>();
         services.Configure<DepartureReminderOptions>(configuration.GetSection(DepartureReminderOptions.SectionName));
