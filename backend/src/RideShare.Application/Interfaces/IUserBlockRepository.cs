@@ -27,6 +27,11 @@ public interface IUserBlockRepository
         Guid blockedUserId,
         CancellationToken cancellationToken = default);
 
+    Task<IReadOnlySet<Guid>> GetMutuallyBlockedUserIdsAsync(
+        Guid actingUserId,
+        IReadOnlyCollection<Guid> candidateUserIds,
+        CancellationToken cancellationToken = default);
+
     Task<bool> ActiveUserExistsAsync(Guid userId, CancellationToken cancellationToken = default);
 
     Task<int> SoftDeleteByUserIdAsync(

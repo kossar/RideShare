@@ -443,6 +443,7 @@ public class AvatarStorageAndProcessorTests : IDisposable
         public Task<RideShare.Application.DTOs.Identity.BlockedUserModel?> GetDtoByIdAsync(Guid id, Guid blockerId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<RideShare.Domain.Entities.UserBlock?> GetActiveBlockAsync(Guid blockerId, Guid targetId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<bool> IsBlockedAsync(Guid blockerId, Guid blockedUserId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlySet<Guid>> GetMutuallyBlockedUserIdsAsync(Guid actingUserId, IReadOnlyCollection<Guid> candidateUserIds, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<bool> ActiveUserExistsAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<int> SoftDeleteByUserIdAsync(Guid userId, DateTime deletedAtUtc, CancellationToken cancellationToken = default) => Task.FromResult(0);
         public RideShare.Domain.Entities.UserBlock Add(RideShare.Domain.Entities.UserBlock userBlock) => throw new NotSupportedException();

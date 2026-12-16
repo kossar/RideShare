@@ -22,6 +22,7 @@ public class TransportOfferService : ITransportOfferService
     private readonly TimeProvider _timeProvider;
     private readonly IRealtimeNotifier _realtimeNotifier;
     private readonly INotificationService? _notificationService;
+    private readonly IUserBlockPolicy _userBlockPolicy;
 
     public TransportOfferService(
         IUnitOfWork unitOfWork,
@@ -30,7 +31,8 @@ public class TransportOfferService : ITransportOfferService
         ILogger<TransportOfferService> logger,
         TimeProvider? timeProvider = null,
         IRealtimeNotifier? realtimeNotifier = null,
-        INotificationService? notificationService = null)
+        INotificationService? notificationService = null,
+        IUserBlockPolicy? userBlockPolicy = null)
     {
         _unitOfWork = unitOfWork;
         _savedAlertService = savedAlertService;
@@ -39,6 +41,7 @@ public class TransportOfferService : ITransportOfferService
         _timeProvider = timeProvider ?? TimeProvider.System;
         _realtimeNotifier = realtimeNotifier ?? NullRealtimeNotifier.Instance;
         _notificationService = notificationService;
+        _userBlockPolicy = userBlockPolicy ?? new UserBlockPolicy(unitOfWork);
     }
 
     public Task<PagedResult<TransportAdListModel>> GetPublicAdsAsync(
@@ -1346,14 +1349,15 @@ public class TransportOfferService : ITransportOfferService
             return (ServiceResult.BadRequest("You cannot join or leave the waitlist on your own ride offer."), null);
         }
 
-        if (await _unitOfWork.UserBlocks.IsBlockedAsync(offer.UserId, userId, cancellationToken))
+        var blockFailure = await _userBlockPolicy.EnsureNotBlockedAsync(
+            userId,
+            offer.UserId,
+            "You cannot access this waitlist because this user has blocked you.",
+            "You cannot access the waitlist for a user you have blocked.",
+            cancellationToken);
+        if (blockFailure != null)
         {
-            return (ServiceResult.Forbidden("You cannot access this waitlist because this user has blocked you."), null);
-        }
-
-        if (await _unitOfWork.UserBlocks.IsBlockedAsync(userId, offer.UserId, cancellationToken))
-        {
-            return (ServiceResult.Forbidden("You cannot access the waitlist for a user you have blocked."), null);
+            return (blockFailure, null);
         }
 
         var utcNow = _timeProvider.GetUtcNow().UtcDateTime;

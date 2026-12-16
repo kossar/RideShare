@@ -18,8 +18,8 @@ public class RideCompletionService : IRideCompletionService
 
     private readonly IUnitOfWork _unitOfWork;
     private readonly INotificationService _notificationService;
+    private readonly IPostCommitDispatcher _postCommitDispatcher;
     private readonly ILogger<RideCompletionService> _logger;
-    private readonly IRealtimeNotifier _realtimeNotifier;
     private readonly TimeProvider _timeProvider;
     private readonly TimeSpan _decisionCutoff;
 
@@ -29,14 +29,16 @@ public class RideCompletionService : IRideCompletionService
         ILogger<RideCompletionService> logger,
         IRealtimeNotifier? realtimeNotifier = null,
         TimeProvider? timeProvider = null,
-        PendingMatchTimingOptions? pendingMatchTimingOptions = null)
+        PendingMatchTimingOptions? pendingMatchTimingOptions = null,
+        IPostCommitDispatcher? postCommitDispatcher = null)
     {
         _unitOfWork = unitOfWork;
         _notificationService = notificationService;
         _logger = logger;
-        _realtimeNotifier = realtimeNotifier ?? NullRealtimeNotifier.Instance;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _decisionCutoff = (pendingMatchTimingOptions ?? new PendingMatchTimingOptions()).ResolveDecisionCutoff();
+        _postCommitDispatcher = postCommitDispatcher
+            ?? new PostCommitDispatcher(unitOfWork, notificationService, realtimeNotifier);
     }
 
     public async Task<int> CompleteDueRidesAsync(
@@ -134,28 +136,16 @@ public class RideCompletionService : IRideCompletionService
     {
         if (!alreadyClaimed)
         {
-            bool claimed;
-            try
-            {
-                claimed = await _unitOfWork.Transports.TryClaimReviewRemindersAsync(
+            var claimed = await _postCommitDispatcher.RunUnitOfWorkQuerySafelyAsync(
+                ct => _unitOfWork.Transports.TryClaimReviewRemindersAsync(
                     ride.TransportId,
                     nowUtc,
                     nowUtc + ReviewReminderHelper.ClaimLeaseDuration,
-                    cancellationToken);
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                _unitOfWork.ClearChangeTracker();
-                _logger.LogWarning(
-                    ex,
-                    "Failed to claim review reminder processing for transport {TransportId}.",
-                    ride.TransportId);
-                return false;
-            }
+                    ct),
+                fallback: false,
+                $"Failed to claim review reminder processing for transport {ride.TransportId}.",
+                _logger,
+                cancellationToken);
 
             if (!claimed)
             {
@@ -335,203 +325,130 @@ public class RideCompletionService : IRideCompletionService
         var windowCutoffUtc = nowUtc - ReviewService.ReviewSubmissionWindow;
         var totalPublished = 0;
 
-        try
-        {
-            for (var batchIndex = 0; batchIndex < MaxBatchesPerSweep; batchIndex++)
+        await _postCommitDispatcher.RunUnitOfWorkEffectSafelyAsync(
+            async ct =>
             {
-                cancellationToken.ThrowIfCancellationRequested();
-
-                var publishedInBatch = await _unitOfWork.Reviews.PublishExpiredWindowReviewsAsync(
-                    windowCutoffUtc,
-                    nowUtc,
-                    effectiveBatchSize,
-                    cancellationToken);
-
-                totalPublished += publishedInBatch;
-                if (publishedInBatch < effectiveBatchSize || publishedInBatch == 0)
+                for (var batchIndex = 0; batchIndex < MaxBatchesPerSweep; batchIndex++)
                 {
-                    break;
-                }
-            }
+                    ct.ThrowIfCancellationRequested();
 
-            if (totalPublished > 0)
-            {
-                _logger.LogInformation(
-                    "Published {PublishedCount} review(s) whose 14-day blind window expired at {UtcNow}.",
-                    totalPublished,
-                    nowUtc);
-            }
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            _unitOfWork.ClearChangeTracker();
-            _logger.LogWarning(
-                ex,
-                "Failed to publish expired-window reviews at {UtcNow}.",
-                nowUtc);
-        }
+                    var publishedInBatch = await _unitOfWork.Reviews.PublishExpiredWindowReviewsAsync(
+                        windowCutoffUtc,
+                        nowUtc,
+                        effectiveBatchSize,
+                        ct);
+
+                    totalPublished += publishedInBatch;
+                    if (publishedInBatch < effectiveBatchSize || publishedInBatch == 0)
+                    {
+                        break;
+                    }
+                }
+
+                if (totalPublished > 0)
+                {
+                    _logger.LogInformation(
+                        "Published {PublishedCount} review(s) whose 14-day blind window expired at {UtcNow}.",
+                        totalPublished,
+                        nowUtc);
+                }
+            },
+            $"Failed to publish expired-window reviews at {nowUtc:O}.",
+            _logger,
+            cancellationToken);
     }
 
-    private async Task SendExpirationNotificationSafelyAsync(
+    private Task SendExpirationNotificationSafelyAsync(
         OverdueSubmittedMatchInfo match,
         CancellationToken cancellationToken)
     {
         if (match.SubmitterIsDeleted)
         {
-            return;
+            return Task.CompletedTask;
         }
 
-        try
+        var isDriverOffer = match.SubmitterUserId == match.OfferUserId;
+        var templateParams = new Dictionary<string, string>
         {
-            var isDriverOffer = match.SubmitterUserId == match.OfferUserId;
-            var templateParams = new Dictionary<string, string>
-            {
-                ["cutoffMinutes"] = ((int)Math.Round(_decisionCutoff.TotalMinutes)).ToString(CultureInfo.InvariantCulture)
-            };
-            if (!string.IsNullOrWhiteSpace(match.OriginCity) && !string.IsNullOrWhiteSpace(match.DestinationCity))
-            {
-                templateParams["originCity"] = match.OriginCity.Trim();
-                templateParams["destinationCity"] = match.DestinationCity.Trim();
-            }
+            ["cutoffMinutes"] = ((int)Math.Round(_decisionCutoff.TotalMinutes)).ToString(CultureInfo.InvariantCulture)
+        };
+        if (!string.IsNullOrWhiteSpace(match.OriginCity) && !string.IsNullOrWhiteSpace(match.DestinationCity))
+        {
+            templateParams["originCity"] = match.OriginCity.Trim();
+            templateParams["destinationCity"] = match.DestinationCity.Trim();
+        }
 
-            var template = new NotificationTemplate(
-                isDriverOffer ? NotificationContentKey.RideOfferExpired : NotificationContentKey.RideRequestExpired,
-                templateParams);
+        var template = new NotificationTemplate(
+            isDriverOffer ? NotificationContentKey.RideOfferExpired : NotificationContentKey.RideRequestExpired,
+            templateParams);
 
-            await _notificationService.NotifyTemplatedAsync(
-                match.SubmitterUserId,
-                ENotificationType.RideUpdated,
-                template,
-                "/my-schedule",
-                match.TransportId,
-                cancellationToken);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            _unitOfWork.ClearChangeTracker();
-            _logger.LogWarning(
-                ex,
-                "Failed to send expiration notification for submitted transport {TransportId}.",
-                match.TransportId);
-        }
+        return _postCommitDispatcher.NotifyTemplatedSafelyAsync(
+            match.SubmitterUserId,
+            ENotificationType.RideUpdated,
+            template,
+            "/my-schedule",
+            match.TransportId,
+            _logger,
+            $"Failed to send expiration notification for submitted transport {match.TransportId}.",
+            cancellationToken);
     }
 
-    private async Task BroadcastMatchStatusChangedSafelyAsync(
+    private Task BroadcastMatchStatusChangedSafelyAsync(
         IReadOnlyCollection<Guid> participantUserIds,
         MatchStatusChangedEvent matchStatusChanged,
-        CancellationToken cancellationToken)
-    {
-        try
-        {
-            await _realtimeNotifier.NotifyMatchStatusChangedAsync(
-                participantUserIds,
-                matchStatusChanged,
-                cancellationToken);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(
-                ex,
-                "Failed to broadcast realtime status change {Status} for transport {TransportId}.",
-                matchStatusChanged.Status,
-                matchStatusChanged.TransportId);
-        }
-    }
+        CancellationToken cancellationToken) =>
+        _postCommitDispatcher.BroadcastMatchStatusChangedSafelyAsync(
+            participantUserIds,
+            matchStatusChanged,
+            _logger,
+            cancellationToken);
 
-    private async Task ExpireTripSharesSafelyAsync(
+    private Task<bool> ExpireTripSharesSafelyAsync(
         Guid transportId,
         DateTime maxExpiresAtUtc,
-        CancellationToken cancellationToken)
-    {
-        try
-        {
-            var updated = await _unitOfWork.TripShares.ExpireActiveForTransportsAsync(
-                [transportId],
-                maxExpiresAtUtc,
-                cancellationToken);
-            if (updated > 0)
+        CancellationToken cancellationToken) =>
+        _postCommitDispatcher.RunUnitOfWorkEffectSafelyAsync(
+            async ct =>
             {
-                await _unitOfWork.SaveChangesAsync(cancellationToken);
-            }
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            _unitOfWork.ClearChangeTracker();
-            _logger.LogWarning(
-                ex,
-                "Failed to expire trip shares for completed transport {TransportId}.",
-                transportId);
-        }
-    }
+                var updated = await _unitOfWork.TripShares.ExpireActiveForTransportsAsync(
+                    [transportId],
+                    maxExpiresAtUtc,
+                    ct);
+                if (updated > 0)
+                {
+                    await _unitOfWork.SaveChangesAsync(ct);
+                }
+            },
+            $"Failed to expire trip shares for completed transport {transportId}.",
+            _logger,
+            cancellationToken);
 
-    private async Task ClearLiveLocationSafelyAsync(
+    private Task<bool> ClearLiveLocationSafelyAsync(
         Guid transportOfferId,
         DateTime nowUtc,
         CancellationToken cancellationToken)
     {
         if (transportOfferId == Guid.Empty)
         {
-            return;
+            return Task.FromResult(false);
         }
 
-        try
-        {
-            await _unitOfWork.TransportOffers.ClearLiveLocationIfNoAcceptedMatchesAsync(
+        return _postCommitDispatcher.RunUnitOfWorkEffectSafelyAsync(
+            ct => _unitOfWork.TransportOffers.ClearLiveLocationIfNoAcceptedMatchesAsync(
                 [transportOfferId],
                 nowUtc,
-                cancellationToken);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            _unitOfWork.ClearChangeTracker();
-            _logger.LogWarning(
-                ex,
-                "Failed to clear live location for completed transport offer {TransportOfferId}.",
-                transportOfferId);
-        }
+                ct),
+            $"Failed to clear live location for completed transport offer {transportOfferId}.",
+            _logger,
+            cancellationToken);
     }
 
-    private async Task ClearExpiredLiveLocationsSafelyAsync(
+    private Task<bool> ClearExpiredLiveLocationsSafelyAsync(
         DateTime nowUtc,
-        CancellationToken cancellationToken)
-    {
-        try
-        {
-            await _unitOfWork.TransportOffers.ClearExpiredLiveLocationsAsync(
-                nowUtc,
-                cancellationToken);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            _unitOfWork.ClearChangeTracker();
-            _logger.LogWarning(
-                ex,
-                "Failed to clear expired live locations at {UtcNow}.",
-                nowUtc);
-        }
-    }
+        CancellationToken cancellationToken) =>
+        _postCommitDispatcher.RunUnitOfWorkEffectSafelyAsync(
+            ct => _unitOfWork.TransportOffers.ClearExpiredLiveLocationsAsync(nowUtc, ct),
+            $"Failed to clear expired live locations at {nowUtc:O}.",
+            _logger,
+            cancellationToken);
 }

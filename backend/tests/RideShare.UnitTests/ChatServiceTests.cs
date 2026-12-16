@@ -206,6 +206,8 @@ public class ChatServiceTests
         notifier.TemplatedCalls[0].LinkUrl.Should().Be($"/transportoffers/{offerId}?openChat={t1}");
         notifier.TemplatedCalls[1].RecipientUserId.Should().Be(p2);
         notifier.TemplatedCalls[1].LinkUrl.Should().Be($"/transportoffers/{offerId}?openChat={t2}");
+        uow.UserBlockRepo.BatchLookupCalls.Should().Be(1);
+        uow.UserBlockRepo.IsBlockedCalls.Should().Be(0);
     }
 
     [Fact]
@@ -436,9 +438,28 @@ public class ChatServiceTests
     private sealed class StubUserBlockRepository : IUserBlockRepository
     {
         public HashSet<(Guid Blocker, Guid Blocked)> BlockedPairs { get; } = [];
+        public int IsBlockedCalls { get; private set; }
+        public int BatchLookupCalls { get; private set; }
 
-        public Task<bool> IsBlockedAsync(Guid blockerUserId, Guid blockedUserId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(BlockedPairs.Contains((blockerUserId, blockedUserId)));
+        public Task<bool> IsBlockedAsync(Guid blockerUserId, Guid blockedUserId, CancellationToken cancellationToken = default)
+        {
+            IsBlockedCalls++;
+            return Task.FromResult(BlockedPairs.Contains((blockerUserId, blockedUserId)));
+        }
+
+        public Task<IReadOnlySet<Guid>> GetMutuallyBlockedUserIdsAsync(
+            Guid actingUserId,
+            IReadOnlyCollection<Guid> candidateUserIds,
+            CancellationToken cancellationToken = default)
+        {
+            BatchLookupCalls++;
+            IReadOnlySet<Guid> blocked = candidateUserIds
+                .Where(candidateId =>
+                    BlockedPairs.Contains((actingUserId, candidateId))
+                    || BlockedPairs.Contains((candidateId, actingUserId)))
+                .ToHashSet();
+            return Task.FromResult(blocked);
+        }
 
         public Task<PagedResult<RideShare.Application.DTOs.Identity.BlockedUserModel>> GetPagedByBlockerAsync(Guid blockerId, int page, int pageSize, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();

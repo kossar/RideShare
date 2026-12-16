@@ -105,23 +105,23 @@ public class VehicleRepository : BaseRepository<Vehicle>, IVehicleRepository
         await DbContext.Entry(vehicle).ReloadAsync(cancellationToken);
     }
 
-    public Task<bool> IsReferencedByAdOrBookingAsync(Guid vehicleId, CancellationToken cancellationToken = default)
+    public Task<bool> IsReferencedByAdOrBookingAsync(Guid entityId, CancellationToken cancellationToken = default)
     {
         return ReadOnlyQueryableFor<TransportOffer>()
-            .AnyAsync(to => to.VehicleId == vehicleId, cancellationToken);
+            .AnyAsync(to => to.VehicleId == entityId, cancellationToken);
     }
 
-    public async Task ReassignReferencesAsync(Guid fromVehicleId, Guid toVehicleId, CancellationToken cancellationToken = default)
+    public async Task ReassignReferencesAsync(Guid fromId, Guid toId, CancellationToken cancellationToken = default)
     {
         if (DbContext.Database.IsRelational())
         {
             var modifiedAtUtc = DateTime.UtcNow;
 
             await DbContext.Set<TransportOffer>()
-                .Where(to => !to.IsDeleted && to.VehicleId == fromVehicleId)
+                .Where(to => !to.IsDeleted && to.VehicleId == fromId)
                 .ExecuteUpdateAsync(
                     setters => setters
-                        .SetProperty(to => to.VehicleId, toVehicleId)
+                        .SetProperty(to => to.VehicleId, toId)
                         .SetProperty(to => to.ModifiedAt, modifiedAtUtc),
                     cancellationToken);
 
@@ -129,11 +129,11 @@ public class VehicleRepository : BaseRepository<Vehicle>, IVehicleRepository
         }
 
         var offers = await QueryableFor<TransportOffer>()
-            .Where(to => to.VehicleId == fromVehicleId)
+            .Where(to => to.VehicleId == fromId)
             .ToListAsync(cancellationToken);
         foreach (var offer in offers)
         {
-            offer.VehicleId = toVehicleId;
+            offer.VehicleId = toId;
         }
 
         if (offers.Count > 0)

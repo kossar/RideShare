@@ -22,17 +22,23 @@ namespace RideShare.API.Controllers;
 public class TransportsController : ControllerBase
 {
     private readonly ITransportAdService _transportAdService;
-    private readonly ITransportService _transportService;
+    private readonly IRideMatchingService _rideMatchingService;
+    private readonly IRideLifecycleService _rideLifecycleService;
+    private readonly IRideScheduleQueryService _rideScheduleQueryService;
 
     /// <summary>
     /// Initializes a new instance of <see cref="TransportsController"/>.
     /// </summary>
     public TransportsController(
         ITransportAdService transportAdService,
-        ITransportService transportService)
+        IRideMatchingService rideMatchingService,
+        IRideLifecycleService rideLifecycleService,
+        IRideScheduleQueryService rideScheduleQueryService)
     {
         _transportAdService = transportAdService;
-        _transportService = transportService;
+        _rideMatchingService = rideMatchingService;
+        _rideLifecycleService = rideLifecycleService;
+        _rideScheduleQueryService = rideScheduleQueryService;
     }
 
     /// <summary>
@@ -60,7 +66,7 @@ public class TransportsController : ControllerBase
     public async Task<ActionResult<List<FrequentRouteModel>>> GetFrequentRoutes(
         CancellationToken cancellationToken = default)
     {
-        var routes = await _transportService.GetFrequentRoutesAsync(
+        var routes = await _rideScheduleQueryService.GetFrequentRoutesAsync(
             User.GetUserId()!.Value,
             maxCount: 3,
             cancellationToken);
@@ -80,7 +86,7 @@ public class TransportsController : ControllerBase
         [FromQuery] TransportSuggestionsQuery query,
         CancellationToken cancellationToken = default)
     {
-        var result = await _transportService.GetSuggestionsAsync(
+        var result = await _rideScheduleQueryService.GetSuggestionsAsync(
             query.ParseAdType(),
             query.AdId,
             User.GetUserId()!.Value,
@@ -110,7 +116,7 @@ public class TransportsController : ControllerBase
         [FromBody] OfferForNeedRequest request,
         CancellationToken cancellationToken = default)
     {
-        var result = await _transportService.OfferForNeedAsync(needId, request, User.GetUserId()!.Value, cancellationToken);
+        var result = await _rideMatchingService.OfferForNeedAsync(needId, request, User.GetUserId()!.Value, cancellationToken);
         return this.ToCreatedActionResult(result);
     }
 
@@ -134,7 +140,7 @@ public class TransportsController : ControllerBase
         [FromBody] RequestForOfferRequest request,
         CancellationToken cancellationToken = default)
     {
-        var result = await _transportService.RequestForOfferAsync(offerId, request, User.GetUserId()!.Value, cancellationToken);
+        var result = await _rideMatchingService.RequestForOfferAsync(offerId, request, User.GetUserId()!.Value, cancellationToken);
         return this.ToCreatedActionResult(result);
     }
 
@@ -158,7 +164,7 @@ public class TransportsController : ControllerBase
         [FromBody] UpdateTransportRequest request,
         CancellationToken cancellationToken = default)
     {
-        var result = await _transportService.UpdateRequestAsync(id, request, User.GetUserId()!.Value, cancellationToken);
+        var result = await _rideMatchingService.UpdateRequestAsync(id, request, User.GetUserId()!.Value, cancellationToken);
         return this.ToActionResult(result);
     }
 
@@ -175,7 +181,7 @@ public class TransportsController : ControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<ActionResult<TransportMatchModel>> Accept(Guid id, CancellationToken cancellationToken = default)
     {
-        var result = await _transportService.AcceptAsync(id, User.GetUserId()!.Value, cancellationToken);
+        var result = await _rideLifecycleService.AcceptAsync(id, User.GetUserId()!.Value, cancellationToken);
         return this.ToActionResult(result);
     }
 
@@ -192,7 +198,7 @@ public class TransportsController : ControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<ActionResult<TransportMatchModel>> Decline(Guid id, CancellationToken cancellationToken = default)
     {
-        var result = await _transportService.DeclineAsync(id, User.GetUserId()!.Value, cancellationToken);
+        var result = await _rideLifecycleService.DeclineAsync(id, User.GetUserId()!.Value, cancellationToken);
         return this.ToActionResult(result);
     }
 
@@ -213,7 +219,7 @@ public class TransportsController : ControllerBase
         [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] CancelTransportRequest? request = null,
         CancellationToken cancellationToken = default)
     {
-        var result = await _transportService.CancelAsync(id, request, User.GetUserId()!.Value, cancellationToken);
+        var result = await _rideLifecycleService.CancelAsync(id, request, User.GetUserId()!.Value, cancellationToken);
         return this.ToActionResult(result);
     }
 
@@ -232,7 +238,7 @@ public class TransportsController : ControllerBase
         Guid id,
         CancellationToken cancellationToken = default)
     {
-        var result = await _transportService.CompleteAsync(id, User.GetUserId()!.Value, cancellationToken);
+        var result = await _rideLifecycleService.CompleteAsync(id, User.GetUserId()!.Value, cancellationToken);
         return this.ToActionResult(result);
     }
 
@@ -253,7 +259,7 @@ public class TransportsController : ControllerBase
         [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] ReportNoShowRequest? request = null,
         CancellationToken cancellationToken = default)
     {
-        var result = await _transportService.ReportNoShowAsync(id, request, User.GetUserId()!.Value, cancellationToken);
+        var result = await _rideLifecycleService.ReportNoShowAsync(id, request, User.GetUserId()!.Value, cancellationToken);
         return this.ToActionResult(result);
     }
 
@@ -275,7 +281,7 @@ public class TransportsController : ControllerBase
         [FromBody] DisputeNoShowRequest request,
         CancellationToken cancellationToken = default)
     {
-        var result = await _transportService.DisputeNoShowAsync(id, request, User.GetUserId()!.Value, cancellationToken);
+        var result = await _rideLifecycleService.DisputeNoShowAsync(id, request, User.GetUserId()!.Value, cancellationToken);
         return this.ToActionResult(result);
     }
 
@@ -299,7 +305,7 @@ public class TransportsController : ControllerBase
         [FromBody] CheckInTransportRequest request,
         CancellationToken cancellationToken = default)
     {
-        var result = await _transportService.CheckInAsync(id, request, User.GetUserId()!.Value, cancellationToken);
+        var result = await _rideLifecycleService.CheckInAsync(id, request, User.GetUserId()!.Value, cancellationToken);
         return this.ToActionResult(result);
     }
 
@@ -316,7 +322,7 @@ public class TransportsController : ControllerBase
         Guid id,
         CancellationToken cancellationToken = default)
     {
-        var result = await _transportService.GetByIdAsync(id, User.GetUserId()!.Value, cancellationToken);
+        var result = await _rideScheduleQueryService.GetByIdAsync(id, User.GetUserId()!.Value, cancellationToken);
         return this.ToActionResult(result);
     }
 
@@ -334,7 +340,7 @@ public class TransportsController : ControllerBase
         [FromQuery] TransportMatchFilterQuery query,
         CancellationToken cancellationToken = default)
     {
-        var result = await _transportService.GetForNeedAsync(
+        var result = await _rideScheduleQueryService.GetForNeedAsync(
             needId,
             User.GetUserId()!.Value,
             query.Page,
@@ -358,7 +364,7 @@ public class TransportsController : ControllerBase
         [FromQuery] TransportMatchFilterQuery query,
         CancellationToken cancellationToken = default)
     {
-        var result = await _transportService.GetForOfferAsync(
+        var result = await _rideScheduleQueryService.GetForOfferAsync(
             offerId,
             User.GetUserId()!.Value,
             query.Page,

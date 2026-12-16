@@ -97,6 +97,41 @@ public class UserBlockRepository : BaseRepository<UserBlock>, IUserBlockReposito
                 cancellationToken);
     }
 
+    public async Task<IReadOnlySet<Guid>> GetMutuallyBlockedUserIdsAsync(
+        Guid actingUserId,
+        IReadOnlyCollection<Guid> candidateUserIds,
+        CancellationToken cancellationToken = default)
+    {
+        if (actingUserId == Guid.Empty || candidateUserIds.Count == 0)
+        {
+            return new HashSet<Guid>();
+        }
+
+        var distinctCandidates = candidateUserIds
+            .Where(id => id != Guid.Empty && id != actingUserId)
+            .Distinct()
+            .ToArray();
+        if (distinctCandidates.Length == 0)
+        {
+            return new HashSet<Guid>();
+        }
+
+        var blockedPairs = await ReadOnlyQueryable
+            .Where(b =>
+                (b.BlockerId == actingUserId && distinctCandidates.Contains(b.BlockedUserId))
+                || (b.BlockedUserId == actingUserId && distinctCandidates.Contains(b.BlockerId)))
+            .Select(b => new { b.BlockerId, b.BlockedUserId })
+            .ToListAsync(cancellationToken);
+
+        var result = new HashSet<Guid>(blockedPairs.Count);
+        foreach (var pair in blockedPairs)
+        {
+            result.Add(pair.BlockerId == actingUserId ? pair.BlockedUserId : pair.BlockerId);
+        }
+
+        return result;
+    }
+
     public Task<bool> ActiveUserExistsAsync(Guid userId, CancellationToken cancellationToken = default)
     {
         return DbContext.Users

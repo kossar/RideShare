@@ -5,7 +5,7 @@ using RideShare.Domain.Enums;
 
 namespace RideShare.Application.Services;
 
-public interface ITransportService
+public interface IRideScheduleQueryService
 {
     Task<ServiceResult<PagedResult<TransportAdListModel>>> GetSuggestionsAsync(
         EAlertAdType adType,
@@ -13,62 +13,6 @@ public interface ITransportService
         Guid viewerUserId,
         int page = PaginationParams.DefaultPage,
         int pageSize = PaginationParams.DefaultPageSize,
-        CancellationToken cancellationToken = default);
-    Task<ServiceResult<TransportMatchModel>> OfferForNeedAsync(
-        Guid needId,
-        OfferForNeedRequest request,
-        Guid driverUserId,
-        CancellationToken cancellationToken = default);
-
-    Task<ServiceResult<TransportMatchModel>> RequestForOfferAsync(
-        Guid offerId,
-        RequestForOfferRequest request,
-        Guid passengerUserId,
-        CancellationToken cancellationToken = default);
-
-    Task<ServiceResult<TransportMatchModel>> UpdateRequestAsync(
-        Guid transportId,
-        UpdateTransportRequest request,
-        Guid actingUserId,
-        CancellationToken cancellationToken = default);
-
-    Task<ServiceResult<TransportMatchModel>> AcceptAsync(
-        Guid transportId,
-        Guid actingUserId,
-        CancellationToken cancellationToken = default);
-
-    Task<ServiceResult<TransportMatchModel>> DeclineAsync(
-        Guid transportId,
-        Guid actingUserId,
-        CancellationToken cancellationToken = default);
-
-    Task<ServiceResult<TransportMatchModel>> CancelAsync(
-        Guid transportId,
-        CancelTransportRequest? request,
-        Guid actingUserId,
-        CancellationToken cancellationToken = default);
-
-    Task<ServiceResult<TransportMatchModel>> CompleteAsync(
-        Guid transportId,
-        Guid actingUserId,
-        CancellationToken cancellationToken = default);
-
-    Task<ServiceResult<TransportMatchModel>> ReportNoShowAsync(
-        Guid transportId,
-        ReportNoShowRequest? request,
-        Guid actingUserId,
-        CancellationToken cancellationToken = default);
-
-    Task<ServiceResult<TransportMatchModel>> DisputeNoShowAsync(
-        Guid transportId,
-        DisputeNoShowRequest request,
-        Guid actingUserId,
-        CancellationToken cancellationToken = default);
-
-    Task<ServiceResult<TransportMatchModel>> CheckInAsync(
-        Guid transportId,
-        CheckInTransportRequest request,
-        Guid actingUserId,
         CancellationToken cancellationToken = default);
 
     Task<ServiceResult<TransportMatchModel>> GetByIdAsync(

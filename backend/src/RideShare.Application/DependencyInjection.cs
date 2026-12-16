@@ -20,6 +20,10 @@ public static class DependencyInjection
         services.TryAddSingleton<IRealtimeSessionRevoker>(NullRealtimeSessionRevoker.Instance);
         services.TryAddScoped<IPushNotificationSender, NullPushNotificationSender>();
 
+        services.TryAddSingleton<ITextSanitizer>(TextSanitizer.Default);
+        services.AddScoped<IUserBlockPolicy, UserBlockPolicy>();
+        services.AddScoped<IPostCommitDispatcher, PostCommitDispatcher>();
+
         services.AddScoped<ISessionRevocationService, SessionRevocationService>();
         services.AddScoped<ISessionService, SessionService>();
         services.AddScoped<IAuthService, AuthService>();
@@ -31,7 +35,9 @@ public static class DependencyInjection
         services.AddScoped<ITransportOfferService, TransportOfferService>();
         services.AddScoped<ITransportAdService, TransportAdService>();
         services.AddScoped<IMatchLifecycleService, MatchLifecycleService>();
-        services.AddScoped<ITransportService, TransportService>();
+        services.AddScoped<IRideMatchingService, RideMatchingService>();
+        services.AddScoped<IRideLifecycleService, RideLifecycleService>();
+        services.AddScoped<IRideScheduleQueryService, RideScheduleQueryService>();
         services.AddScoped<IRideCompletionService, RideCompletionService>();
         services.AddScoped<IDepartureReminderService, DepartureReminderService>();
         services.AddScoped<ITripShareService, TripShareService>();
