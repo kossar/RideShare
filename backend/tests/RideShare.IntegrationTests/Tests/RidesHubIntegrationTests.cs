@@ -384,6 +384,29 @@ public partial class RidesHubIntegrationTests : IClassFixture<RideShareWebApplic
         connection.State.Should().Be(HubConnectionState.Disconnected);
     }
 
+    private static async Task AssertRejectedAndAbortedAsync(HubConnection connection, Func<Task> invoke)
+    {
+        var closedSignal = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task OnClosed(Exception? _)
+        {
+            closedSignal.TrySetResult(true);
+            return Task.CompletedTask;
+        }
+
+        connection.Closed += OnClosed;
+        try
+        {
+            var ex = await Assert.ThrowsAnyAsync<Exception>(invoke);
+            (ex is HubException or OperationCanceledException or IOException).Should().BeTrue(
+                $"expected SignalR rejection or connection abort exception, but got {ex.GetType().FullName}: {ex.Message}");
+            await WaitForDisconnectedAsync(connection, closedSignal);
+        }
+        finally
+        {
+            connection.Closed -= OnClosed;
+        }
+    }
+
     [Fact]
     public async Task ActiveWebSocketConnections_AreDisconnectedAndRejected_OnLogoutSessionRevocationPasswordResetAndLockout()
     {
@@ -660,7 +683,7 @@ public partial class RidesHubIntegrationTests : IClassFixture<RideShareWebApplic
             passengerUserId = (await userManager.FindByEmailAsync(passengerEmail))!.Id;
         }
 
-        // Case 1: Session revoked out-of-band on open WebSocket -> JoinRide throws HubException
+        // Case 1: Session revoked out-of-band on open WebSocket -> JoinRide rejects and aborts socket
         await using (var wsRevoked = CreateHubConnection(passengerToken, webSocketQueryTokenOnly: true))
         {
             await wsRevoked.StartAsync();
@@ -676,10 +699,10 @@ public partial class RidesHubIntegrationTests : IClassFixture<RideShareWebApplic
                 await db.SaveChangesAsync();
             }
 
-            await Assert.ThrowsAsync<HubException>(() => wsRevoked.InvokeAsync("JoinRide", matchId));
+            await AssertRejectedAndAbortedAsync(wsRevoked, () => wsRevoked.InvokeAsync("JoinRide", matchId));
         }
 
-        // Re-login for Case 2: SecurityStamp rotated out-of-band -> JoinRide throws HubException
+        // Re-login for Case 2: SecurityStamp rotated out-of-band -> JoinRide rejects and aborts socket
         var token2 = (await (await passengerClient.PostAsJsonAsync("api/v1/Account/Login", new Login { Email = passengerEmail, Password = "Password1!" }))
             .Content.ReadFromJsonAsync<JwtResponse>())!.Token;
         await using (var wsStamp = CreateHubConnection(token2, webSocketQueryTokenOnly: true))
@@ -693,10 +716,10 @@ public partial class RidesHubIntegrationTests : IClassFixture<RideShareWebApplic
                 await userManager.UpdateSecurityStampAsync(user!);
             }
 
-            await Assert.ThrowsAsync<HubException>(() => wsStamp.InvokeAsync("JoinRide", matchId));
+            await AssertRejectedAndAbortedAsync(wsStamp, () => wsStamp.InvokeAsync("JoinRide", matchId));
         }
 
-        // Re-login for Case 3: User locked out out-of-band -> JoinRide throws HubException
+        // Re-login for Case 3: User locked out out-of-band -> JoinRide rejects and aborts socket
         var token3 = (await (await passengerClient.PostAsJsonAsync("api/v1/Account/Login", new Login { Email = passengerEmail, Password = "Password1!" }))
             .Content.ReadFromJsonAsync<JwtResponse>())!.Token;
         await using (var wsLocked = CreateHubConnection(token3, webSocketQueryTokenOnly: true))
@@ -711,10 +734,10 @@ public partial class RidesHubIntegrationTests : IClassFixture<RideShareWebApplic
                 await userManager.SetLockoutEndDateAsync(user!, DateTimeOffset.UtcNow.AddMinutes(30));
             }
 
-            await Assert.ThrowsAsync<HubException>(() => wsLocked.InvokeAsync("JoinRide", matchId));
+            await AssertRejectedAndAbortedAsync(wsLocked, () => wsLocked.InvokeAsync("JoinRide", matchId));
         }
 
-        // Unlock & re-login for Case 4: User soft-deleted out-of-band -> JoinRide throws HubException
+        // Unlock & re-login for Case 4: User soft-deleted out-of-band -> JoinRide rejects and aborts socket
         using (var scope = _factory.Services.CreateScope())
         {
             var userManager = scope.ServiceProvider.GetRequiredService<UserManager<User>>();
@@ -737,7 +760,136 @@ public partial class RidesHubIntegrationTests : IClassFixture<RideShareWebApplic
                 await db.SaveChangesAsync();
             }
 
-            await Assert.ThrowsAsync<HubException>(() => wsDeleted.InvokeAsync("JoinRide", matchId));
+            await AssertRejectedAndAbortedAsync(wsDeleted, () => wsDeleted.InvokeAsync("JoinRide", matchId));
+        }
+    }
+
+    [Fact]
+    public async Task RidesHub_InvokeMethod_WhenSessionExpiredOrInvalidated_AbortsConnectionAndStopsRideChatBroadcasts()
+    {
+        using var passengerClient = CreateClient();
+        using var driverClient = CreateClient();
+
+        var passengerEmail = $"exp-p-{Guid.NewGuid():N}@rideshare.ee";
+        var driverEmail = $"exp-d-{Guid.NewGuid():N}@rideshare.ee";
+
+        var passengerToken = await RegisterAsync(_factory, passengerClient, passengerEmail, "+372 5400 3001", "Mari", "Mets");
+        var driverToken = await RegisterAsync(_factory, driverClient, driverEmail, "+372 5400 3002", "Jaan", "Juur");
+
+        passengerClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", passengerToken);
+        driverClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverToken);
+
+        var need = await (await passengerClient.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1" },
+            PersonCount = 1,
+            Price = 12m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(3)
+        })).Content.ReadFromJsonAsync<TransportNeedModel>();
+
+        var match = await (await driverClient.PostAsJsonAsync($"api/v1/Transports/offer-for-need/{need!.Id}", new OfferForNeedRequest
+        {
+            Vehicle = new CreateUpdateVehicleModel { Make = "VW", Model = "Golf", Number = "889HUB" },
+            AvailableSeatCount = 2,
+            Price = 12m
+        })).Content.ReadFromJsonAsync<TransportMatchModel>();
+        var matchId = match!.Id;
+
+        Guid passengerUserId;
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<User>>();
+            passengerUserId = (await userManager.FindByEmailAsync(passengerEmail))!.Id;
+        }
+
+        await using var driverHub = CreateHubConnection(driverToken, webSocketQueryTokenOnly: true);
+        var driverMessages = new ConcurrentQueue<ChatMessageModel>();
+        driverHub.On<ChatMessageModel>(RidesHub.Events.ChatMessageReceived, m => driverMessages.Enqueue(m));
+        await driverHub.StartAsync();
+        await driverHub.InvokeAsync("JoinRide", matchId);
+
+        // Case 1: Natural session expiration (RefreshToken.ExpiresAt <= nowUtc without explicit revocation)
+        await using (var wsExpired = CreateHubConnection(passengerToken, webSocketQueryTokenOnly: true))
+        {
+            var expiredMessages = new ConcurrentQueue<ChatMessageModel>();
+            wsExpired.On<ChatMessageModel>(RidesHub.Events.ChatMessageReceived, m => expiredMessages.Enqueue(m));
+
+            await wsExpired.StartAsync();
+            await wsExpired.InvokeAsync("JoinRide", matchId);
+
+            (await driverClient.PostAsJsonAsync($"api/v1/Transports/{matchId}/messages", new SendChatMessageRequest
+            {
+                Content = "Before session expiry"
+            })).StatusCode.Should().Be(HttpStatusCode.Created);
+
+            await WaitForEventAsync(expiredMessages, m => m.Content == "Before session expiry");
+
+            using (var scope = _factory.Services.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var tokens = await db.RefreshTokens
+                    .Where(t => t.UserId == passengerUserId && t.RevokedAt == null)
+                    .ToListAsync();
+                foreach (var token in tokens)
+                {
+                    token.ExpiresAt = DateTime.UtcNow.AddMinutes(-5);
+                }
+                await db.SaveChangesAsync();
+            }
+
+            await AssertRejectedAndAbortedAsync(wsExpired, () => wsExpired.InvokeAsync("JoinRide", matchId));
+
+            (await driverClient.PostAsJsonAsync($"api/v1/Transports/{matchId}/messages", new SendChatMessageRequest
+            {
+                Content = "After session expiry"
+            })).StatusCode.Should().Be(HttpStatusCode.Created);
+
+            await WaitForEventAsync(driverMessages, m => m.Content == "After session expiry");
+            expiredMessages.Should().NotContain(m => m.Content == "After session expiry");
+        }
+
+        // Case 2: External session revocation without explicit SignalRConnectionRegistry disconnect
+        var token2 = (await (await passengerClient.PostAsJsonAsync("api/v1/Account/Login", new Login { Email = passengerEmail, Password = "Password1!" }))
+            .Content.ReadFromJsonAsync<JwtResponse>())!.Token;
+        await using (var wsInvalidated = CreateHubConnection(token2, webSocketQueryTokenOnly: true))
+        {
+            var invalidatedMessages = new ConcurrentQueue<ChatMessageModel>();
+            wsInvalidated.On<ChatMessageModel>(RidesHub.Events.ChatMessageReceived, m => invalidatedMessages.Enqueue(m));
+
+            await wsInvalidated.StartAsync();
+            await wsInvalidated.InvokeAsync("JoinRide", matchId);
+
+            (await driverClient.PostAsJsonAsync($"api/v1/Transports/{matchId}/messages", new SendChatMessageRequest
+            {
+                Content = "Before external invalidation"
+            })).StatusCode.Should().Be(HttpStatusCode.Created);
+
+            await WaitForEventAsync(invalidatedMessages, m => m.Content == "Before external invalidation");
+
+            using (var scope = _factory.Services.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var tokens = await db.RefreshTokens
+                    .Where(t => t.UserId == passengerUserId && t.RevokedAt == null)
+                    .ToListAsync();
+                foreach (var token in tokens)
+                {
+                    token.RevokedAt = DateTime.UtcNow;
+                }
+                await db.SaveChangesAsync();
+            }
+
+            await AssertRejectedAndAbortedAsync(wsInvalidated, () => wsInvalidated.InvokeAsync("LeaveRide", Guid.NewGuid()));
+
+            (await driverClient.PostAsJsonAsync($"api/v1/Transports/{matchId}/messages", new SendChatMessageRequest
+            {
+                Content = "After external invalidation"
+            })).StatusCode.Should().Be(HttpStatusCode.Created);
+
+            await WaitForEventAsync(driverMessages, m => m.Content == "After external invalidation");
+            invalidatedMessages.Should().NotContain(m => m.Content == "After external invalidation");
         }
     }
 }
