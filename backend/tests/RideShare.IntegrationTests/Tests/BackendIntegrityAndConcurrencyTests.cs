@@ -2455,7 +2455,7 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
             {
                 var db1 = scope1.ServiceProvider.GetRequiredService<AppDbContext>();
                 var lifecycle1 = scope1.ServiceProvider.GetRequiredService<IMatchLifecycleService>();
-                var transportService2 = scope2.ServiceProvider.GetRequiredService<ITransportService>();
+                var transportService2 = scope2.ServiceProvider.GetRequiredService<IRideLifecycleService>();
 
                 await using var tx1 = await db1.Database.BeginTransactionAsync();
                 await db1.Database.ExecuteSqlInterpolatedAsync(
@@ -2847,7 +2847,7 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
             using var scope1 = _factory.Services.CreateScope();
             using var scope2 = _factory.Services.CreateScope();
             var db1 = scope1.ServiceProvider.GetRequiredService<AppDbContext>();
-            var transport2 = scope2.ServiceProvider.GetRequiredService<ITransportService>();
+            var transport2 = scope2.ServiceProvider.GetRequiredService<IRideLifecycleService>();
 
             await using var tx1 = await db1.Database.BeginTransactionAsync();
             await db1.Database.ExecuteSqlInterpolatedAsync(
@@ -3276,7 +3276,7 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
             using var scope1 = _factory.Services.CreateScope();
             using var scope2 = _factory.Services.CreateScope();
             var db1 = scope1.ServiceProvider.GetRequiredService<AppDbContext>();
-            var transport2 = scope2.ServiceProvider.GetRequiredService<ITransportService>();
+            var transport2 = scope2.ServiceProvider.GetRequiredService<IRideLifecycleService>();
 
             await using var tx1 = await db1.Database.BeginTransactionAsync();
             await db1.Database.ExecuteSqlInterpolatedAsync(

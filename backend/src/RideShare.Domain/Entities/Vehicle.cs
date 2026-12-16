@@ -3,7 +3,7 @@ using RideShare.Domain.Identity;
 
 namespace RideShare.Domain.Entities;
 
-public class Vehicle : DomainEntity
+public class Vehicle : DomainEntity, ISnapshotEntity<Vehicle>
 {
     public Guid UserId { get; set; }
     public User? User { get; set; }

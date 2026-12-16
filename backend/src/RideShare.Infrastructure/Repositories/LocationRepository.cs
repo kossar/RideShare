@@ -107,49 +107,49 @@ public class LocationRepository : BaseRepository<Location>, ILocationRepository
         await DbContext.Entry(location).ReloadAsync(cancellationToken);
     }
 
-    public async Task<bool> IsReferencedByAdOrBookingAsync(Guid locationId, CancellationToken cancellationToken = default)
+    public async Task<bool> IsReferencedByAdOrBookingAsync(Guid entityId, CancellationToken cancellationToken = default)
     {
         return await ReadOnlyQueryableFor<TransportNeed>()
-                   .AnyAsync(tn => tn.StartLocationId == locationId || tn.DestinationLocationId == locationId, cancellationToken)
+                   .AnyAsync(tn => tn.StartLocationId == entityId || tn.DestinationLocationId == entityId, cancellationToken)
                || await ReadOnlyQueryableFor<TransportOffer>()
-                   .AnyAsync(to => to.StartLocationId == locationId || to.DestinationLocationId == locationId, cancellationToken);
+                   .AnyAsync(to => to.StartLocationId == entityId || to.DestinationLocationId == entityId, cancellationToken);
     }
 
-    public async Task ReassignReferencesAsync(Guid fromLocationId, Guid toLocationId, CancellationToken cancellationToken = default)
+    public async Task ReassignReferencesAsync(Guid fromId, Guid toId, CancellationToken cancellationToken = default)
     {
         if (DbContext.Database.IsRelational())
         {
             var modifiedAtUtc = DateTime.UtcNow;
 
             await DbContext.Set<TransportNeed>()
-                .Where(tn => !tn.IsDeleted && tn.StartLocationId == fromLocationId)
+                .Where(tn => !tn.IsDeleted && tn.StartLocationId == fromId)
                 .ExecuteUpdateAsync(
                     setters => setters
-                        .SetProperty(tn => tn.StartLocationId, toLocationId)
+                        .SetProperty(tn => tn.StartLocationId, toId)
                         .SetProperty(tn => tn.ModifiedAt, modifiedAtUtc),
                     cancellationToken);
 
             await DbContext.Set<TransportNeed>()
-                .Where(tn => !tn.IsDeleted && tn.DestinationLocationId == fromLocationId)
+                .Where(tn => !tn.IsDeleted && tn.DestinationLocationId == fromId)
                 .ExecuteUpdateAsync(
                     setters => setters
-                        .SetProperty(tn => tn.DestinationLocationId, toLocationId)
+                        .SetProperty(tn => tn.DestinationLocationId, toId)
                         .SetProperty(tn => tn.ModifiedAt, modifiedAtUtc),
                     cancellationToken);
 
             await DbContext.Set<TransportOffer>()
-                .Where(to => !to.IsDeleted && to.StartLocationId == fromLocationId)
+                .Where(to => !to.IsDeleted && to.StartLocationId == fromId)
                 .ExecuteUpdateAsync(
                     setters => setters
-                        .SetProperty(to => to.StartLocationId, toLocationId)
+                        .SetProperty(to => to.StartLocationId, toId)
                         .SetProperty(to => to.ModifiedAt, modifiedAtUtc),
                     cancellationToken);
 
             await DbContext.Set<TransportOffer>()
-                .Where(to => !to.IsDeleted && to.DestinationLocationId == fromLocationId)
+                .Where(to => !to.IsDeleted && to.DestinationLocationId == fromId)
                 .ExecuteUpdateAsync(
                     setters => setters
-                        .SetProperty(to => to.DestinationLocationId, toLocationId)
+                        .SetProperty(to => to.DestinationLocationId, toId)
                         .SetProperty(to => to.ModifiedAt, modifiedAtUtc),
                     cancellationToken);
 
@@ -157,34 +157,34 @@ public class LocationRepository : BaseRepository<Location>, ILocationRepository
         }
 
         var needs = await QueryableFor<TransportNeed>()
-            .Where(tn => tn.StartLocationId == fromLocationId || tn.DestinationLocationId == fromLocationId)
+            .Where(tn => tn.StartLocationId == fromId || tn.DestinationLocationId == fromId)
             .ToListAsync(cancellationToken);
         foreach (var need in needs)
         {
-            if (need.StartLocationId == fromLocationId)
+            if (need.StartLocationId == fromId)
             {
-                need.StartLocationId = toLocationId;
+                need.StartLocationId = toId;
             }
 
-            if (need.DestinationLocationId == fromLocationId)
+            if (need.DestinationLocationId == fromId)
             {
-                need.DestinationLocationId = toLocationId;
+                need.DestinationLocationId = toId;
             }
         }
 
         var offers = await QueryableFor<TransportOffer>()
-            .Where(to => to.StartLocationId == fromLocationId || to.DestinationLocationId == fromLocationId)
+            .Where(to => to.StartLocationId == fromId || to.DestinationLocationId == fromId)
             .ToListAsync(cancellationToken);
         foreach (var offer in offers)
         {
-            if (offer.StartLocationId == fromLocationId)
+            if (offer.StartLocationId == fromId)
             {
-                offer.StartLocationId = toLocationId;
+                offer.StartLocationId = toId;
             }
 
-            if (offer.DestinationLocationId == fromLocationId)
+            if (offer.DestinationLocationId == fromId)
             {
-                offer.DestinationLocationId = toLocationId;
+                offer.DestinationLocationId = toId;
             }
         }
 

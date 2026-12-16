@@ -19,14 +19,14 @@ namespace RideShare.API.Controllers;
 [Authorize(AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme)]
 public class TransportScheduleController : ControllerBase
 {
-    private readonly ITransportService _transportService;
+    private readonly IRideScheduleQueryService _rideScheduleQueryService;
 
     /// <summary>
     /// Initializes a new instance of <see cref="TransportScheduleController"/>.
     /// </summary>
-    public TransportScheduleController(ITransportService transportService)
+    public TransportScheduleController(IRideScheduleQueryService rideScheduleQueryService)
     {
-        _transportService = transportService;
+        _rideScheduleQueryService = rideScheduleQueryService;
     }
 
     /// <summary>
@@ -67,7 +67,7 @@ public class TransportScheduleController : ControllerBase
         [FromQuery] ScheduleNeedsActionCountQuery query,
         CancellationToken cancellationToken = default)
     {
-        var result = await _transportService.GetScheduleNeedsActionCountAsync(
+        var result = await _rideScheduleQueryService.GetScheduleNeedsActionCountAsync(
             User.GetUserId()!.Value,
             query.ParseRole(),
             cancellationToken);
@@ -78,7 +78,7 @@ public class TransportScheduleController : ControllerBase
         ScheduleQueryParams query,
         CancellationToken cancellationToken)
     {
-        var items = await _transportService.GetSchedulePagedAsync(
+        var items = await _rideScheduleQueryService.GetSchedulePagedAsync(
             User.GetUserId()!.Value,
             query.Page,
             query.PageSize,

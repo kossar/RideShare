@@ -630,7 +630,7 @@ public class TransportServiceTests
     {
         var harness = CreateOfferMatchHarness(ETransportStatus.Submitted);
 
-        var result = await harness.Service.GetByIdAsync(Guid.NewGuid(), harness.PassengerId);
+        var result = await harness.QueryService.GetByIdAsync(Guid.NewGuid(), harness.PassengerId);
 
         result.Outcome.Should().Be(ServiceOutcome.NotFound);
     }
@@ -640,7 +640,7 @@ public class TransportServiceTests
     {
         var harness = CreateOfferMatchHarness(ETransportStatus.Accepted);
 
-        var result = await harness.Service.GetByIdAsync(harness.Transport.Id, Guid.NewGuid());
+        var result = await harness.QueryService.GetByIdAsync(harness.Transport.Id, Guid.NewGuid());
 
         result.Outcome.Should().Be(ServiceOutcome.Forbidden);
     }
@@ -656,7 +656,7 @@ public class TransportServiceTests
             cancellationReason: "Listing was deleted by owner.");
         harness.Transport.TransportOffer!.SoftDelete(DateTime.UtcNow);
 
-        var result = await harness.Service.GetByIdAsync(harness.Transport.Id, harness.PassengerId);
+        var result = await harness.QueryService.GetByIdAsync(harness.Transport.Id, harness.PassengerId);
 
         result.Outcome.Should().Be(ServiceOutcome.Success);
         result.Data!.Id.Should().Be(harness.Transport.Id);
@@ -903,7 +903,7 @@ public class TransportServiceTests
         harness.Transport.TransportOffer!.AvailableSeatCount = 4;
         harness.UnitOfWork.TransportRepo.AcceptedSegments = [new BookedSegmentInfo(null, null, 1)];
 
-        var result = await harness.Service.UpdateRequestAsync(
+        var result = await harness.MatchingService.UpdateRequestAsync(
             harness.Transport.Id,
             new UpdateTransportRequest
             {
@@ -942,7 +942,7 @@ public class TransportServiceTests
         var harness = CreateOfferMatchHarness(ETransportStatus.Submitted);
         harness.OnLockAction = t => t.Accept(DateTime.UtcNow);
 
-        var result = await harness.Service.UpdateRequestAsync(
+        var result = await harness.MatchingService.UpdateRequestAsync(
             harness.Transport.Id,
             new UpdateTransportRequest { PersonCount = 2, Price = 20m },
             harness.PassengerId);
@@ -964,7 +964,7 @@ public class TransportServiceTests
             startAt: fixedNow.UtcDateTime.AddMinutes(-5),
             isNeedAd: false,
             timeProvider: timeProvider);
-        var pastResult = await pastHarness.Service.UpdateRequestAsync(
+        var pastResult = await pastHarness.MatchingService.UpdateRequestAsync(
             pastHarness.Transport.Id,
             new UpdateTransportRequest { PersonCount = 1, Price = 10m },
             pastHarness.PassengerId);
@@ -978,20 +978,20 @@ public class TransportServiceTests
             timeProvider: timeProvider);
         overCapHarness.Transport.TransportOffer!.AvailableSeatCount = 3;
         overCapHarness.UnitOfWork.TransportRepo.AcceptedSegments = [new BookedSegmentInfo(null, null, 2)];
-        var overCapResult = await overCapHarness.Service.UpdateRequestAsync(
+        var overCapResult = await overCapHarness.MatchingService.UpdateRequestAsync(
             overCapHarness.Transport.Id,
             new UpdateTransportRequest { PersonCount = 2, Price = 20m },
             overCapHarness.PassengerId);
         overCapResult.Outcome.Should().Be(ServiceOutcome.Conflict);
         overCapHarness.Notifications.SentCalls.Should().Be(0);
 
-        var driverForbidden = await overCapHarness.Service.UpdateRequestAsync(
+        var driverForbidden = await overCapHarness.MatchingService.UpdateRequestAsync(
             overCapHarness.Transport.Id,
             new UpdateTransportRequest { PersonCount = 1, Price = 10m },
             overCapHarness.DriverId);
         driverForbidden.Outcome.Should().Be(ServiceOutcome.Forbidden);
 
-        var bystanderForbidden = await overCapHarness.Service.UpdateRequestAsync(
+        var bystanderForbidden = await overCapHarness.MatchingService.UpdateRequestAsync(
             overCapHarness.Transport.Id,
             new UpdateTransportRequest { PersonCount = 1, Price = 10m },
             Guid.NewGuid());
@@ -1006,7 +1006,7 @@ public class TransportServiceTests
         harness.Transport.TransportNeed.Price = 15m;
         harness.Transport.TransportNeed.Description = "Corner";
 
-        var result = await harness.Service.UpdateRequestAsync(
+        var result = await harness.MatchingService.UpdateRequestAsync(
             harness.Transport.Id,
             new UpdateTransportRequest { PersonCount = 1, Price = 15m, Description = "  Corner  " },
             harness.PassengerId);
@@ -1097,7 +1097,7 @@ public class TransportServiceTests
         harness.UnitOfWork.TransportOfferRepo.OfferForUpdate = offer;
         harness.UnitOfWork.TransportRepo.OverlappingUserIds.Add(harness.PassengerId);
 
-        var customService = new TransportService(
+        var customService = new RideMatchingService(
             harness.UnitOfWork,
             harness.Notifications,
             harness.Realtime,
@@ -1136,7 +1136,7 @@ public class TransportServiceTests
         harness.UnitOfWork.TransportOfferRepo.OfferForUpdate = offer;
         harness.UnitOfWork.TransportRepo.OverlappingUserIds.Add(harness.DriverId);
 
-        var customService = new TransportService(
+        var customService = new RideMatchingService(
             harness.UnitOfWork,
             harness.Notifications,
             harness.Realtime,
@@ -1175,7 +1175,7 @@ public class TransportServiceTests
         harness.UnitOfWork.TransportOfferRepo.OfferForUpdate = offer;
         harness.UnitOfWork.TransportRepo.ExcludedDriverOffers.Add((harness.DriverId, offer.Id));
 
-        var result = await harness.Service.RequestForOfferAsync(
+        var result = await harness.MatchingService.RequestForOfferAsync(
             offer.Id,
             new RequestForOfferRequest { PersonCount = 1, Price = 15m },
             harness.PassengerId);
@@ -1230,7 +1230,7 @@ public class TransportServiceTests
         harness.UnitOfWork.UserRepo.OnLockUsers = ids => events.Add($"UserLock:{string.Join(",", ids)}");
         harness.UnitOfWork.TransportRepo.OnOverlapCheck = id => events.Add($"OverlapCheck:{id}");
 
-        var result = await harness.Service.RequestForOfferAsync(
+        var result = await harness.MatchingService.RequestForOfferAsync(
             offer.Id,
             new RequestForOfferRequest { PersonCount = 1, Price = 15m },
             harness.PassengerId);
@@ -1279,7 +1279,7 @@ public class TransportServiceTests
         harness.UnitOfWork.TransportRepo.ConfirmedNoShowCountInWindow = confirmedNoShowsInWindow;
         harness.UnitOfWork.TransportRepo.LateCancellationCountInWindow = lateCancellationsInWindow;
 
-        var result = await harness.Service.RequestForOfferAsync(
+        var result = await harness.MatchingService.RequestForOfferAsync(
             offer.Id,
             new RequestForOfferRequest { PersonCount = 1, Price = 15m },
             harness.PassengerId);
@@ -1383,8 +1383,10 @@ public class TransportServiceTests
         var unitOfWork = new StubUnitOfWork(transport);
         var notifications = new StubNotificationService();
         var realtime = new RecordingRealtimeNotifier();
-        var service = new TransportService(unitOfWork, notifications, realtime, timeProvider: timeProvider);
-        var harness = new TestHarness(driverId, passengerId, transport, unitOfWork, notifications, realtime, service);
+        var service = new RideLifecycleService(unitOfWork, notifications, realtime, timeProvider: timeProvider);
+        var matchingService = new RideMatchingService(unitOfWork, notifications, realtime, timeProvider: timeProvider);
+        var queryService = new RideScheduleQueryService(unitOfWork, timeProvider: timeProvider);
+        var harness = new TestHarness(driverId, passengerId, transport, unitOfWork, notifications, realtime, service, matchingService, queryService);
         unitOfWork.TransportRepo.OnLock = t => harness.OnLockAction?.Invoke(t);
         return harness;
     }
@@ -1403,7 +1405,9 @@ public class TransportServiceTests
         StubUnitOfWork unitOfWork,
         StubNotificationService notifications,
         RecordingRealtimeNotifier realtime,
-        TransportService service)
+        RideLifecycleService service,
+        RideMatchingService matchingService,
+        RideScheduleQueryService queryService)
     {
         public Guid DriverId { get; } = driverId;
         public Guid PassengerId { get; } = passengerId;
@@ -1411,7 +1415,9 @@ public class TransportServiceTests
         public StubUnitOfWork UnitOfWork { get; } = unitOfWork;
         public StubNotificationService Notifications { get; } = notifications;
         public RecordingRealtimeNotifier Realtime { get; } = realtime;
-        public TransportService Service { get; } = service;
+        public RideLifecycleService Service { get; } = service;
+        public RideMatchingService MatchingService { get; } = matchingService;
+        public RideScheduleQueryService QueryService { get; } = queryService;
         public Action<Transport>? OnLockAction { get; set; }
     }
 
@@ -2031,6 +2037,11 @@ public class TransportServiceTests
         public Task<UserBlock?> GetActiveBlockAsync(Guid blockerId, Guid targetId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<bool> IsBlockedAsync(Guid blockerId, Guid blockedUserId, CancellationToken cancellationToken = default) =>
             Task.FromResult(_blocks.Contains((blockerId, blockedUserId)));
+        public Task<IReadOnlySet<Guid>> GetMutuallyBlockedUserIdsAsync(Guid actingUserId, IReadOnlyCollection<Guid> candidateUserIds, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlySet<Guid>>(
+                candidateUserIds
+                    .Where(candidateId => _blocks.Contains((actingUserId, candidateId)) || _blocks.Contains((candidateId, actingUserId)))
+                    .ToHashSet());
         public Task<bool> ActiveUserExistsAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<int> SoftDeleteByUserIdAsync(Guid userId, DateTime deletedAtUtc, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public UserBlock Add(UserBlock userBlock) => throw new NotSupportedException();

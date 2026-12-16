@@ -1,4 +1,3 @@
-using System.Text;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using RideShare.Application.Common;
@@ -16,20 +15,26 @@ public class ChatService : IChatService
     private const int DefaultLimit = 100;
     private const int MaxLimit = 100;
     private readonly IUnitOfWork _unitOfWork;
-    private readonly INotificationService _notificationService;
-    private readonly IRealtimeNotifier _realtimeNotifier;
+    private readonly IUserBlockPolicy _userBlockPolicy;
+    private readonly ITextSanitizer _textSanitizer;
+    private readonly IPostCommitDispatcher _postCommitDispatcher;
     private readonly ILogger<ChatService> _logger;
 
     public ChatService(
         IUnitOfWork unitOfWork,
         INotificationService notificationService,
         IRealtimeNotifier? realtimeNotifier = null,
-        ILogger<ChatService>? logger = null)
+        ILogger<ChatService>? logger = null,
+        IUserBlockPolicy? userBlockPolicy = null,
+        ITextSanitizer? textSanitizer = null,
+        IPostCommitDispatcher? postCommitDispatcher = null)
     {
         _unitOfWork = unitOfWork;
-        _notificationService = notificationService;
-        _realtimeNotifier = realtimeNotifier ?? NullRealtimeNotifier.Instance;
         _logger = logger ?? NullLogger<ChatService>.Instance;
+        _userBlockPolicy = userBlockPolicy ?? new UserBlockPolicy(unitOfWork);
+        _textSanitizer = textSanitizer ?? TextSanitizer.Default;
+        _postCommitDispatcher = postCommitDispatcher
+            ?? new PostCommitDispatcher(unitOfWork, notificationService, realtimeNotifier);
     }
 
     public async Task<ServiceResult<ChatMessagesResponse>> GetMessagesAsync(
@@ -125,14 +130,15 @@ public class ChatService : IChatService
         }
 
         var recipientUserId = actingUserId == access.NeedUserId ? access.OfferUserId : access.NeedUserId;
-        if (await _unitOfWork.UserBlocks.IsBlockedAsync(recipientUserId, actingUserId, cancellationToken))
+        var blockFailure = await _userBlockPolicy.EnsureNotBlockedAsync<ChatMessageModel>(
+            actingUserId,
+            recipientUserId,
+            "You cannot send messages because this user has blocked you.",
+            "You cannot send messages to a user you have blocked.",
+            cancellationToken);
+        if (blockFailure != null)
         {
-            return ServiceResult.Forbidden<ChatMessageModel>("You cannot send messages because this user has blocked you.");
-        }
-
-        if (await _unitOfWork.UserBlocks.IsBlockedAsync(actingUserId, recipientUserId, cancellationToken))
-        {
-            return ServiceResult.Forbidden<ChatMessageModel>("You cannot send messages to a user you have blocked.");
+            return blockFailure;
         }
 
         if (access.Status == ETransportStatus.Denied
@@ -144,7 +150,7 @@ public class ChatService : IChatService
                 $"Cannot send messages on a match in status '{access.Status}'.");
         }
 
-        var sanitized = SanitizeContent(request.Content);
+        var sanitized = _textSanitizer.SanitizeOrEmpty(request.Content);
         if (string.IsNullOrWhiteSpace(sanitized))
         {
             return ServiceResult.BadRequest<ChatMessageModel>("Message cannot be empty.");
@@ -206,7 +212,7 @@ public class ChatService : IChatService
                 "Only the ride offer owner can broadcast messages to passengers.");
         }
 
-        var sanitized = SanitizeContent(request.Content);
+        var sanitized = _textSanitizer.SanitizeOrEmpty(request.Content);
         if (string.IsNullOrWhiteSpace(sanitized))
         {
             return ServiceResult.BadRequest<BroadcastOfferMessageResponse>("Message cannot be empty.");
@@ -225,21 +231,18 @@ public class ChatService : IChatService
                 "There are no accepted passengers to message on this ride offer.");
         }
 
+        var passengerIds = acceptedTargets.Select(t => t.PassengerUserId).Distinct().ToArray();
+        var blockedPassengerIds = await _userBlockPolicy.GetMutuallyBlockedUserIdsAsync(
+            actingUserId,
+            passengerIds,
+            cancellationToken);
+
         var deliverableTargets = new List<OfferAcceptedMatchBroadcastTarget>(acceptedTargets.Count);
         var skippedBlockedCount = 0;
 
         foreach (var target in acceptedTargets)
         {
-            var isBlockedByPassenger = await _unitOfWork.UserBlocks.IsBlockedAsync(
-                target.PassengerUserId,
-                actingUserId,
-                cancellationToken);
-            var hasBlockedPassenger = await _unitOfWork.UserBlocks.IsBlockedAsync(
-                actingUserId,
-                target.PassengerUserId,
-                cancellationToken);
-
-            if (isBlockedByPassenger || hasBlockedPassenger)
+            if (blockedPassengerIds.Contains(target.PassengerUserId))
             {
                 skippedBlockedCount++;
                 continue;
@@ -347,18 +350,11 @@ public class ChatService : IChatService
             ReadAt = dto.ReadAt,
             IsOwnMessage = false
         };
-        try
-        {
-            await _realtimeNotifier.NotifyChatMessageReceivedAsync(transportId, broadcastDto, CancellationToken.None);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(
-                ex,
-                "Failed to broadcast realtime chat message {MessageId} for transport {TransportId}.",
-                dto.Id,
-                transportId);
-        }
+        await _postCommitDispatcher.BroadcastChatMessageSafelyAsync(
+            transportId,
+            broadcastDto,
+            _logger,
+            CancellationToken.None);
 
         var preview = sanitizedContent.Length <= 120 ? sanitizedContent : $"{sanitizedContent[..117]}...";
         var linkUrl = BuildChatNotificationLinkUrl(isNeedAd, targetAdId, transportId);
@@ -372,26 +368,15 @@ public class ChatService : IChatService
         }
         var chatTemplate = new NotificationTemplate(NotificationContentKey.ChatMessageReceived, templateParams);
 
-        try
-        {
-            await _notificationService.NotifyTemplatedAsync(
-                recipientUserId,
-                ENotificationType.ChatMessageReceived,
-                chatTemplate,
-                linkUrl,
-                transportId,
-                CancellationToken.None);
-        }
-        catch (Exception ex)
-        {
-            _unitOfWork.ClearChangeTracker();
-            _logger.LogWarning(
-                ex,
-                "Failed to send chat notification for message {MessageId} on transport {TransportId} to user {RecipientUserId}.",
-                dto.Id,
-                transportId,
-                recipientUserId);
-        }
+        await _postCommitDispatcher.NotifyTemplatedSafelyAsync(
+            recipientUserId,
+            ENotificationType.ChatMessageReceived,
+            chatTemplate,
+            linkUrl,
+            transportId,
+            _logger,
+            $"Failed to send chat notification for message {dto.Id} on transport {transportId} to user {recipientUserId}.",
+            CancellationToken.None);
     }
 
     private static string BuildChatNotificationLinkUrl(bool isNeedAd, Guid targetAdId, Guid transportId) =>
@@ -401,24 +386,4 @@ public class ChatService : IChatService
 
     private static bool IsParticipant(TransportChatAccessInfo access, Guid userId) =>
         access.NeedUserId == userId || access.OfferUserId == userId;
-
-    private static string SanitizeContent(string? raw)
-    {
-        if (string.IsNullOrWhiteSpace(raw))
-        {
-            return string.Empty;
-        }
-
-        var normalized = raw.Replace("\r\n", "\n").Replace('\r', '\n');
-        var sb = new StringBuilder(normalized.Length);
-        foreach (var ch in normalized)
-        {
-            if (ch == '\n' || !char.IsControl(ch))
-            {
-                sb.Append(ch);
-            }
-        }
-
-        return sb.ToString().Trim();
-    }
 }

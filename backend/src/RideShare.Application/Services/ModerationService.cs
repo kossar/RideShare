@@ -1,4 +1,3 @@
-using System.Text;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using RideShare.Application.Common;
@@ -19,8 +18,8 @@ public class ModerationService : IModerationService
     private readonly IMatchLifecycleService _matchLifecycleService;
     private readonly IIdentityAdminGateway? _identityAdminGateway;
     private readonly ISessionRevocationService _sessionRevocationService;
-    private readonly INotificationService? _notificationService;
-    private readonly IRealtimeNotifier _realtimeNotifier;
+    private readonly ITextSanitizer _textSanitizer;
+    private readonly IPostCommitDispatcher _postCommitDispatcher;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<ModerationService> _logger;
 
@@ -33,15 +32,18 @@ public class ModerationService : IModerationService
         TimeProvider? timeProvider = null,
         ILogger<ModerationService>? logger = null,
         IIdentityAdminGateway? identityAdminGateway = null,
-        ISessionRevocationService? sessionRevocationService = null)
+        ISessionRevocationService? sessionRevocationService = null,
+        ITextSanitizer? textSanitizer = null,
+        IPostCommitDispatcher? postCommitDispatcher = null)
     {
         _unitOfWork = unitOfWork;
         _matchLifecycleService = matchLifecycleService;
         _identityAdminGateway = identityAdminGateway;
-        _notificationService = notificationService;
-        _realtimeNotifier = realtimeNotifier ?? NullRealtimeNotifier.Instance;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _logger = logger ?? NullLogger<ModerationService>.Instance;
+        _textSanitizer = textSanitizer ?? TextSanitizer.Default;
+        _postCommitDispatcher = postCommitDispatcher
+            ?? new PostCommitDispatcher(unitOfWork, notificationService, realtimeNotifier);
         _sessionRevocationService = sessionRevocationService
             ?? new SessionRevocationService(unitOfWork, realtimeSessionRevoker, _timeProvider, _logger);
     }
@@ -57,7 +59,7 @@ public class ModerationService : IModerationService
                 "Category must be one of: Harassment, UnsafeBehavior, SpamScam, NoShow, Other.");
         }
 
-        var sanitizedReason = SanitizeText(request.Reason);
+        var sanitizedReason = _textSanitizer.SanitizeOrNull(request.Reason);
         if (string.IsNullOrWhiteSpace(sanitizedReason))
         {
             return ServiceResult.BadRequest<ReportModel>("Report reason is required.");
@@ -219,7 +221,7 @@ public class ModerationService : IModerationService
             return ServiceResult.BadRequest<ReportModel>("Status must be 'Resolved' or 'Dismissed'.");
         }
 
-        var note = SanitizeText(request.ResolutionNote);
+        var note = _textSanitizer.SanitizeOrNull(request.ResolutionNote);
         if (note != null && note.Length > ResolveReportRequestValidator.MaxResolutionNoteLength)
         {
             return ServiceResult.BadRequest<ReportModel>(
@@ -391,75 +393,43 @@ public class ModerationService : IModerationService
         }
 
         var postCommit = outcome.PostCommit!;
-        if (_notificationService != null && postCommit.NotifyUserId.HasValue && postCommit.NotifyTemplate != null)
+        if (postCommit.NotifyUserId.HasValue && postCommit.NotifyTemplate != null)
         {
-            await NotifySafelyAsync(
+            await _postCommitDispatcher.NotifyTemplatedSafelyAsync(
                 postCommit.NotifyUserId.Value,
+                ENotificationType.RideUpdated,
                 postCommit.NotifyTemplate,
                 "/my-schedule",
-                postCommit.RelatedTransportId);
+                postCommit.RelatedTransportId,
+                _logger,
+                $"Failed post-commit moderation notification for user {postCommit.NotifyUserId.Value}.",
+                CancellationToken.None);
         }
 
-        if (_notificationService != null && postCommit.CooldownUserId.HasValue && postCommit.CooldownTemplate != null)
+        if (postCommit.CooldownUserId.HasValue && postCommit.CooldownTemplate != null)
         {
-            await NotifySafelyAsync(
+            await _postCommitDispatcher.NotifyTemplatedSafelyAsync(
                 postCommit.CooldownUserId.Value,
+                ENotificationType.RideUpdated,
                 postCommit.CooldownTemplate,
                 "/my-schedule",
-                postCommit.RelatedTransportId);
+                postCommit.RelatedTransportId,
+                _logger,
+                $"Failed post-commit moderation notification for user {postCommit.CooldownUserId.Value}.",
+                CancellationToken.None);
         }
 
         if (postCommit.MatchStatusEvent != null && postCommit.BroadcastUserIds != null)
         {
-            try
-            {
-                await _realtimeNotifier.NotifyMatchStatusChangedAsync(
-                    postCommit.BroadcastUserIds,
-                    postCommit.MatchStatusEvent,
-                    CancellationToken.None);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(
-                    ex,
-                    "Failed to broadcast realtime status change after resolving report {ReportId}.",
-                    postCommit.ReportId);
-            }
+            await _postCommitDispatcher.BroadcastMatchStatusChangedSafelyAsync(
+                postCommit.BroadcastUserIds,
+                postCommit.MatchStatusEvent,
+                _logger,
+                CancellationToken.None);
         }
 
         var dto = await _unitOfWork.Reports.GetDtoByIdAsync(postCommit.ReportId, CancellationToken.None);
         return ServiceResult.Ok(dto!);
-    }
-
-    private async Task NotifySafelyAsync(
-        Guid recipientUserId,
-        NotificationTemplate template,
-        string linkUrl,
-        Guid? relatedTransportId)
-    {
-        if (_notificationService == null)
-        {
-            return;
-        }
-
-        try
-        {
-            await _notificationService.NotifyTemplatedAsync(
-                recipientUserId,
-                ENotificationType.RideUpdated,
-                template,
-                linkUrl,
-                relatedTransportId,
-                CancellationToken.None);
-        }
-        catch (Exception ex)
-        {
-            _unitOfWork.ClearChangeTracker();
-            _logger.LogWarning(
-                ex,
-                "Failed post-commit moderation notification for user {RecipientUserId}.",
-                recipientUserId);
-        }
     }
 
     public async Task<ServiceResult> DeleteReviewAsync(
@@ -685,25 +655,4 @@ public class ModerationService : IModerationService
     }
 
     private sealed record LockUserTxOutcome(AdminUserModel Model, MatchCascadeResult Cascade);
-
-    private static string? SanitizeText(string? raw)
-    {
-        if (string.IsNullOrWhiteSpace(raw))
-        {
-            return null;
-        }
-
-        var normalized = raw.Replace("\r\n", "\n").Replace('\r', '\n');
-        var sb = new StringBuilder(normalized.Length);
-        foreach (var ch in normalized)
-        {
-            if (ch == '\n' || !char.IsControl(ch))
-            {
-                sb.Append(ch);
-            }
-        }
-
-        var trimmed = sb.ToString().Trim();
-        return trimmed.Length == 0 ? null : trimmed;
-    }
 }

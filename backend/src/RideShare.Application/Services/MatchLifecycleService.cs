@@ -12,8 +12,7 @@ public class MatchLifecycleService : IMatchLifecycleService
 {
     private const int MaxCancellationReasonLength = 300;
     private readonly IUnitOfWork _unitOfWork;
-    private readonly INotificationService _notificationService;
-    private readonly IRealtimeNotifier _realtimeNotifier;
+    private readonly IPostCommitDispatcher _postCommitDispatcher;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<MatchLifecycleService> _logger;
 
@@ -22,13 +21,14 @@ public class MatchLifecycleService : IMatchLifecycleService
         INotificationService notificationService,
         IRealtimeNotifier? realtimeNotifier = null,
         ILogger<MatchLifecycleService>? logger = null,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        IPostCommitDispatcher? postCommitDispatcher = null)
     {
         _unitOfWork = unitOfWork;
-        _notificationService = notificationService;
-        _realtimeNotifier = realtimeNotifier ?? NullRealtimeNotifier.Instance;
         _logger = logger ?? NullLogger<MatchLifecycleService>.Instance;
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _postCommitDispatcher = postCommitDispatcher
+            ?? new PostCommitDispatcher(unitOfWork, notificationService, realtimeNotifier);
     }
 
     public Task<MatchCascadeResult> CancelMatchesForDeletedAdAsync(
@@ -62,7 +62,7 @@ public class MatchLifecycleService : IMatchLifecycleService
             : _timeProvider.GetUtcNow().UtcDateTime;
         var trimmedCustomReason = string.IsNullOrWhiteSpace(customCancellationReason)
             ? null
-            : Truncate(customCancellationReason.Trim(), MaxCancellationReasonLength);
+            : customCancellationReason.Trim().Truncate(MaxCancellationReasonLength);
         var effectivePersistedReason = trimmedCustomReason ?? cancellationReason;
 
         return await CancelMatchesCoreAsync(
@@ -169,7 +169,7 @@ public class MatchLifecycleService : IMatchLifecycleService
             return MatchCascadeResult.Empty;
         }
 
-        var safeReason = Truncate(cancellationReason.Trim(), MaxCancellationReasonLength);
+        var safeReason = cancellationReason.Trim().Truncate(MaxCancellationReasonLength);
         var uniqueMatches = new List<ActiveMatchCascadeInfo>(activeMatches.Count);
         var uniqueIds = new List<Guid>(activeMatches.Count);
         var seenIds = new HashSet<Guid>();
@@ -315,43 +315,32 @@ public class MatchLifecycleService : IMatchLifecycleService
     {
         if (cascade.Notifications.Count > 0)
         {
-            await NotifyManySafelyAsync(
+            await _postCommitDispatcher.NotifyManyTemplatedSafelyAsync(
                 ENotificationType.MatchCancelled,
                 cascade.Notifications,
-                cancellationToken);
+                _logger,
+                cancellationToken: cancellationToken);
         }
 
         if (cascade.CooldownNotification is { } cooldown)
         {
-            await NotifyTemplatedSafelyAsync(
+            await _postCommitDispatcher.NotifyTemplatedSafelyAsync(
                 cooldown.RecipientUserId,
                 ENotificationType.RideUpdated,
                 cooldown.Template,
                 cooldown.LinkUrl,
                 cooldown.RelatedTransportId,
-                cancellationToken);
+                _logger,
+                cancellationToken: cancellationToken);
         }
 
         foreach (var (passengerUserId, driverUserId, evt) in cascade.RealtimeEvents)
         {
-            try
-            {
-                await _realtimeNotifier.NotifyMatchStatusChangedAsync(
-                    [passengerUserId, driverUserId],
-                    evt,
-                    cancellationToken);
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(
-                    ex,
-                    "Failed to broadcast cancellation status change for transport {TransportId}.",
-                    evt.TransportId);
-            }
+            await _postCommitDispatcher.BroadcastMatchStatusChangedSafelyAsync(
+                [passengerUserId, driverUserId],
+                evt,
+                _logger,
+                cancellationToken);
         }
     }
 
@@ -413,71 +402,11 @@ public class MatchLifecycleService : IMatchLifecycleService
 
         if (payloads.Count > 0)
         {
-            await NotifyManySafelyAsync(
+            await _postCommitDispatcher.NotifyManyTemplatedSafelyAsync(
                 ENotificationType.RideUpdated,
                 payloads,
-                cancellationToken);
-        }
-    }
-
-    private async Task NotifyManySafelyAsync(
-        ENotificationType type,
-        IReadOnlyList<NotificationRecipientPayload> payloads,
-        CancellationToken cancellationToken)
-    {
-        try
-        {
-            await _notificationService.NotifyManyTemplatedAsync(
-                type,
-                payloads,
-                cancellationToken);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            _unitOfWork.ClearChangeTracker();
-            _logger.LogWarning(
-                ex,
-                "Failed to dispatch {NotificationType} notifications for {RecipientCount} recipient(s).",
-                type,
-                payloads.Count);
-        }
-    }
-
-    private async Task NotifyTemplatedSafelyAsync(
-        Guid recipientUserId,
-        ENotificationType type,
-        NotificationTemplate template,
-        string? linkUrl,
-        Guid? relatedTransportId,
-        CancellationToken cancellationToken)
-    {
-        try
-        {
-            await _notificationService.NotifyTemplatedAsync(
-                recipientUserId,
-                type,
-                template,
-                linkUrl,
-                relatedTransportId,
-                cancellationToken);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            _unitOfWork.ClearChangeTracker();
-            _logger.LogWarning(
-                ex,
-                "Failed to dispatch {NotificationType} notification for transport {TransportId} to user {RecipientUserId}.",
-                type,
-                relatedTransportId,
-                recipientUserId);
+                _logger,
+                cancellationToken: cancellationToken);
         }
     }
 
@@ -534,7 +463,4 @@ public class MatchLifecycleService : IMatchLifecycleService
             "the other participant's account was suspended." => "accountLockedByModeration",
             _ => null
         };
-
-    private static string Truncate(string value, int maxLength) =>
-        value.Length <= maxLength ? value : value[..maxLength];
 }

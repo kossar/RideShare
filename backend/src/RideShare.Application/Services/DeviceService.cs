@@ -36,9 +36,7 @@ public class DeviceService : IDeviceService
     {
         var platform = Enum.Parse<EDevicePlatform>(request.Platform.Trim(), ignoreCase: true);
         var normalizedToken = request.PushToken.Trim();
-        var normalizedDeviceName = string.IsNullOrWhiteSpace(request.DeviceName)
-            ? null
-            : Truncate(request.DeviceName.Trim(), 256);
+        var normalizedDeviceName = request.DeviceName.TruncateOrNull(256);
         var normalizedLocale = SupportedLocales.NormalizeOrNull(request.Locale);
         var now = DateTime.UtcNow;
 
@@ -163,7 +161,4 @@ public class DeviceService : IDeviceService
         LastSeenAt = device.LastSeenAt,
         CreatedAt = device.CreatedAt
     };
-
-    private static string Truncate(string value, int maxLength) =>
-        value.Length <= maxLength ? value : value[..maxLength];
 }

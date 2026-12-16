@@ -42,7 +42,7 @@ public class ConcurrencyLockingUnitTests
             new NoOpSavedAlertService(),
             new NoOpMatchLifecycleService(),
             NullLogger<TransportNeedService>.Instance);
-        var transportService = new TransportService(uow, new NoOpNotificationService());
+        var transportService = new RideMatchingService(uow, new NoOpNotificationService());
 
         var offerResult = await offerService.CreateResultAsync(
             new CreateUpdateTransportOfferModel
@@ -115,7 +115,7 @@ public class ConcurrencyLockingUnitTests
             }
         };
 
-        var service = new TransportService(uow, new NoOpNotificationService());
+        var service = new RideMatchingService(uow, new NoOpNotificationService());
         var result = await service.OfferForNeedAsync(
             need.Id,
             new OfferForNeedRequest
@@ -164,7 +164,7 @@ public class ConcurrencyLockingUnitTests
             }
         };
 
-        var service = new TransportService(uow, new NoOpNotificationService());
+        var service = new RideMatchingService(uow, new NoOpNotificationService());
         var result = await service.OfferForNeedAsync(
             need.Id,
             new OfferForNeedRequest
@@ -206,7 +206,7 @@ public class ConcurrencyLockingUnitTests
             }
         };
 
-        var service = new TransportService(uow, new NoOpNotificationService());
+        var service = new RideMatchingService(uow, new NoOpNotificationService());
         var result = await service.RequestForOfferAsync(
             offer.Id,
             new RequestForOfferRequest { PersonCount = 1, Price = 15m },
@@ -243,7 +243,7 @@ public class ConcurrencyLockingUnitTests
             TransportRepo = { AcceptedSeatsForOffer = 1 }
         };
 
-        var service = new TransportService(uow, new NoOpNotificationService());
+        var service = new RideMatchingService(uow, new NoOpNotificationService());
         var result = await service.RequestForOfferAsync(
             offer.Id,
             new RequestForOfferRequest { PersonCount = 1, Price = 15m },
@@ -283,7 +283,7 @@ public class ConcurrencyLockingUnitTests
             ReviewRepo = { AverageRating = 4.8, ReviewCount = 3 }
         };
 
-        var service = new TransportService(uow, new NoOpNotificationService());
+        var service = new RideMatchingService(uow, new NoOpNotificationService());
         var result = await service.RequestForOfferAsync(
             offer.Id,
             new RequestForOfferRequest { PersonCount = 1, Price = 15m },
@@ -320,7 +320,7 @@ public class ConcurrencyLockingUnitTests
         };
         var notifications = new RecordingNotificationService();
 
-        var service = new TransportService(uow, notifications);
+        var service = new RideMatchingService(uow, notifications);
         var result = await service.RequestForOfferAsync(
             offer.Id,
             new RequestForOfferRequest { PersonCount = 1, Price = 15m },
@@ -360,7 +360,7 @@ public class ConcurrencyLockingUnitTests
         };
         var notifications = new RecordingNotificationService();
 
-        var service = new TransportService(uow, notifications);
+        var service = new RideMatchingService(uow, notifications);
         var result = await service.RequestForOfferAsync(
             offer.Id,
             new RequestForOfferRequest { PersonCount = 2, Price = underpricedTotal },
@@ -407,7 +407,7 @@ public class ConcurrencyLockingUnitTests
         };
         var notifications = new RecordingNotificationService();
 
-        var service = new TransportService(uow, notifications);
+        var service = new RideMatchingService(uow, notifications);
         var result = await service.RequestForOfferAsync(
             offer.Id,
             new RequestForOfferRequest
@@ -540,7 +540,7 @@ public class ConcurrencyLockingUnitTests
         };
         var notifications = new RecordingNotificationService();
 
-        var service = new TransportService(
+        var service = new RideMatchingService(
             uow,
             notifications,
             timeProvider: new FixedTimeProvider(fixedNow.UtcDateTime));
@@ -590,7 +590,7 @@ public class ConcurrencyLockingUnitTests
         };
         var notifications = new RecordingNotificationService();
 
-        var service = new TransportService(
+        var service = new RideMatchingService(
             uow,
             notifications,
             timeProvider: new FixedTimeProvider(fixedNow.UtcDateTime));
@@ -706,7 +706,7 @@ public class ConcurrencyLockingUnitTests
         };
 
         var uowDefault = new LockingTestUnitOfWork { OfferRepo = { Offer = offer } };
-        var serviceDefault = new TransportService(uowDefault, new NoOpNotificationService());
+        var serviceDefault = new RideMatchingService(uowDefault, new NoOpNotificationService());
         var defaultResult = await serviceDefault.RequestForOfferAsync(
             offer.Id,
             new RequestForOfferRequest { PersonCount = 3, Price = null },
@@ -717,7 +717,7 @@ public class ConcurrencyLockingUnitTests
         uowDefault.TransportRepo.AddedTransport.TransportNeed.Price.Should().Be(37.50m);
 
         var uowCustom = new LockingTestUnitOfWork { OfferRepo = { Offer = offer } };
-        var serviceCustom = new TransportService(uowCustom, new NoOpNotificationService());
+        var serviceCustom = new RideMatchingService(uowCustom, new NoOpNotificationService());
         var customResult = await serviceCustom.RequestForOfferAsync(
             offer.Id,
             new RequestForOfferRequest { PersonCount = 3, Price = 30m },
@@ -1987,6 +1987,8 @@ public class ConcurrencyLockingUnitTests
         public bool ActiveUserExists { get; set; }
         public List<UserBlock> AddedBlocks { get; } = [];
         public Task<bool> IsBlockedAsync(Guid blockerId, Guid blockedUserId, CancellationToken cancellationToken = default) => Task.FromResult(false);
+        public Task<IReadOnlySet<Guid>> GetMutuallyBlockedUserIdsAsync(Guid actingUserId, IReadOnlyCollection<Guid> candidateUserIds, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid>());
         public Task<PagedResult<BlockedUserModel>> GetPagedByBlockerAsync(Guid blockerId, int page, int pageSize, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<BlockedUserModel?> GetDtoByIdAsync(Guid id, Guid blockerId, CancellationToken cancellationToken = default) =>
             Task.FromResult<BlockedUserModel?>(AddedBlocks.Where(b => b.Id == id).Select(b => new BlockedUserModel { Id = b.Id, BlockedUserId = b.BlockedUserId, CreatedAt = DateTime.UtcNow }).FirstOrDefault());

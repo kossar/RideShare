@@ -43,81 +43,26 @@ public class LocationService : ILocationService
         return ServiceResult.Ok(added.ToDto());
     }
 
-    public Task<ServiceResult> UpdateAsync(Guid id, CreateUpdateLocationModel model, Guid userId, CancellationToken cancellationToken = default)
-    {
-        return _unitOfWork.ExecuteInTransactionAsync(async ct =>
-        {
-            var existing = await _unitOfWork.Locations.GetByIdForUpdateAsync(id, userId, ct);
-            if (existing == null)
-            {
-                return ServiceResult.NotFound("Location not found.");
-            }
+    public Task<ServiceResult> UpdateAsync(Guid id, CreateUpdateLocationModel model, Guid userId, CancellationToken cancellationToken = default) =>
+        CopyOnWriteSnapshotHelper.UpdateAsync(
+            _unitOfWork,
+            _unitOfWork.Locations,
+            id,
+            userId,
+            model,
+            "Location not found.",
+            EntityComparisonHelper.HasLocationChanged,
+            ApplyUpdate,
+            cancellationToken);
 
-            await _unitOfWork.Locations.LockForUpdateAsync(existing, ct);
-            if (existing.IsDeleted || existing.IsSnapshot)
-            {
-                return ServiceResult.NotFound("Location not found.");
-            }
-
-            var isReferenced = await _unitOfWork.Locations.IsReferencedByAdOrBookingAsync(existing.Id, ct);
-            if (isReferenced && EntityComparisonHelper.HasLocationChanged(existing, model))
-            {
-                var snapshot = new Location
-                {
-                    UserId = existing.UserId,
-                    Country = existing.Country,
-                    Province = existing.Province,
-                    City = existing.City,
-                    Address = existing.Address,
-                    Description = existing.Description,
-                    Coordinates = existing.Coordinates is null
-                        ? null
-                        : GeoPoint.Create(existing.Coordinates.Latitude, existing.Coordinates.Longitude),
-                    IsSnapshot = true
-                };
-                _unitOfWork.Locations.Add(snapshot);
-
-                ApplyUpdate(existing, model);
-                await _unitOfWork.SaveChangesAsync(ct);
-                await _unitOfWork.Locations.ReassignReferencesAsync(existing.Id, snapshot.Id, ct);
-                return ServiceResult.Ok();
-            }
-
-            ApplyUpdate(existing, model);
-            await _unitOfWork.SaveChangesAsync(ct);
-            return ServiceResult.Ok();
-        }, cancellationToken);
-    }
-
-    public Task<ServiceResult> DeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
-    {
-        return _unitOfWork.ExecuteInTransactionAsync(async ct =>
-        {
-            var location = await _unitOfWork.Locations.GetByIdForDeleteAsync(id, userId, ct);
-            if (location == null)
-            {
-                return ServiceResult.NotFound("Location not found.");
-            }
-
-            await _unitOfWork.Locations.LockForUpdateAsync(location, ct);
-            if (location.IsDeleted || location.IsSnapshot)
-            {
-                return ServiceResult.NotFound("Location not found.");
-            }
-
-            if (await _unitOfWork.Locations.IsReferencedByAdOrBookingAsync(location.Id, ct))
-            {
-                location.IsSnapshot = true;
-            }
-            else
-            {
-                _unitOfWork.Locations.Remove(location);
-            }
-
-            await _unitOfWork.SaveChangesAsync(ct);
-            return ServiceResult.Ok();
-        }, cancellationToken);
-    }
+    public Task<ServiceResult> DeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) =>
+        CopyOnWriteSnapshotHelper.DeleteAsync(
+            _unitOfWork,
+            _unitOfWork.Locations,
+            id,
+            userId,
+            "Location not found.",
+            cancellationToken);
 
     private static void ApplyUpdate(Location existing, CreateUpdateLocationModel model)
     {

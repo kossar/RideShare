@@ -4,7 +4,7 @@ using RideShare.Domain.ValueObjects;
 
 namespace RideShare.Domain.Entities;
 
-public class Location : DomainEntity
+public class Location : DomainEntity, ISnapshotEntity<Location>
 {
     public Guid UserId { get; set; }
     public User? User { get; set; }

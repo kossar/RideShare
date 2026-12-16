@@ -1,4 +1,3 @@
-using System.Text;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using RideShare.Application.Common;
@@ -17,7 +16,8 @@ public class ReviewService : IReviewService
     public static readonly TimeSpan ReviewSubmissionWindow = TimeSpan.FromDays(14);
 
     private readonly IUnitOfWork _unitOfWork;
-    private readonly INotificationService? _notificationService;
+    private readonly ITextSanitizer _textSanitizer;
+    private readonly IPostCommitDispatcher _postCommitDispatcher;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<ReviewService> _logger;
 
@@ -25,12 +25,16 @@ public class ReviewService : IReviewService
         IUnitOfWork unitOfWork,
         TimeProvider? timeProvider = null,
         INotificationService? notificationService = null,
-        ILogger<ReviewService>? logger = null)
+        ILogger<ReviewService>? logger = null,
+        ITextSanitizer? textSanitizer = null,
+        IPostCommitDispatcher? postCommitDispatcher = null)
     {
         _unitOfWork = unitOfWork;
         _timeProvider = timeProvider ?? TimeProvider.System;
-        _notificationService = notificationService;
         _logger = logger ?? NullLogger<ReviewService>.Instance;
+        _textSanitizer = textSanitizer ?? TextSanitizer.Default;
+        _postCommitDispatcher = postCommitDispatcher
+            ?? new PostCommitDispatcher(unitOfWork, notificationService);
     }
 
     public async Task<ServiceResult<ReviewModel>> CreateAsync(
@@ -77,7 +81,7 @@ public class ReviewService : IReviewService
             return ServiceResult.Conflict<ReviewModel>("The 14-day window to submit a review for this ride has expired.");
         }
 
-        var sanitizedComment = SanitizeComment(request.Comment);
+        var sanitizedComment = _textSanitizer.SanitizeOrNull(request.Comment);
         if (sanitizedComment != null && sanitizedComment.Length > CreateReviewRequestValidator.MaxCommentLength)
         {
             return ServiceResult.BadRequest<ReviewModel>(
@@ -150,7 +154,7 @@ public class ReviewService : IReviewService
         }
 
         var revieweeIsDeleted = isReviewerNeedOwner ? access.OfferUserIsDeleted : access.NeedUserIsDeleted;
-        if (!txResult.CounterpartHadReviewed && !revieweeIsDeleted && _notificationService != null)
+        if (!txResult.CounterpartHadReviewed && !revieweeIsDeleted)
         {
             var reviewerFullName = isReviewerNeedOwner ? access.NeedUserFullName : access.OfferUserFullName;
             await NotifyCounterpartReviewSubmittedSafelyAsync(
@@ -164,51 +168,37 @@ public class ReviewService : IReviewService
         return ServiceResult.Ok(dto!);
     }
 
-    private async Task NotifyCounterpartReviewSubmittedSafelyAsync(
+    private Task NotifyCounterpartReviewSubmittedSafelyAsync(
         TransportReviewAccessInfo access,
         Guid revieweeUserId,
         string? reviewerFullName,
         CancellationToken cancellationToken)
     {
-        try
+        var templateParams = new Dictionary<string, string>();
+        if (!string.IsNullOrWhiteSpace(access.OriginCity) && !string.IsNullOrWhiteSpace(access.DestinationCity))
         {
-            var templateParams = new Dictionary<string, string>();
-            if (!string.IsNullOrWhiteSpace(access.OriginCity) && !string.IsNullOrWhiteSpace(access.DestinationCity))
-            {
-                templateParams["originCity"] = access.OriginCity.Trim();
-                templateParams["destinationCity"] = access.DestinationCity.Trim();
-            }
-
-            if (!string.IsNullOrWhiteSpace(reviewerFullName))
-            {
-                templateParams["counterpartName"] = reviewerFullName.Trim();
-            }
-
-            var template = new NotificationTemplate(
-                NotificationContentKey.CounterpartReviewSubmitted,
-                templateParams);
-
-            await _notificationService!.NotifyTemplatedAsync(
-                revieweeUserId,
-                ENotificationType.RideUpdated,
-                template,
-                $"/my-schedule?reviewTransportId={access.Id}",
-                access.Id,
-                CancellationToken.None);
+            templateParams["originCity"] = access.OriginCity.Trim();
+            templateParams["destinationCity"] = access.DestinationCity.Trim();
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+
+        if (!string.IsNullOrWhiteSpace(reviewerFullName))
         {
-            throw;
+            templateParams["counterpartName"] = reviewerFullName.Trim();
         }
-        catch (Exception ex)
-        {
-            _unitOfWork.ClearChangeTracker();
-            _logger.LogWarning(
-                ex,
-                "Failed to notify counterpart {RevieweeUserId} about review submitted for transport {TransportId}.",
-                revieweeUserId,
-                access.Id);
-        }
+
+        var template = new NotificationTemplate(
+            NotificationContentKey.CounterpartReviewSubmitted,
+            templateParams);
+
+        return _postCommitDispatcher.NotifyTemplatedSafelyAsync(
+            revieweeUserId,
+            ENotificationType.RideUpdated,
+            template,
+            $"/my-schedule?reviewTransportId={access.Id}",
+            access.Id,
+            _logger,
+            $"Failed to notify counterpart {revieweeUserId} about review submitted for transport {access.Id}.",
+            cancellationToken.IsCancellationRequested ? cancellationToken : CancellationToken.None);
     }
 
     public async Task<ServiceResult<UserRatingSummaryModel>> GetForUserAsync(
@@ -239,25 +229,4 @@ public class ReviewService : IReviewService
         Guid userId,
         CancellationToken cancellationToken = default) =>
         _unitOfWork.Reviews.GetRatingStatsForUserAsync(userId, cancellationToken);
-
-    private static string? SanitizeComment(string? raw)
-    {
-        if (string.IsNullOrWhiteSpace(raw))
-        {
-            return null;
-        }
-
-        var normalized = raw.Replace("\r\n", "\n").Replace('\r', '\n');
-        var sb = new StringBuilder(normalized.Length);
-        foreach (var ch in normalized)
-        {
-            if (ch == '\n' || !char.IsControl(ch))
-            {
-                sb.Append(ch);
-            }
-        }
-
-        var trimmed = sb.ToString().Trim();
-        return trimmed.Length == 0 ? null : trimmed;
-    }
 }

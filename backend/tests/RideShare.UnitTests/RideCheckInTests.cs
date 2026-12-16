@@ -294,18 +294,18 @@ public class RideCheckInTests
         var uow = new FakeUnitOfWork(repo);
         var notifications = new FakeNotificationService();
         var realtime = new FakeRealtimeNotifier();
-        var service = new TransportService(
+        var service = new RideLifecycleService(
             uow,
             notifications,
             realtime,
-            NullLogger<TransportService>.Instance,
+            NullLogger<RideLifecycleService>.Instance,
             timeProvider);
 
         return new TestHarness(service, transport, driverId, passengerId, repo, notifications, realtime);
     }
 
     private sealed record TestHarness(
-        TransportService Service,
+        RideLifecycleService Service,
         Transport Transport,
         Guid DriverId,
         Guid PassengerId,

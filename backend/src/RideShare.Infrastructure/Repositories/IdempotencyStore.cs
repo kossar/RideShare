@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
+using RideShare.Application.Common;
 using RideShare.Application.Interfaces;
 using RideShare.Domain.Entities;
 using RideShare.Infrastructure.Persistence;
@@ -148,10 +149,8 @@ public sealed class IdempotencyStore : IIdempotencyStore
         var expiresAtUtc = now.Add(CompletedTtl);
         var normalizedContentType = string.IsNullOrWhiteSpace(contentType)
             ? "application/json; charset=utf-8"
-            : Truncate(contentType.Trim(), 128);
-        var normalizedLocation = string.IsNullOrWhiteSpace(locationHeader)
-            ? null
-            : Truncate(locationHeader.Trim(), 512);
+            : contentType.Trim().Truncate(128);
+        var normalizedLocation = locationHeader.TruncateOrNull(512);
 
         using var scope = _scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -342,8 +341,5 @@ public sealed class IdempotencyStore : IIdempotencyStore
     }
 
     private static string TruncatePath(string path) =>
-        path.Length <= 256 ? path : path[..256];
-
-    private static string Truncate(string value, int maxLength) =>
-        value.Length <= maxLength ? value : value[..maxLength];
+        path.Truncate(256);
 }

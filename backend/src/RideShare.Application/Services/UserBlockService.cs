@@ -15,7 +15,7 @@ public class UserBlockService : IUserBlockService
     private const string BlockCancellationReason = "Cancelled because a participant blocked the other user.";
 
     private readonly IUnitOfWork _unitOfWork;
-    private readonly IRealtimeNotifier _realtimeNotifier;
+    private readonly IPostCommitDispatcher _postCommitDispatcher;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<UserBlockService> _logger;
 
@@ -23,12 +23,14 @@ public class UserBlockService : IUserBlockService
         IUnitOfWork unitOfWork,
         IRealtimeNotifier? realtimeNotifier = null,
         TimeProvider? timeProvider = null,
-        ILogger<UserBlockService>? logger = null)
+        ILogger<UserBlockService>? logger = null,
+        IPostCommitDispatcher? postCommitDispatcher = null)
     {
         _unitOfWork = unitOfWork;
-        _realtimeNotifier = realtimeNotifier ?? NullRealtimeNotifier.Instance;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _logger = logger ?? NullLogger<UserBlockService>.Instance;
+        _postCommitDispatcher = postCommitDispatcher
+            ?? new PostCommitDispatcher(unitOfWork, realtimeNotifier: realtimeNotifier);
     }
 
     public Task<PagedResult<BlockedUserModel>> GetBlocksAsync(
@@ -140,29 +142,16 @@ public class UserBlockService : IUserBlockService
         var occurredAt = _timeProvider.GetUtcNow().UtcDateTime;
         foreach (var match in outcome.CancelledMatches)
         {
-            try
-            {
-                await _realtimeNotifier.NotifyMatchStatusChangedAsync(
-                    [match.Passenger.UserId, match.Driver.UserId],
-                    new MatchStatusChangedEvent(
-                        match.TransportId,
-                        match.TransportNeedId,
-                        match.TransportOfferId,
-                        nameof(ETransportStatus.Cancelled),
-                        occurredAt),
-                    CancellationToken.None);
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(
-                    ex,
-                    "Failed to broadcast cancellation status change for transport {TransportId} after block.",
-                    match.TransportId);
-            }
+            await _postCommitDispatcher.BroadcastMatchStatusChangedSafelyAsync(
+                [match.Passenger.UserId, match.Driver.UserId],
+                new MatchStatusChangedEvent(
+                    match.TransportId,
+                    match.TransportNeedId,
+                    match.TransportOfferId,
+                    nameof(ETransportStatus.Cancelled),
+                    occurredAt),
+                _logger,
+                CancellationToken.None);
         }
 
         var dto = await _unitOfWork.UserBlocks.GetDtoByIdAsync(outcome.BlockId, blockerId, CancellationToken.None);
