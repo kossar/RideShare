@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -676,7 +676,7 @@ describe("RideMatchingSection", () => {
     );
 
     expect(getForNeedSpy).toHaveBeenCalledTimes(1);
-    expect(BaseService.getPaged).toHaveBeenCalledTimes(1);
+    expect(BaseService.getPaged).toHaveBeenCalledTimes(2);
     expect(screen.getByLabelText(/Registrinumber/i)).toHaveValue("999XYZ");
 
     await user.click(screen.getByRole("button", { name: /^Saada pakkumine$/i }));
@@ -2544,5 +2544,127 @@ describe("RideMatchingSection", () => {
 
     const demandChip = await screen.findByTestId("offer-waitlist-demand");
     expect(demandChip).toHaveTextContent(/3 inimest ootenimekirjas/i);
+  });
+
+  it("allows linking an existing active ride offer or falling back to a one-off counter-offer", async () => {
+    vi.spyOn(TransportService, "getForNeed")
+      .mockResolvedValueOnce({ ok: true, statusCode: 200, data: paged([]) })
+      .mockResolvedValueOnce({ ok: true, statusCode: 200, data: paged([submittedMatch]) });
+
+    vi.spyOn(TransportService, "getMyActiveOffers").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: paged([
+        {
+          id: "offer-full",
+          startLocationCity: "Tallinn",
+          destinationLocationCity: "Pärnu",
+          personSeatCount: 3,
+          remainingSeatCount: 1,
+          price: 10,
+          acceptedPaymentMethods: ["Cash"],
+          isTransportNeed: false,
+          startAt: "2026-12-20T10:00:00Z",
+          createdAt: "2026-12-16T10:00:00Z",
+          userCanView: true,
+          posterEmailConfirmed: true,
+          posterReviewCount: 0,
+          driverReviewCount: 0,
+          passengerReviewCount: 0,
+          driverCompletedRidesCount: 0,
+          passengerCompletedRidesCount: 0,
+          acceptedCancellationCount: 0,
+          lateCancellationCount: 0,
+          instantBookEnabled: false,
+          instantBookVerifiedOnly: false,
+          pendingRequestCount: 0,
+          unreadMessageCount: 0,
+        },
+        {
+          id: "offer-eligible",
+          startLocationCity: "Tallinn",
+          destinationLocationCity: "Tartu",
+          personSeatCount: 4,
+          remainingSeatCount: 3,
+          price: 12,
+          acceptedPaymentMethods: ["Cash", "BankTransfer"],
+          isTransportNeed: false,
+          startAt: "2026-12-21T09:00:00Z",
+          createdAt: "2026-12-16T10:00:00Z",
+          userCanView: true,
+          posterEmailConfirmed: true,
+          posterReviewCount: 0,
+          driverReviewCount: 0,
+          passengerReviewCount: 0,
+          driverCompletedRidesCount: 0,
+          passengerCompletedRidesCount: 0,
+          acceptedCancellationCount: 0,
+          lateCancellationCount: 0,
+          instantBookEnabled: false,
+          instantBookVerifiedOnly: false,
+          pendingRequestCount: 0,
+          unreadMessageCount: 0,
+        },
+      ]),
+    });
+
+    const offerSpy = vi
+      .spyOn(TransportService, "offerForNeed")
+      .mockResolvedValue({ ok: true, statusCode: 201, data: submittedMatch });
+
+    render(
+      <MemoryRouter>
+        <RideMatchingSection
+          type="need"
+          adId="need-1"
+          isOwner={false}
+          defaultCount={2}
+          defaultPrice={15}
+          jwt="jwt-driver"
+        />
+      </MemoryRouter>
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: /^Tee pakkumine$/i }));
+
+    // Auto-selects the first eligible active offer and hides inline vehicle/price fields
+    expect(screen.getByText(/12 €.*3 vaba kohta alles/i)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Registrinumber/i)).not.toBeInTheDocument();
+
+    // Open dropdown to verify under-capacity offer is disabled and one-off fallback is available
+    const offerSelect = screen.getByRole("combobox", { name: /Kasutatav sõidupakkumine/i });
+    fireEvent.mouseDown(offerSelect);
+    const listbox = await screen.findByRole("listbox");
+    const underCapacityOption = within(listbox).getByRole("option", {
+      name: /Tallinn → Pärnu.*pole piisavalt kohti/i,
+    });
+    expect(underCapacityOption).toHaveAttribute("aria-disabled", "true");
+
+    // Switch to one-off counter-offer -> vehicle/seat/price inputs reappear
+    fireEvent.click(within(listbox).getByRole("option", { name: /Loo ühekordne vastupakkumine/i }));
+    const plateInput = await screen.findByLabelText(/Registrinumber/i);
+    expect(plateInput).toBeInTheDocument();
+
+    // Enter invalid one-off values (overlong plate + cleared numeric fields -> NaN)
+    fireEvent.change(plateInput, { target: { value: "X".repeat(40) } });
+    fireEvent.change(screen.getByLabelText(/Vabade kohtade arv/i), { target: { value: "" } });
+    fireEvent.change(screen.getByLabelText(/Hind/i), { target: { value: "" } });
+
+    // Switch back to the eligible existing offer and submit — stale hidden values must not block submission
+    fireEvent.mouseDown(screen.getByRole("combobox", { name: /Kasutatav sõidupakkumine/i }));
+    const listbox2 = await screen.findByRole("listbox");
+    fireEvent.click(
+      within(listbox2).getByRole("option", { name: /Tallinn → Tartu.*3 vaba kohta/i })
+    );
+    expect(screen.queryByLabelText(/Registrinumber/i)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /^Saada pakkumine$/i }));
+    await waitFor(() => {
+      expect(offerSpy).toHaveBeenCalledWith(
+        "need-1",
+        { existingOfferId: "offer-eligible" },
+        "jwt-driver"
+      );
+    });
   });
 });

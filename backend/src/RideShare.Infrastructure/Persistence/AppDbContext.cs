@@ -130,7 +130,7 @@ public class AppDbContext : IdentityDbContext<
             .HasFilter("\"IsDeleted\" = false AND \"Status\" IN (10, 20)");
 
         builder.Entity<Transport>()
-            .HasIndex(t => new { t.TransportOfferId, t.UserId }, "IX_Transports_Active_Offer_User")
+            .HasIndex(t => new { t.TransportOfferId, t.TransportNeedId, t.UserId }, "IX_Transports_Active_Offer_User")
             .IsUnique()
             .HasFilter("\"IsDeleted\" = false AND \"Status\" IN (10, 20)");
 

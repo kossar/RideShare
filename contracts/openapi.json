@@ -12883,12 +12883,23 @@
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.Transport.OfferForNeedRequest": {
-        "required": [
-          "availableSeatCount",
-          "price"
-        ],
         "type": "object",
         "properties": {
+          "existingOfferId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "pickupStopId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "dropoffStopId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
           "vehicleId": {
             "type": "string",
             "format": "uuid",
@@ -12908,11 +12919,13 @@
           },
           "availableSeatCount": {
             "type": "integer",
-            "format": "int32"
+            "format": "int32",
+            "nullable": true
           },
           "price": {
             "type": "number",
-            "format": "double"
+            "format": "double",
+            "nullable": true
           },
           "description": {
             "type": "string",

@@ -188,6 +188,13 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             await DbContext.Database.ExecuteSqlInterpolatedAsync(
                 $"SELECT 1 FROM \"TransportNeed\" WHERE \"Id\" = {transport.TransportNeedId} FOR UPDATE",
                 cancellationToken);
+
+            if (transport.TransportOffer.IsAd)
+            {
+                await DbContext.Database.ExecuteSqlInterpolatedAsync(
+                    $"SELECT 1 FROM \"TransportOffer\" WHERE \"Id\" = {transport.TransportOfferId} FOR UPDATE",
+                    cancellationToken);
+            }
         }
         else
         {

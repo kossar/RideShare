@@ -480,8 +480,23 @@ export type EditAdFormValues = z.infer<ReturnType<typeof createEditAdSchema>>;
 export function createOfferFormSchema(
   minSeats: number,
   t: TFunction = defaultT,
-  usingSavedVehicle = false
+  usingSavedVehicle = false,
+  usingExistingOffer = false
 ) {
+  if (usingExistingOffer) {
+    return z.object({
+      vehicleMake: z.custom<string | undefined>(() => true),
+      vehicleModel: z.custom<string | undefined>(() => true),
+      vehicleColor: z.custom<string | undefined>(() => true),
+      vehicleNumber: z.custom<string | undefined>(() => true),
+      saveVehicleToProfile: z.custom<boolean | undefined>(() => true),
+      availableSeatCount: z.custom<number | undefined>(() => true),
+      price: z.custom<number | undefined>(() => true),
+      description: z.custom<string | undefined>(() => true),
+      pickupStopId: z.string().optional(),
+      dropoffStopId: z.string().optional(),
+    });
+  }
   return z.object({
     vehicleMake: z.string().trim().max(128).optional(),
     vehicleModel: z.string().trim().max(128).optional(),
