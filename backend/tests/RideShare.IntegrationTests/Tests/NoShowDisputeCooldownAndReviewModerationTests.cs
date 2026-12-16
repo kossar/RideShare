@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using RideShare.Application.DTOs.Ad;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Identity;
 using RideShare.Application.DTOs.Location;
@@ -888,5 +889,206 @@ public class NoShowDisputeCooldownAndReviewModerationTests : IClassFixture<RideS
 
         (await offender.PostAsJsonAsync("api/v1/TransportOffers", BuildOfferPayload(DateTime.UtcNow.AddDays(5))))
             .StatusCode.Should().Be(HttpStatusCode.Created);
+    }
+
+    [Fact]
+    public async Task DeletingOfferOrNeedWithLateAcceptedMatches_EnforcesRollingLateCancellationCooldownAtThreshold()
+    {
+        using var offerOffender = CreateClient();
+        using var needOffender = CreateClient();
+        using var counterpart = CreateClient();
+
+        await RegisterWithIdAsync(offerOffender, $"deloff-{Guid.NewGuid():N}@rideshare.ee", "Marek", "Mägi");
+        await RegisterWithIdAsync(needOffender, $"delneed-{Guid.NewGuid():N}@rideshare.ee", "Signe", "Saar");
+        await RegisterWithIdAsync(counterpart, $"delcp-{Guid.NewGuid():N}@rideshare.ee", "Toomas", "Tamm");
+
+        // Part A: Offer deletions (non-late >=24h and Submitted <24h don't count; 3rd <24h Accepted triggers cooldown)
+        async Task DeleteOfferAfterMatchAsync(DateTime startAtUtc, bool acceptFirst)
+        {
+            var offerResp = await offerOffender.PostAsJsonAsync("api/v1/TransportOffers", BuildOfferPayload(startAtUtc));
+            offerResp.StatusCode.Should().Be(HttpStatusCode.Created);
+            var offer = (await offerResp.Content.ReadFromJsonAsync<TransportOfferModel>())!;
+            var matchResp = await counterpart.PostAsJsonAsync(
+                $"api/v1/Transports/request-for-offer/{offer.Id}",
+                new RequestForOfferRequest { PersonCount = 1 });
+            matchResp.StatusCode.Should().Be(HttpStatusCode.Created);
+            var match = (await matchResp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+            if (acceptFirst)
+            {
+                (await offerOffender.PostAsync($"api/v1/Transports/{match.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+            }
+
+            (await offerOffender.DeleteAsync($"api/v1/TransportOffers/{offer.Id}"))
+                .StatusCode.Should().Be(HttpStatusCode.NoContent);
+        }
+
+        await DeleteOfferAfterMatchAsync(DateTime.UtcNow.AddHours(30), acceptFirst: true);
+        await DeleteOfferAfterMatchAsync(DateTime.UtcNow.AddHours(6), acceptFirst: false);
+        await DeleteOfferAfterMatchAsync(DateTime.UtcNow.AddHours(6), acceptFirst: true);
+        await DeleteOfferAfterMatchAsync(DateTime.UtcNow.AddHours(6), acceptFirst: true);
+
+        var offerProfileBefore = await (await offerOffender.GetAsync("api/v1/Account/Profile"))
+            .Content.ReadFromJsonAsync<UserProfile>();
+        offerProfileBefore!.NoShowCooldownUntilUtc.Should().BeNull();
+
+        await DeleteOfferAfterMatchAsync(DateTime.UtcNow.AddHours(6), acceptFirst: true);
+
+        var offerProfileAfter = await (await offerOffender.GetAsync("api/v1/Account/Profile"))
+            .Content.ReadFromJsonAsync<UserProfile>();
+        offerProfileAfter!.NoShowCooldownUntilUtc.Should().NotBeNull();
+        offerProfileAfter.NoShowCooldownUntilUtc!.Value.Should().BeAfter(DateTime.UtcNow.AddDays(6));
+
+        var offerNotifs = await (await offerOffender.GetAsync("api/v1/Notifications"))
+            .Content.ReadFromJsonAsync<NotificationsResponse>();
+        offerNotifs!.Items.Should().Contain(n =>
+            n.TemplateKey == "notification.lateCancellationCooldownWarning"
+            && n.LinkUrl == "/profile");
+
+        var blockedOfferResp = await offerOffender.PostAsJsonAsync("api/v1/TransportOffers", BuildOfferPayload(DateTime.UtcNow.AddDays(3)));
+        blockedOfferResp.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await blockedOfferResp.Content.ReadFromJsonAsync<ProblemDetails>())!
+            .Extensions["code"]?.ToString().Should().Be("no_show_cooldown");
+
+        // Part B: Need deletions (3 <24h Accepted matches -> triggers cooldown)
+        for (var i = 0; i < 3; i++)
+        {
+            var needResp = await needOffender.PostAsJsonAsync("api/v1/TransportNeeds", BuildNeedPayload(DateTime.UtcNow.AddHours(6)));
+            needResp.StatusCode.Should().Be(HttpStatusCode.Created);
+            var need = (await needResp.Content.ReadFromJsonAsync<TransportNeedModel>())!;
+            var matchResp = await counterpart.PostAsJsonAsync(
+                $"api/v1/Transports/offer-for-need/{need.Id}",
+                new OfferForNeedRequest
+                {
+                    Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "333CCC" },
+                    AvailableSeatCount = 2,
+                    Price = 10m
+                });
+            matchResp.StatusCode.Should().Be(HttpStatusCode.Created);
+            var match = (await matchResp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+            (await needOffender.PostAsync($"api/v1/Transports/{match.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+            (await needOffender.DeleteAsync($"api/v1/TransportNeeds/{need.Id}"))
+                .StatusCode.Should().Be(HttpStatusCode.NoContent);
+        }
+
+        var needProfileAfter = await (await needOffender.GetAsync("api/v1/Account/Profile"))
+            .Content.ReadFromJsonAsync<UserProfile>();
+        needProfileAfter!.NoShowCooldownUntilUtc.Should().NotBeNull();
+        needProfileAfter.NoShowCooldownUntilUtc!.Value.Should().BeAfter(DateTime.UtcNow.AddDays(6));
+
+        var needNotifs = await (await needOffender.GetAsync("api/v1/Notifications"))
+            .Content.ReadFromJsonAsync<NotificationsResponse>();
+        needNotifs!.Items.Should().Contain(n =>
+            n.TemplateKey == "notification.lateCancellationCooldownWarning"
+            && n.LinkUrl == "/profile");
+
+        var blockedNeedResp = await needOffender.PostAsJsonAsync("api/v1/TransportNeeds", BuildNeedPayload(DateTime.UtcNow.AddDays(3)));
+        blockedNeedResp.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await blockedNeedResp.Content.ReadFromJsonAsync<ProblemDetails>())!
+            .Extensions["code"]?.ToString().Should().Be("no_show_cooldown");
+    }
+
+    [Fact]
+    public async Task DeletingRecurringOfferOrNeedScheduleWithLateAcceptedMatches_EnforcesRollingLateCancellationCooldown()
+    {
+        using var offerOwner = CreateClient();
+        using var needOwner = CreateClient();
+        using var counterpart = CreateClient();
+
+        await RegisterWithIdAsync(offerOwner, $"schedoff-{Guid.NewGuid():N}@rideshare.ee", "Rasmus", "Raud");
+        await RegisterWithIdAsync(needOwner, $"schedneed-{Guid.NewGuid():N}@rideshare.ee", "Karmen", "Kask");
+        await RegisterWithIdAsync(counterpart, $"schedcp-{Guid.NewGuid():N}@rideshare.ee", "Oskar", "Oja");
+
+        // Part A: Recurring Offer Schedule with 3 <24h accepted matches
+        var baseNow = DateTime.UtcNow;
+        var offerPayload = BuildOfferPayload(baseNow.AddHours(4));
+        offerPayload.RecurrenceDates = [baseNow.AddHours(8), baseNow.AddHours(12)];
+        offerPayload.ScheduleName = "Late offer series";
+
+        var createdOffer = await (await offerOwner.PostAsJsonAsync("api/v1/TransportOffers", offerPayload))
+            .Content.ReadFromJsonAsync<TransportOfferModel>();
+        var offerScheduleId = createdOffer!.ScheduleId!.Value;
+
+        var ownerOffers = await (await offerOwner.GetAsync("api/v1/TransportOffers/mine?status=active&page=1&pageSize=10"))
+            .Content.ReadFromJsonAsync<PagedResult<TransportAdListModel>>();
+        var seriesOffers = ownerOffers!.Items.Where(o => o.ScheduleId == offerScheduleId).ToList();
+        seriesOffers.Should().HaveCount(3);
+
+        foreach (var occurrence in seriesOffers)
+        {
+            var matchResp = await counterpart.PostAsJsonAsync(
+                $"api/v1/Transports/request-for-offer/{occurrence.Id}",
+                new RequestForOfferRequest { PersonCount = 1 });
+            matchResp.StatusCode.Should().Be(HttpStatusCode.Created);
+            var match = (await matchResp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+            (await offerOwner.PostAsync($"api/v1/Transports/{match.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        (await offerOwner.DeleteAsync($"api/v1/TransportOffers/schedule/{offerScheduleId}"))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var offerOwnerProfile = await (await offerOwner.GetAsync("api/v1/Account/Profile"))
+            .Content.ReadFromJsonAsync<UserProfile>();
+        offerOwnerProfile!.NoShowCooldownUntilUtc.Should().NotBeNull();
+        offerOwnerProfile.NoShowCooldownUntilUtc!.Value.Should().BeAfter(DateTime.UtcNow.AddDays(6));
+
+        var offerOwnerNotifs = await (await offerOwner.GetAsync("api/v1/Notifications"))
+            .Content.ReadFromJsonAsync<NotificationsResponse>();
+        offerOwnerNotifs!.Items.Should().Contain(n =>
+            n.TemplateKey == "notification.lateCancellationCooldownWarning"
+            && n.LinkUrl == "/profile");
+
+        var blockedOfferResp = await offerOwner.PostAsJsonAsync("api/v1/TransportOffers", BuildOfferPayload(DateTime.UtcNow.AddDays(3)));
+        blockedOfferResp.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await blockedOfferResp.Content.ReadFromJsonAsync<ProblemDetails>())!
+            .Extensions["code"]?.ToString().Should().Be("no_show_cooldown");
+
+        // Part B: Recurring Need Schedule with 3 <24h accepted matches
+        var needBaseNow = DateTime.UtcNow;
+        var needPayload = BuildNeedPayload(needBaseNow.AddHours(4));
+        needPayload.RecurrenceDates = [needBaseNow.AddHours(8), needBaseNow.AddHours(12)];
+        needPayload.ScheduleName = "Late need series";
+
+        var createdNeed = await (await needOwner.PostAsJsonAsync("api/v1/TransportNeeds", needPayload))
+            .Content.ReadFromJsonAsync<TransportNeedModel>();
+        var needScheduleId = createdNeed!.ScheduleId!.Value;
+
+        var ownerNeeds = await (await needOwner.GetAsync("api/v1/TransportNeeds/mine?status=active&page=1&pageSize=10"))
+            .Content.ReadFromJsonAsync<PagedResult<TransportAdListModel>>();
+        var seriesNeeds = ownerNeeds!.Items.Where(n => n.ScheduleId == needScheduleId).ToList();
+        seriesNeeds.Should().HaveCount(3);
+
+        foreach (var occurrence in seriesNeeds)
+        {
+            var matchResp = await counterpart.PostAsJsonAsync(
+                $"api/v1/Transports/offer-for-need/{occurrence.Id}",
+                new OfferForNeedRequest
+                {
+                    Vehicle = new CreateUpdateVehicleModel { Make = "VW", Model = "Golf", Number = "444DDD" },
+                    AvailableSeatCount = 2,
+                    Price = 10m
+                });
+            matchResp.StatusCode.Should().Be(HttpStatusCode.Created);
+            var match = (await matchResp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+            (await needOwner.PostAsync($"api/v1/Transports/{match.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        (await needOwner.DeleteAsync($"api/v1/TransportNeeds/schedule/{needScheduleId}"))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var needOwnerProfile = await (await needOwner.GetAsync("api/v1/Account/Profile"))
+            .Content.ReadFromJsonAsync<UserProfile>();
+        needOwnerProfile!.NoShowCooldownUntilUtc.Should().NotBeNull();
+        needOwnerProfile.NoShowCooldownUntilUtc!.Value.Should().BeAfter(DateTime.UtcNow.AddDays(6));
+
+        var needOwnerNotifs = await (await needOwner.GetAsync("api/v1/Notifications"))
+            .Content.ReadFromJsonAsync<NotificationsResponse>();
+        needOwnerNotifs!.Items.Should().Contain(n =>
+            n.TemplateKey == "notification.lateCancellationCooldownWarning"
+            && n.LinkUrl == "/profile");
+
+        var blockedNeedResp = await needOwner.PostAsJsonAsync("api/v1/TransportNeeds", BuildNeedPayload(DateTime.UtcNow.AddDays(3)));
+        blockedNeedResp.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await blockedNeedResp.Content.ReadFromJsonAsync<ProblemDetails>())!
+            .Extensions["code"]?.ToString().Should().Be("no_show_cooldown");
     }
 }
