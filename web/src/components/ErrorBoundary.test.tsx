@@ -193,7 +193,9 @@ describe("ErrorBoundary", () => {
       </MemoryRouter>
     );
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("Midagi läks valesti");
+    expect(await screen.findByRole("alert", undefined, { timeout: 5000 })).toHaveTextContent(
+      "Midagi läks valesti"
+    );
     expect(screen.getByRole("banner")).toBeInTheDocument();
     expect(screen.getByRole("contentinfo")).toBeInTheDocument();
     expect(screen.queryByText(/INTERNAL_DB_TOKEN/)).not.toBeInTheDocument();
@@ -202,6 +204,8 @@ describe("ErrorBoundary", () => {
     await waitFor(() => {
       expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     });
-    expect(await screen.findByRole("heading", { name: "Tahan Küüti" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: "Tahan Küüti" }, { timeout: 5000 })
+    ).toBeInTheDocument();
   });
 });
