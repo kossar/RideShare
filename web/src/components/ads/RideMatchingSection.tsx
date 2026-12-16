@@ -17,6 +17,7 @@ import { useSearchParams } from "react-router-dom";
 import type {
   BroadcastOfferMessageResponse,
   MaskedLocationModel,
+  RideLocationUpdatedEvent,
   StopLocationModel,
   TransportAdListModel,
   TransportMatchModel,
@@ -54,6 +55,36 @@ import { applyRideCheckInEvent, type CheckInActionStatus } from "./RideCheckInCo
 import OfferForNeedForm from "./OfferForNeedForm";
 import ReportNoShowDialog from "./ReportNoShowDialog";
 import RequestForOfferForm from "./RequestForOfferForm";
+
+export function applyRideLocationToMatch(
+  match: TransportMatchModel,
+  event: RideLocationUpdatedEvent
+): TransportMatchModel {
+  if (match.transportOfferId !== event.transportOfferId || match.status !== "Accepted") {
+    return match;
+  }
+
+  if (
+    !event.isActive ||
+    typeof event.latitude !== "number" ||
+    typeof event.longitude !== "number" ||
+    !event.updatedAtUtc ||
+    !event.expiresAtUtc
+  ) {
+    return { ...match, liveLocation: null };
+  }
+
+  return {
+    ...match,
+    liveLocation: {
+      latitude: event.latitude,
+      longitude: event.longitude,
+      heading: event.heading ?? null,
+      updatedAtUtc: event.updatedAtUtc,
+      expiresAtUtc: event.expiresAtUtc,
+    },
+  };
+}
 
 export interface RideMatchingSectionProps {
   type: "need" | "offer";
@@ -295,6 +326,14 @@ const RideMatchingSection = ({
         setChatTarget((prev) => (prev ? { ...prev, readOnly: true } : prev));
       }
 
+      if (event.status !== "Accepted") {
+        setMatches((prev) =>
+          prev.map((m) =>
+            m.id === event.transportId ? { ...m, status: event.status, liveLocation: null } : m
+          )
+        );
+      }
+
       void loadMatches({ silent: true });
       onMatchesChangedRef.current?.();
     });
@@ -324,6 +363,10 @@ const RideMatchingSection = ({
       setMatches((prev) => prev.map((m) => applyRideCheckInEvent(m, event)));
     });
 
+    const unsubLiveLocation = RealtimeService.subscribeRideLocationUpdated(token, (event) => {
+      setMatches((prev) => prev.map((m) => applyRideLocationToMatch(m, event)));
+    });
+
     const unsubReconnect = RealtimeService.onReconnected(() => {
       void loadMatches({ silent: true });
     });
@@ -332,9 +375,38 @@ const RideMatchingSection = ({
       unsubMatchStatus();
       unsubNotifs();
       unsubCheckIn();
+      unsubLiveLocation();
       unsubReconnect();
     };
   }, [adId, currentUserId, hasToken, isNeed, loadMatches]);
+
+  useEffect(() => {
+    const now = Date.now();
+    let nextExpiryMs: number | null = null;
+    for (const match of matches) {
+      const expiresAt = match.liveLocation?.expiresAtUtc;
+      if (!expiresAt) continue;
+      const parsed = Date.parse(expiresAt);
+      if (!Number.isFinite(parsed) || parsed <= now) continue;
+      if (nextExpiryMs === null || parsed < nextExpiryMs) {
+        nextExpiryMs = parsed;
+      }
+    }
+    if (nextExpiryMs === null) {
+      return;
+    }
+    const delayMs = Math.min(Math.max(0, nextExpiryMs - now) + 50, 2_147_483_647);
+    const timer = window.setTimeout(() => {
+      const cutoff = Date.now();
+      setMatches((prev) =>
+        prev.map((m) => {
+          const exp = m.liveLocation?.expiresAtUtc ? Date.parse(m.liveLocation.expiresAtUtc) : NaN;
+          return Number.isFinite(exp) && exp <= cutoff ? { ...m, liveLocation: null } : m;
+        })
+      );
+    }, delayMs);
+    return () => window.clearTimeout(timer);
+  }, [matches]);
 
   useEffect(() => {
     const token = tokenRef.current;
@@ -456,6 +528,8 @@ const RideMatchingSection = ({
       isBusy={busyId === match.id}
       jwt={jwt}
       routeInfo={routeInfo}
+      startLocation={startLocation}
+      destinationLocation={destinationLocation}
       onOpenChat={setChatTarget}
       onDecision={(matchId, action) => void handleDecision(matchId, action)}
       onRequestCancel={setCancelTargetId}
@@ -1188,6 +1262,8 @@ const RideMatchingSection = ({
             isBusy={busyId === activeUserMatch.id}
             jwt={jwt}
             routeInfo={routeInfo}
+            startLocation={startLocation}
+            destinationLocation={destinationLocation}
             adOwnerUserId={adOwnerUserId}
             adOwnerName={adOwnerName}
             canEdit={

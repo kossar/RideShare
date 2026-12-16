@@ -46,6 +46,7 @@ public class TransportMatchModel
     public bool CanCheckIn { get; set; }
     public RideCheckInModel? DriverCheckIn { get; set; }
     public RideCheckInModel? PassengerCheckIn { get; set; }
+    public LiveLocationModel? LiveLocation { get; set; }
     public int UnreadMessageCount { get; set; }
     public bool InstantBookFallback { get; set; }
 

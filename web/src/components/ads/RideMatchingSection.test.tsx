@@ -68,6 +68,7 @@ const mockRealtime = vi.hoisted(() => {
           return () => checkInListeners.delete(cb);
         }
       ),
+      subscribeRideLocationUpdated: vi.fn(() => () => {}),
       subscribeNotifications: vi.fn((_jwt: string, cb: (n: NotificationModel) => void) => {
         notifListeners.add(cb);
         return () => notifListeners.delete(cb);
