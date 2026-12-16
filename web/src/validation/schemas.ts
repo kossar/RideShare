@@ -485,14 +485,14 @@ export function createOfferFormSchema(
 ) {
   if (usingExistingOffer) {
     return z.object({
-      vehicleMake: z.string().trim().max(128).optional(),
-      vehicleModel: z.string().trim().max(128).optional(),
-      vehicleColor: z.string().trim().max(64).optional(),
-      vehicleNumber: z.string().trim().max(32).optional(),
-      saveVehicleToProfile: z.boolean().optional(),
-      availableSeatCount: z.number().optional(),
-      price: z.number().optional(),
-      description: z.string().trim().max(512).optional(),
+      vehicleMake: z.custom<string | undefined>(() => true),
+      vehicleModel: z.custom<string | undefined>(() => true),
+      vehicleColor: z.custom<string | undefined>(() => true),
+      vehicleNumber: z.custom<string | undefined>(() => true),
+      saveVehicleToProfile: z.custom<boolean | undefined>(() => true),
+      availableSeatCount: z.custom<number | undefined>(() => true),
+      price: z.custom<number | undefined>(() => true),
+      description: z.custom<string | undefined>(() => true),
       pickupStopId: z.string().optional(),
       dropoffStopId: z.string().optional(),
     });

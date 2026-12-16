@@ -2547,7 +2547,6 @@ describe("RideMatchingSection", () => {
   });
 
   it("allows linking an existing active ride offer or falling back to a one-off counter-offer", async () => {
-    const user = userEvent.setup();
     vi.spyOn(TransportService, "getForNeed")
       .mockResolvedValueOnce({ ok: true, statusCode: 200, data: paged([]) })
       .mockResolvedValueOnce({ ok: true, statusCode: 200, data: paged([submittedMatch]) });
@@ -2626,7 +2625,7 @@ describe("RideMatchingSection", () => {
       </MemoryRouter>
     );
 
-    await user.click(await screen.findByRole("button", { name: /^Tee pakkumine$/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Tee pakkumine$/i }));
 
     // Auto-selects the first eligible active offer and hides inline vehicle/price fields
     expect(screen.getByText(/12 €.*3 vaba kohta alles/i)).toBeInTheDocument();
@@ -2643,9 +2642,15 @@ describe("RideMatchingSection", () => {
 
     // Switch to one-off counter-offer -> vehicle/seat/price inputs reappear
     fireEvent.click(within(listbox).getByRole("option", { name: /Loo ühekordne vastupakkumine/i }));
-    expect(await screen.findByLabelText(/Registrinumber/i)).toBeInTheDocument();
+    const plateInput = await screen.findByLabelText(/Registrinumber/i);
+    expect(plateInput).toBeInTheDocument();
 
-    // Switch back to the eligible existing offer and submit
+    // Enter invalid one-off values (overlong plate + cleared numeric fields -> NaN)
+    fireEvent.change(plateInput, { target: { value: "X".repeat(40) } });
+    fireEvent.change(screen.getByLabelText(/Vabade kohtade arv/i), { target: { value: "" } });
+    fireEvent.change(screen.getByLabelText(/Hind/i), { target: { value: "" } });
+
+    // Switch back to the eligible existing offer and submit — stale hidden values must not block submission
     fireEvent.mouseDown(screen.getByRole("combobox", { name: /Kasutatav sõidupakkumine/i }));
     const listbox2 = await screen.findByRole("listbox");
     fireEvent.click(
