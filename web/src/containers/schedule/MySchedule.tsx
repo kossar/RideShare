@@ -73,8 +73,8 @@ import ReviewDialog from "../../components/reviews/ReviewDialog";
 import AddToCalendarMenu from "../../components/trips/AddToCalendarMenu";
 import TripShareDialog from "../../components/trips/TripShareDialog";
 import { AppContext } from "../../context/AppContext";
-import { formatVehicleTitle } from "../../helpers/adWizardHelpers";
 import { formatMatchedStopLabel } from "../../helpers/multiStopHelpers";
+import { formatScheduleVehicle, isRideInProgress } from "../../helpers/scheduleHelpers";
 import { ToTextHelper } from "../../helpers/ToTextHelper";
 import { normalizeLanguage } from "../../i18n";
 import { isScheduleConflictError } from "../../services/BaseService";
@@ -153,15 +153,6 @@ function formatScheduleAddresses(item: ScheduleItemModel): string | null {
     return `${origin} → ${dest}`;
   }
   return origin || dest || null;
-}
-
-function formatScheduleVehicle(item: ScheduleItemModel): string | null {
-  if (!item.vehicle) return null;
-  const makeModel = formatVehicleTitle(item.vehicle);
-  const plate = item.vehicle.number?.trim();
-  if (!makeModel && !plate) return null;
-  if (makeModel && plate) return `${makeModel} (${plate})`;
-  return makeModel || plate || null;
 }
 
 const MySchedule = () => {
@@ -821,13 +812,18 @@ const MySchedule = () => {
     });
   };
 
+  // Accepted rides that already departed but remain active in the Upcoming tab (ride in progress).
+  const isActiveUpcomingRide = (item: ScheduleItemModel): boolean =>
+    activeTab === "upcoming" && isRideInProgress(item);
+
   const renderScheduleActions = (item: ScheduleItemModel, isMobile: boolean) => {
     const cloneSource = resolveScheduleCloneSource(item);
     const showInlineRepeatButtons =
       Boolean(cloneSource) && (activeTab === "past" || isPastOrTerminalScheduleStatus(item.status));
+    const showInlineNoShow = Boolean(item.canReportNoShow && item.id && isActiveUpcomingRide(item));
     const hasSecondaryActions =
       canCancelScheduleItem(item) ||
-      (item.canReportNoShow && Boolean(item.id)) ||
+      (item.canReportNoShow && Boolean(item.id) && !showInlineNoShow) ||
       (Boolean(cloneSource) && !showInlineRepeatButtons);
     const isBusy =
       decidingId === item.id ||
@@ -897,6 +893,21 @@ const MySchedule = () => {
             onClick={() => void handleConfirmComplete(item.id!)}
           >
             {t("matching.confirmComplete")}
+          </Button>
+        ) : null}
+        {showInlineNoShow ? (
+          <Button
+            variant="outlined"
+            color="error"
+            size="small"
+            disabled={isBusy}
+            onClick={() => {
+              setLifecycleSuccess(null);
+              setLifecycleError(null);
+              setNoShowTargetId(item.id!);
+            }}
+          >
+            {t("matching.reportNoShow")}
           </Button>
         ) : null}
         {item.canDisputeNoShow && item.id ? (
@@ -1345,6 +1356,14 @@ const MySchedule = () => {
                             useFlexGap
                           >
                             <Chip label={badge.label} color={badge.color} size="small" />
+                            {isActiveUpcomingRide(item) ? (
+                              <Chip
+                                label={t("schedule.inProgress")}
+                                color="secondary"
+                                size="small"
+                                variant="outlined"
+                              />
+                            ) : null}
                             <DecisionDeadlineChip
                               status={item.status}
                               decisionCutoffAtUtc={item.decisionCutoffAtUtc}
@@ -1535,6 +1554,14 @@ const MySchedule = () => {
                           canDecide={item.canDecide}
                         />
                         <Chip label={badge.label} color={badge.color} size="small" />
+                        {isActiveUpcomingRide(item) ? (
+                          <Chip
+                            label={t("schedule.inProgress")}
+                            color="secondary"
+                            size="small"
+                            variant="outlined"
+                          />
+                        ) : null}
                       </Stack>
                     </Stack>
                     <Typography variant="subtitle1" fontWeight={600}>
@@ -1773,7 +1800,9 @@ const MySchedule = () => {
                 <ListItemText>{t("repeatRide.postReturnTrip")}</ListItemText>
               </MenuItem>
             ) : null}
-            {moreMenuState?.item.canReportNoShow && moreMenuState.item.id ? (
+            {moreMenuState?.item.canReportNoShow &&
+            moreMenuState.item.id &&
+            !isActiveUpcomingRide(moreMenuState.item) ? (
               <MenuItem
                 disabled={reportingNoShow || completingId === moreMenuState.item.id}
                 onClick={() => {

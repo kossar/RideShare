@@ -15,6 +15,7 @@ import { useTranslation } from "react-i18next";
 import { Link as RouterLink } from "react-router-dom";
 import type { ScheduleItemModel } from "../../api/types";
 import { AppContext } from "../../context/AppContext";
+import { isRideInProgress, prioritizeConfirmedRides } from "../../helpers/scheduleHelpers";
 import { ToTextHelper } from "../../helpers/ToTextHelper";
 import { normalizeLanguage } from "../../i18n";
 import { TransportService } from "../../services/TransportService";
@@ -103,7 +104,7 @@ const UpcomingRidesSidebar = () => {
             </Typography>
           ) : (
             <Stack spacing={1.5}>
-              {items.map((item) => {
+              {prioritizeConfirmedRides(items).map((item) => {
                 const isPassenger = item.role === "Passenger";
                 const detailPath =
                   item.targetAdType === "Need"
@@ -150,6 +151,15 @@ const UpcomingRidesSidebar = () => {
                     <Typography variant="caption" color="text.secondary" display="block">
                       {item.startAt ? ToTextHelper.dateToText(item.startAt, lang) : "-"}
                     </Typography>
+                    {isRideInProgress(item) ? (
+                      <Chip
+                        label={t("schedule.inProgress")}
+                        size="small"
+                        color="secondary"
+                        variant="outlined"
+                        sx={{ mt: 0.5 }}
+                      />
+                    ) : null}
                     <Button
                       component={RouterLink}
                       to={detailPath}

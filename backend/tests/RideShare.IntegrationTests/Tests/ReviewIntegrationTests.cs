@@ -172,9 +172,10 @@ public class ReviewIntegrationTests : IClassFixture<RideShareWebApplicationFacto
             Rating = 5
         })).StatusCode.Should().Be(HttpStatusCode.Conflict);
 
-        // Accept before departure, then backdate departure in DB so the ride is eligible for review
+        // Accept before departure, then backdate departure beyond the 6h active-ride grace period
+        // so the ride is no longer "in progress" and is eligible for review in history.
         (await passenger.PostAsync($"api/v1/Transports/{pastMatch.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
-        await BackdateNeedAsync(pastNeed.Id, DateTime.UtcNow.AddHours(-4));
+        await BackdateNeedAsync(pastNeed.Id, DateTime.UtcNow.AddHours(-7));
 
         // Default schedule (includePast=false) excludes the past ride; includePast=true shows upcoming first then past with CanReview=true
         var defaultSchedule = await (await passenger.GetAsync("api/v1/Transports/schedule"))

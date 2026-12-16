@@ -13,6 +13,7 @@ using RideShare.Domain.Enums;
 using RideShare.Domain.Identity;
 using RideShare.Domain.ValueObjects;
 using RideShare.Infrastructure.Persistence;
+using RideShare.Infrastructure.Services;
 
 namespace RideShare.Infrastructure.Repositories;
 
@@ -24,17 +25,28 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
     private readonly IIdempotencyMutationState? _mutationState;
     private readonly TimeProvider _timeProvider;
     private readonly TimeSpan _decisionCutoff;
+    private readonly TimeSpan _activeRideWindow;
 
     public TransportRepository(
         AppDbContext dbContext,
         IIdempotencyMutationState? mutationState = null,
         TimeProvider? timeProvider = null,
-        PendingMatchTimingOptions? pendingMatchTimingOptions = null) : base(dbContext)
+        PendingMatchTimingOptions? pendingMatchTimingOptions = null,
+        RideCompletionOptions? rideCompletionOptions = null) : base(dbContext)
     {
         _mutationState = mutationState;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _decisionCutoff = (pendingMatchTimingOptions ?? new PendingMatchTimingOptions()).ResolveDecisionCutoff();
+        var gracePeriod = (rideCompletionOptions ?? new RideCompletionOptions()).GracePeriod;
+        _activeRideWindow = gracePeriod < TimeSpan.Zero ? TimeSpan.Zero : gracePeriod;
     }
+
+    /// <summary>
+    /// Accepted rides whose departure is later than this cutoff are still "active" (in progress):
+    /// they have not yet been auto-completed by <see cref="RideCompletionBackgroundService"/>, so the
+    /// schedule keeps them in the upcoming timeframe instead of the past one.
+    /// </summary>
+    private DateTime ResolveActiveRideCutoff(DateTime now) => now - _activeRideWindow;
 
     private static SemaphoreSlim GetNonRelationalReviewReminderStripe(Guid transportId) =>
         NonRelationalReviewReminderStripes[(transportId.GetHashCode() & int.MaxValue) % NonRelationalReviewReminderStripes.Length];
@@ -643,6 +655,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
         var (normalizedPage, normalizedPageSize) = PaginationParams.Normalize(page, pageSize);
         var skip = PaginationParams.CalculateSkip(normalizedPage, normalizedPageSize);
         var now = _timeProvider.GetUtcNow().UtcDateTime;
+        var activeCutoff = ResolveActiveRideCutoff(now);
         var effectiveTimeframe = timeframe
             ?? (status.HasValue || needsReview
                 ? ScheduleTimeframeFilter.All
@@ -672,7 +685,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                 return PaginationParams.EmptyResult<ScheduleItemModel>(normalizedPage, normalizedPageSize, 0);
             }
 
-            var reviewQuery = BuildFilteredMatchedScheduleQuery(userId, now, effectiveTimeframe, status, needsReview: true, role);
+            var reviewQuery = BuildFilteredMatchedScheduleQuery(userId, now, activeCutoff, effectiveTimeframe, status, needsReview: true, role);
             return await GetPagedMatchedScheduleAsync(
                 reviewQuery, userId, now, normalizedPage, normalizedPageSize, skip, includeReviewFlags: true, cancellationToken);
         }
@@ -689,7 +702,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                 return await GetPagedOpenScheduleAsync(userId, now, normalizedPage, normalizedPageSize, skip, role, cancellationToken);
             }
 
-            var filteredQuery = BuildFilteredMatchedScheduleQuery(userId, now, effectiveTimeframe, status, needsReview: false, role);
+            var filteredQuery = BuildFilteredMatchedScheduleQuery(userId, now, activeCutoff, effectiveTimeframe, status, needsReview: false, role);
             return await GetPagedMatchedScheduleAsync(
                 filteredQuery,
                 userId,
@@ -703,12 +716,12 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
 
         if (effectiveTimeframe == ScheduleTimeframeFilter.Past)
         {
-            var pastOnlyQuery = BuildPastMatchedScheduleQuery(userId, now, role);
+            var pastOnlyQuery = BuildPastMatchedScheduleQuery(userId, now, activeCutoff, role);
             return await GetPagedMatchedScheduleAsync(
                 pastOnlyQuery, userId, now, normalizedPage, normalizedPageSize, skip, includeReviewFlags: true, cancellationToken);
         }
 
-        var upcomingMatchedQuery = BuildUpcomingMatchedScheduleQuery(userId, now, role);
+        var upcomingMatchedQuery = BuildUpcomingMatchedScheduleQuery(userId, now, activeCutoff, role);
         var includeOpenNeeds = role != ScheduleRoleFilter.Driver;
         var includeOpenOffers = role != ScheduleRoleFilter.Passenger;
         var openNeedsQuery = includeOpenNeeds ? BuildOpenNeedsScheduleQuery(userId, now) : null;
@@ -720,7 +733,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
         var upcomingTotal = upcomingMatchedCount + openNeedsCount + openOffersCount;
 
         var pastMatchedQuery = effectiveTimeframe == ScheduleTimeframeFilter.All
-            ? BuildPastMatchedScheduleQuery(userId, now, role)
+            ? BuildPastMatchedScheduleQuery(userId, now, activeCutoff, role)
             : null;
         var pastTotal = pastMatchedQuery != null
             ? await pastMatchedQuery.CountAsync(cancellationToken)
@@ -879,6 +892,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
     private IQueryable<Transport> BuildFilteredMatchedScheduleQuery(
         Guid userId,
         DateTime now,
+        DateTime activeCutoff,
         ScheduleTimeframeFilter timeframe,
         ScheduleStatusFilter? status,
         bool needsReview,
@@ -904,6 +918,10 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             return query
                 .Where(t => (t.TransportNeed!.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt) <= now
                             && (t.TransportNeed!.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt) >= reviewCutoff
+                            && !(t.Status == ETransportStatus.Accepted
+                                 && !t.TransportNeed!.IsDeleted
+                                 && !t.TransportOffer!.IsDeleted
+                                 && (t.TransportNeed!.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt) > activeCutoff)
                             && !t.Reviews!.Any(r => (!r.IsDeleted || r.IsModerated) && r.ReviewerId == userId))
                 .OrderByDescending(t => t.TransportNeed!.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt)
                 .ThenBy(t => t.Id);
@@ -928,11 +946,19 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
         return timeframe switch
         {
             ScheduleTimeframeFilter.Upcoming => query
-                .Where(t => (t.TransportNeed!.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt) > now)
+                .Where(t => (t.TransportNeed!.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt) > now
+                            || (t.Status == ETransportStatus.Accepted
+                                && !t.TransportNeed!.IsDeleted
+                                && !t.TransportOffer!.IsDeleted
+                                && (t.TransportNeed!.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt) > activeCutoff))
                 .OrderBy(t => t.TransportNeed!.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt)
                 .ThenBy(t => t.Id),
             ScheduleTimeframeFilter.Past => query
-                .Where(t => (t.TransportNeed!.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt) <= now)
+                .Where(t => (t.TransportNeed!.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt) <= now
+                            && !(t.Status == ETransportStatus.Accepted
+                                 && !t.TransportNeed!.IsDeleted
+                                 && !t.TransportOffer!.IsDeleted
+                                 && (t.TransportNeed!.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt) > activeCutoff))
                 .OrderByDescending(t => t.TransportNeed!.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt)
                 .ThenBy(t => t.Id),
             _ => query
@@ -969,14 +995,22 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             .ThenBy(t => t.Id);
     }
 
-    private IQueryable<Transport> BuildUpcomingMatchedScheduleQuery(Guid userId, DateTime now, ScheduleRoleFilter? role)
+    private IQueryable<Transport> BuildUpcomingMatchedScheduleQuery(
+        Guid userId,
+        DateTime now,
+        DateTime activeCutoff,
+        ScheduleRoleFilter? role)
     {
+        // Submitted matches leave Upcoming at departure; Accepted rides stay visible while active
+        // (until completed / no-show or past the auto-completion grace period after departure).
         var query = ReadOnlyQueryable
-            .Where(t => (t.Status == ETransportStatus.Submitted || t.Status == ETransportStatus.Accepted)
-                        && t.TransportNeed != null && !t.TransportNeed.IsDeleted
+            .Where(t => t.TransportNeed != null && !t.TransportNeed.IsDeleted
                         && t.TransportOffer != null && !t.TransportOffer.IsDeleted
                         && (t.TransportNeed.UserId == userId || t.TransportOffer.UserId == userId)
-                        && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) > now);
+                        && ((t.Status == ETransportStatus.Submitted
+                             && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) > now)
+                            || (t.Status == ETransportStatus.Accepted
+                                && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) > activeCutoff)));
 
         return ApplyScheduleRoleFilter(query, userId, role)
             .OrderBy(t => t.TransportNeed!.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt)
@@ -1007,10 +1041,19 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             .ThenBy(to => to.Id);
     }
 
-    private IQueryable<Transport> BuildPastMatchedScheduleQuery(Guid userId, DateTime now, ScheduleRoleFilter? role)
+    private IQueryable<Transport> BuildPastMatchedScheduleQuery(
+        Guid userId,
+        DateTime now,
+        DateTime activeCutoff,
+        ScheduleRoleFilter? role)
     {
+        // Active Accepted rides (departure later than activeCutoff, ads still live) are listed in Upcoming
+        // instead; accepted rides on hidden/deleted ads stay in history so they never disappear.
         var query = ReadOnlyQueryable
-            .Where(t => (t.Status == ETransportStatus.Accepted
+            .Where(t => ((t.Status == ETransportStatus.Accepted
+                          && ((t.TransportNeed!.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt) <= activeCutoff
+                              || t.TransportNeed!.IsDeleted
+                              || t.TransportOffer!.IsDeleted))
                          || t.Status == ETransportStatus.Completed
                          || t.Status == ETransportStatus.NoShow
                          || t.Status == ETransportStatus.Expired)

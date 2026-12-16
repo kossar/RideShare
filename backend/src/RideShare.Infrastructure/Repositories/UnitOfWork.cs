@@ -1,10 +1,12 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Npgsql;
 using RideShare.Application.Common;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.Interfaces;
 using RideShare.Domain.Entities;
 using RideShare.Infrastructure.Persistence;
+using RideShare.Infrastructure.Services;
 
 namespace RideShare.Infrastructure.Repositories;
 
@@ -17,7 +19,8 @@ public class UnitOfWork : IUnitOfWork
         AppDbContext dbContext,
         IIdempotencyMutationState? mutationState = null,
         TimeProvider? timeProvider = null,
-        PendingMatchTimingOptions? pendingMatchTimingOptions = null)
+        PendingMatchTimingOptions? pendingMatchTimingOptions = null,
+        IOptions<RideCompletionOptions>? rideCompletionOptions = null)
     {
         _dbContext = dbContext;
         _mutationState = mutationState;
@@ -31,7 +34,12 @@ public class UnitOfWork : IUnitOfWork
         TransportNeeds = new TransportNeedRepository(dbContext, timeProvider);
         TransportOffers = new TransportOfferRepository(dbContext, timeProvider);
         OfferWaitlists = new OfferWaitlistRepository(dbContext, timeProvider);
-        Transports = new TransportRepository(dbContext, mutationState, timeProvider, pendingMatchTimingOptions);
+        Transports = new TransportRepository(
+            dbContext,
+            mutationState,
+            timeProvider,
+            pendingMatchTimingOptions,
+            rideCompletionOptions?.Value);
         ChatMessages = new ChatMessageRepository(dbContext);
         Notifications = new NotificationRepository(dbContext);
         NotificationPreferences = new NotificationPreferenceRepository(dbContext);

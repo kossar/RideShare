@@ -78,7 +78,11 @@
     "pendingActionsStrip_other": "{{count}} kinnitamist ootavat taotlust",
     "unreadMessagesStrip_one": "{{count}} lugemata sõnum",
     "unreadMessagesStrip_other": "{{count}} lugemata sõnumit",
-    "reviewPendingActions": "Vaata üle"
+    "reviewPendingActions": "Vaata üle",
+    "pickupPoint": "Pealevõtmine: {{place}}",
+    "driverLabel": "Juht: {{name}}",
+    "passengerLabel": "Reisija: {{name}}",
+    "callCounterpart": "Helista: {{name}}"
   },
   "auth": {
     "loginTitle": "Logi sisse",
@@ -835,7 +839,8 @@
     "estimatedPickup": "Hinnanguline pealevõtmine: {{time}}",
     "moreActions": "Rohkem tegevusi",
     "phoneLabel": "Telefon",
-    "vehicleLabel": "Sõiduk"
+    "vehicleLabel": "Sõiduk",
+    "inProgress": "Käimas"
   },
   "myAds": {
     "title": "Minu kuulutused",

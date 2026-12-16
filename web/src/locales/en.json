@@ -78,7 +78,11 @@
     "pendingActionsStrip_other": "{{count}} pending requests awaiting your decision",
     "unreadMessagesStrip_one": "{{count}} unread message",
     "unreadMessagesStrip_other": "{{count}} unread messages",
-    "reviewPendingActions": "Review"
+    "reviewPendingActions": "Review",
+    "pickupPoint": "Pickup: {{place}}",
+    "driverLabel": "Driver: {{name}}",
+    "passengerLabel": "Passenger: {{name}}",
+    "callCounterpart": "Call {{name}}"
   },
   "auth": {
     "loginTitle": "Log in",
@@ -835,7 +839,8 @@
     "estimatedPickup": "Est. pickup: {{time}}",
     "moreActions": "More actions",
     "phoneLabel": "Phone",
-    "vehicleLabel": "Vehicle"
+    "vehicleLabel": "Vehicle",
+    "inProgress": "In progress"
   },
   "myAds": {
     "title": "My listings",
