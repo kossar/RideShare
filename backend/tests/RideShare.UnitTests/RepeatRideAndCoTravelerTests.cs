@@ -9,6 +9,7 @@ using RideShare.Application.Services;
 using RideShare.Application.Validators;
 using RideShare.Domain.Entities;
 using RideShare.Domain.Enums;
+using RideShare.Domain.ValueObjects;
 using Xunit;
 
 namespace RideShare.UnitTests;
@@ -71,17 +72,14 @@ public class RepeatRideAndCoTravelerTests
             PetsAllowed = true,
             SmokingAllowed = false,
             FlexiblePickup = true,
-            InstantBookEnabled = true,
-            InstantBookVerifiedOnly = true,
-            InstantBookExcludeRecentNoShows = true,
-            InstantBookMinRating = 4.5m,
             StopLocations =
             [
-                new TransportOfferStop { Id = Guid.NewGuid(), OrderIndex = 0, City = "Mäo", Address = "Mäo terminal", Latitude = 58.9, Longitude = 25.6, EstimatedOffsetMinutes = 55, PriceFromStart = 7m },
-                new TransportOfferStop { Id = Guid.NewGuid(), OrderIndex = 1, City = "Põltsamaa", Address = "Kesk 2", Latitude = 58.65, Longitude = 25.97, EstimatedOffsetMinutes = 80, PriceFromStart = 10m },
+                new TransportOfferStop { Id = Guid.NewGuid(), OrderIndex = 0, City = "Mäo", Address = "Mäo terminal", Coordinates = GeoPoint.Create(58.9, 25.6), EstimatedOffsetMinutes = 55, PriceFromStart = 7m },
+                new TransportOfferStop { Id = Guid.NewGuid(), OrderIndex = 1, City = "Põltsamaa", Address = "Kesk 2", Coordinates = GeoPoint.Create(58.65, 25.97), EstimatedOffsetMinutes = 80, PriceFromStart = 10m },
                 deletedStop
             ]
         };
+        source.ConfigureInstantBook(InstantBookPolicy.Create(true, true, true, 4.5m));
 
         var futureUtc = DateTime.UtcNow.AddDays(3);
 

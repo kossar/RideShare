@@ -211,15 +211,13 @@ public class AccountServiceTests
         var user = CreateUser("user@rideshare.ee");
         var harness = CreateHarness(user);
         var expiredRaw = "expired-refresh-token";
-        harness.UnitOfWork.RefreshTokenRepo.Tokens.Add(new RefreshToken
-        {
-            Id = Guid.NewGuid(),
-            UserId = user.Id,
-            FamilyId = Guid.NewGuid(),
-            TokenHash = HashToken(expiredRaw),
-            DeviceName = "Chrome on Linux",
-            ExpiresAt = DateTime.UtcNow.AddMinutes(-1)
-        });
+        harness.UnitOfWork.RefreshTokenRepo.Tokens.Add(RefreshToken.Create(
+            Guid.NewGuid(),
+            user.Id,
+            Guid.NewGuid(),
+            HashToken(expiredRaw),
+            DateTime.UtcNow.AddMinutes(-1),
+            "Chrome on Linux"));
 
         var blankResult = await harness.AuthService.RefreshAsync(new RefreshTokenRequest { RefreshToken = "   " });
         var unknownResult = await harness.AuthService.RefreshAsync(new RefreshTokenRequest { RefreshToken = "unknown-token" });
@@ -239,23 +237,20 @@ public class AccountServiceTests
         var reusedRaw = "reused-token";
         var raceRaw = "race-token";
 
-        harness.UnitOfWork.RefreshTokenRepo.Tokens.Add(new RefreshToken
-        {
-            Id = Guid.NewGuid(),
-            UserId = user.Id,
-            FamilyId = familyId,
-            TokenHash = HashToken(reusedRaw),
-            ReplacedByTokenHash = "newer-hash",
-            ExpiresAt = DateTime.UtcNow.AddDays(10)
-        });
-        harness.UnitOfWork.RefreshTokenRepo.Tokens.Add(new RefreshToken
-        {
-            Id = Guid.NewGuid(),
-            UserId = user.Id,
-            FamilyId = familyId,
-            TokenHash = HashToken(raceRaw),
-            ExpiresAt = DateTime.UtcNow.AddDays(10)
-        });
+        var reusedToken = RefreshToken.Create(
+            Guid.NewGuid(),
+            user.Id,
+            familyId,
+            HashToken(reusedRaw),
+            DateTime.UtcNow.AddDays(10));
+        reusedToken.Revoke(DateTime.UtcNow.AddMinutes(-1), "newer-hash");
+        harness.UnitOfWork.RefreshTokenRepo.Tokens.Add(reusedToken);
+        harness.UnitOfWork.RefreshTokenRepo.Tokens.Add(RefreshToken.Create(
+            Guid.NewGuid(),
+            user.Id,
+            familyId,
+            HashToken(raceRaw),
+            DateTime.UtcNow.AddDays(10)));
         harness.UnitOfWork.RefreshTokenRepo.FailTryMarkRotated = true;
 
         var reuseResult = await harness.AuthService.RefreshAsync(new RefreshTokenRequest { RefreshToken = reusedRaw });
@@ -273,14 +268,12 @@ public class AccountServiceTests
         var harness = CreateHarness(deletedUser);
         var familyId = Guid.NewGuid();
         var rawToken = "valid-raw-token";
-        harness.UnitOfWork.RefreshTokenRepo.Tokens.Add(new RefreshToken
-        {
-            Id = Guid.NewGuid(),
-            UserId = deletedUser.Id,
-            FamilyId = familyId,
-            TokenHash = HashToken(rawToken),
-            ExpiresAt = DateTime.UtcNow.AddDays(10)
-        });
+        harness.UnitOfWork.RefreshTokenRepo.Tokens.Add(RefreshToken.Create(
+            Guid.NewGuid(),
+            deletedUser.Id,
+            familyId,
+            HashToken(rawToken),
+            DateTime.UtcNow.AddDays(10)));
 
         var result = await harness.AuthService.RefreshAsync(new RefreshTokenRequest { RefreshToken = rawToken });
 
@@ -295,15 +288,13 @@ public class AccountServiceTests
         var harness = CreateHarness(user);
         var familyId = Guid.NewGuid();
         var rawToken = "active-refresh-token";
-        var existingToken = new RefreshToken
-        {
-            Id = Guid.NewGuid(),
-            UserId = user.Id,
-            FamilyId = familyId,
-            TokenHash = HashToken(rawToken),
-            DeviceName = "Saved Device",
-            ExpiresAt = DateTime.UtcNow.AddDays(10)
-        };
+        var existingToken = RefreshToken.Create(
+            Guid.NewGuid(),
+            user.Id,
+            familyId,
+            HashToken(rawToken),
+            DateTime.UtcNow.AddDays(10),
+            "Saved Device");
         harness.UnitOfWork.RefreshTokenRepo.Tokens.Add(existingToken);
 
         var result = await harness.AuthService.RefreshAsync(new RefreshTokenRequest { RefreshToken = rawToken });
@@ -325,15 +316,13 @@ public class AccountServiceTests
         var harness = CreateHarness(user);
         var familyId = Guid.NewGuid();
         var rawToken = "active-refresh-token";
-        harness.UnitOfWork.RefreshTokenRepo.Tokens.Add(new RefreshToken
-        {
-            Id = Guid.NewGuid(),
-            UserId = user.Id,
-            FamilyId = familyId,
-            TokenHash = HashToken(rawToken),
-            DeviceName = "iPhone 15",
-            ExpiresAt = harness.TimeProvider.GetUtcNow().UtcDateTime.AddDays(10)
-        });
+        harness.UnitOfWork.RefreshTokenRepo.Tokens.Add(RefreshToken.Create(
+            Guid.NewGuid(),
+            user.Id,
+            familyId,
+            HashToken(rawToken),
+            harness.TimeProvider.GetUtcNow().UtcDateTime.AddDays(10),
+            "iPhone 15"));
 
         var first = await harness.AuthService.RefreshAsync(new RefreshTokenRequest { RefreshToken = rawToken });
         first.Outcome.Should().Be(ServiceOutcome.Success);
@@ -360,15 +349,13 @@ public class AccountServiceTests
         var harness = CreateHarness(user);
         var familyId = Guid.NewGuid();
         var rawToken = "active-refresh-token";
-        harness.UnitOfWork.RefreshTokenRepo.Tokens.Add(new RefreshToken
-        {
-            Id = Guid.NewGuid(),
-            UserId = user.Id,
-            FamilyId = familyId,
-            TokenHash = HashToken(rawToken),
-            DeviceName = "iPhone 15",
-            ExpiresAt = harness.TimeProvider.GetUtcNow().UtcDateTime.AddDays(10)
-        });
+        harness.UnitOfWork.RefreshTokenRepo.Tokens.Add(RefreshToken.Create(
+            Guid.NewGuid(),
+            user.Id,
+            familyId,
+            HashToken(rawToken),
+            harness.TimeProvider.GetUtcNow().UtcDateTime.AddDays(10),
+            "iPhone 15"));
 
         var first = await harness.AuthService.RefreshAsync(new RefreshTokenRequest { RefreshToken = rawToken });
         first.Outcome.Should().Be(ServiceOutcome.Success);
@@ -388,15 +375,13 @@ public class AccountServiceTests
         var harness = CreateHarness(user);
         var familyId = Guid.NewGuid();
         var rawToken = "active-refresh-token";
-        harness.UnitOfWork.RefreshTokenRepo.Tokens.Add(new RefreshToken
-        {
-            Id = Guid.NewGuid(),
-            UserId = user.Id,
-            FamilyId = familyId,
-            TokenHash = HashToken(rawToken),
-            DeviceName = "iPhone 15",
-            ExpiresAt = harness.TimeProvider.GetUtcNow().UtcDateTime.AddDays(10)
-        });
+        harness.UnitOfWork.RefreshTokenRepo.Tokens.Add(RefreshToken.Create(
+            Guid.NewGuid(),
+            user.Id,
+            familyId,
+            HashToken(rawToken),
+            harness.TimeProvider.GetUtcNow().UtcDateTime.AddDays(10),
+            "iPhone 15"));
 
         var first = await harness.AuthService.RefreshAsync(new RefreshTokenRequest { RefreshToken = rawToken });
         first.Outcome.Should().Be(ServiceOutcome.Success);
@@ -420,15 +405,13 @@ public class AccountServiceTests
         var harness = CreateHarness(user);
         var familyId = Guid.NewGuid();
         var rawToken = "active-refresh-token";
-        harness.UnitOfWork.RefreshTokenRepo.Tokens.Add(new RefreshToken
-        {
-            Id = Guid.NewGuid(),
-            UserId = user.Id,
-            FamilyId = familyId,
-            TokenHash = HashToken(rawToken),
-            DeviceName = "Android App",
-            ExpiresAt = harness.TimeProvider.GetUtcNow().UtcDateTime.AddDays(10)
-        });
+        harness.UnitOfWork.RefreshTokenRepo.Tokens.Add(RefreshToken.Create(
+            Guid.NewGuid(),
+            user.Id,
+            familyId,
+            HashToken(rawToken),
+            harness.TimeProvider.GetUtcNow().UtcDateTime.AddDays(10),
+            "Android App"));
 
         var first = await harness.AuthService.RefreshAsync(
             new RefreshTokenRequest { RefreshToken = rawToken },
@@ -459,15 +442,13 @@ public class AccountServiceTests
         var successorHash = HashToken(successorRaw);
         var now = harness.TimeProvider.GetUtcNow().UtcDateTime;
 
-        var existingToken = new RefreshToken
-        {
-            Id = Guid.NewGuid(),
-            UserId = user.Id,
-            FamilyId = familyId,
-            TokenHash = HashToken(rawToken),
-            DeviceName = "Mobile",
-            ExpiresAt = now.AddDays(10)
-        };
+        var existingToken = RefreshToken.Create(
+            Guid.NewGuid(),
+            user.Id,
+            familyId,
+            HashToken(rawToken),
+            now.AddDays(10),
+            "Mobile");
         harness.UnitOfWork.RefreshTokenRepo.Tokens.Add(existingToken);
         harness.UnitOfWork.RefreshTokenRepo.OnBeforeTryMarkRotated = () =>
         {
@@ -476,17 +457,14 @@ public class AccountServiceTests
             var winnerNow = harness.TimeProvider.GetUtcNow().UtcDateTime;
 
             // Simulate concurrent winner finishing rotation before this request's TryMarkRotatedAsync runs
-            existingToken.RevokedAt = winnerNow;
-            existingToken.ReplacedByTokenHash = successorHash;
-            harness.UnitOfWork.RefreshTokenRepo.Tokens.Add(new RefreshToken
-            {
-                Id = Guid.NewGuid(),
-                UserId = user.Id,
-                FamilyId = familyId,
-                TokenHash = successorHash,
-                DeviceName = "Mobile",
-                ExpiresAt = winnerNow.AddDays(30)
-            });
+            existingToken.Revoke(winnerNow, successorHash);
+            harness.UnitOfWork.RefreshTokenRepo.Tokens.Add(RefreshToken.Create(
+                Guid.NewGuid(),
+                user.Id,
+                familyId,
+                successorHash,
+                winnerNow.AddDays(30),
+                "Mobile"));
             harness.GraceCache.Store(
                 HashToken(rawToken),
                 new RefreshTokenGraceEntry(user.Id, familyId, successorHash, successorRaw, null, winnerNow.AddSeconds(30)),
@@ -508,14 +486,12 @@ public class AccountServiceTests
         var familyId = Guid.NewGuid();
         var harness = CreateHarness();
         var rawToken = "session-token";
-        harness.UnitOfWork.RefreshTokenRepo.Tokens.Add(new RefreshToken
-        {
-            Id = Guid.NewGuid(),
-            UserId = ownerId,
-            FamilyId = familyId,
-            TokenHash = HashToken(rawToken),
-            ExpiresAt = DateTime.UtcNow.AddDays(5)
-        });
+        harness.UnitOfWork.RefreshTokenRepo.Tokens.Add(RefreshToken.Create(
+            Guid.NewGuid(),
+            ownerId,
+            familyId,
+            HashToken(rawToken),
+            DateTime.UtcNow.AddDays(5)));
 
         // Different authenticated user cannot revoke owner's token family
         var mismatch = await harness.SessionService.LogoutAsync(new LogoutRequest { RefreshToken = rawToken }, otherUserId, null);
@@ -554,14 +530,12 @@ public class AccountServiceTests
         var notFound = await harness.SessionService.RevokeSessionAsync(userId, Guid.NewGuid());
         notFound.Outcome.Should().Be(ServiceOutcome.NotFound);
 
-        harness.UnitOfWork.RefreshTokenRepo.Tokens.Add(new RefreshToken
-        {
-            Id = Guid.NewGuid(),
-            UserId = userId,
-            FamilyId = familyId,
-            TokenHash = "hash",
-            ExpiresAt = DateTime.UtcNow.AddDays(3)
-        });
+        harness.UnitOfWork.RefreshTokenRepo.Tokens.Add(RefreshToken.Create(
+            Guid.NewGuid(),
+            userId,
+            familyId,
+            "hash",
+            DateTime.UtcNow.AddDays(3)));
 
         var revoked = await harness.SessionService.RevokeSessionAsync(userId, familyId);
         revoked.Outcome.Should().Be(ServiceOutcome.Success);
@@ -674,15 +648,13 @@ public class AccountServiceTests
         var familyId = Guid.NewGuid();
         var now = harness.TimeProvider.GetUtcNow().UtcDateTime;
 
-        harness.UnitOfWork.RefreshTokenRepo.Tokens.Add(new RefreshToken
-        {
-            Id = Guid.NewGuid(),
-            UserId = user.Id,
-            FamilyId = familyId,
-            TokenHash = HashToken("existing-token"),
-            DeviceName = "Ott's iPhone 15 Pro",
-            ExpiresAt = now.AddDays(30)
-        });
+        harness.UnitOfWork.RefreshTokenRepo.Tokens.Add(RefreshToken.Create(
+            Guid.NewGuid(),
+            user.Id,
+            familyId,
+            HashToken("existing-token"),
+            now.AddDays(30),
+            "Ott's iPhone 15 Pro"));
 
         var preservedResult = await harness.ProfileService.UpdateProfileAsync(
             user.Id,
@@ -771,15 +743,13 @@ public class AccountServiceTests
         var familyId = Guid.NewGuid();
         var now = harness.TimeProvider.GetUtcNow().UtcDateTime;
 
-        harness.UnitOfWork.RefreshTokenRepo.Tokens.Add(new RefreshToken
-        {
-            Id = Guid.NewGuid(),
-            UserId = user.Id,
-            FamilyId = familyId,
-            TokenHash = HashToken("existing-token"),
-            DeviceName = "Ott's iPhone 15 Pro",
-            ExpiresAt = now.AddDays(30)
-        });
+        harness.UnitOfWork.RefreshTokenRepo.Tokens.Add(RefreshToken.Create(
+            Guid.NewGuid(),
+            user.Id,
+            familyId,
+            HashToken("existing-token"),
+            now.AddDays(30),
+            "Ott's iPhone 15 Pro"));
 
         var preservedResult = await harness.ProfileService.ChangePasswordAsync(
             user.Id,
@@ -862,15 +832,13 @@ public class AccountServiceTests
         user.PasswordHash = "initial-password-hash";
         user.SecurityStamp = "initial-security-stamp";
         var harness = CreateHarness(user);
-        var existingToken = new RefreshToken
-        {
-            Id = Guid.NewGuid(),
-            UserId = user.Id,
-            FamilyId = Guid.NewGuid(),
-            TokenHash = HashToken("prior-refresh-token"),
-            DeviceName = "Phone",
-            ExpiresAt = harness.TimeProvider.GetUtcNow().UtcDateTime.AddDays(30)
-        };
+        var existingToken = RefreshToken.Create(
+            Guid.NewGuid(),
+            user.Id,
+            Guid.NewGuid(),
+            HashToken("prior-refresh-token"),
+            harness.TimeProvider.GetUtcNow().UtcDateTime.AddDays(30),
+            "Phone");
         harness.UnitOfWork.RefreshTokenRepo.Tokens.Add(existingToken);
         harness.UnitOfWork.RefreshTokenRepo.RevokeAllException = new InvalidOperationException("Simulated revocation failure");
 
@@ -902,15 +870,13 @@ public class AccountServiceTests
         user.PasswordHash = "initial-password-hash";
         user.SecurityStamp = "initial-security-stamp";
         var harness = CreateHarness(user);
-        var existingToken = new RefreshToken
-        {
-            Id = Guid.NewGuid(),
-            UserId = user.Id,
-            FamilyId = Guid.NewGuid(),
-            TokenHash = HashToken("prior-refresh-token"),
-            DeviceName = "Phone",
-            ExpiresAt = harness.TimeProvider.GetUtcNow().UtcDateTime.AddDays(30)
-        };
+        var existingToken = RefreshToken.Create(
+            Guid.NewGuid(),
+            user.Id,
+            Guid.NewGuid(),
+            HashToken("prior-refresh-token"),
+            harness.TimeProvider.GetUtcNow().UtcDateTime.AddDays(30),
+            "Phone");
         harness.UnitOfWork.RefreshTokenRepo.Tokens.Add(existingToken);
         harness.UnitOfWork.RefreshTokenRepo.RevokeAllException = new InvalidOperationException("Simulated revocation failure");
 
@@ -941,22 +907,8 @@ public class AccountServiceTests
         var user = CreateUser("disconnect-chg@rideshare.ee");
         var harness = CreateHarness(user);
         var now = harness.TimeProvider.GetUtcNow().UtcDateTime;
-        var token1 = new RefreshToken
-        {
-            Id = Guid.NewGuid(),
-            UserId = user.Id,
-            FamilyId = Guid.NewGuid(),
-            TokenHash = HashToken("rt-1"),
-            ExpiresAt = now.AddDays(30)
-        };
-        var token2 = new RefreshToken
-        {
-            Id = Guid.NewGuid(),
-            UserId = user.Id,
-            FamilyId = Guid.NewGuid(),
-            TokenHash = HashToken("rt-2"),
-            ExpiresAt = now.AddDays(30)
-        };
+        var token1 = RefreshToken.Create(Guid.NewGuid(), user.Id, Guid.NewGuid(), HashToken("rt-1"), now.AddDays(30));
+        var token2 = RefreshToken.Create(Guid.NewGuid(), user.Id, Guid.NewGuid(), HashToken("rt-2"), now.AddDays(30));
         harness.UnitOfWork.RefreshTokenRepo.Tokens.AddRange([token1, token2]);
 
         using var cts = new CancellationTokenSource();
@@ -987,22 +939,8 @@ public class AccountServiceTests
         var user = CreateUser("disconnect-reset@rideshare.ee");
         var harness = CreateHarness(user);
         var now = harness.TimeProvider.GetUtcNow().UtcDateTime;
-        var token1 = new RefreshToken
-        {
-            Id = Guid.NewGuid(),
-            UserId = user.Id,
-            FamilyId = Guid.NewGuid(),
-            TokenHash = HashToken("rt-1"),
-            ExpiresAt = now.AddDays(30)
-        };
-        var token2 = new RefreshToken
-        {
-            Id = Guid.NewGuid(),
-            UserId = user.Id,
-            FamilyId = Guid.NewGuid(),
-            TokenHash = HashToken("rt-2"),
-            ExpiresAt = now.AddDays(30)
-        };
+        var token1 = RefreshToken.Create(Guid.NewGuid(), user.Id, Guid.NewGuid(), HashToken("rt-1"), now.AddDays(30));
+        var token2 = RefreshToken.Create(Guid.NewGuid(), user.Id, Guid.NewGuid(), HashToken("rt-2"), now.AddDays(30));
         harness.UnitOfWork.RefreshTokenRepo.Tokens.AddRange([token1, token2]);
 
         using var cts = new CancellationTokenSource();
@@ -1256,22 +1194,18 @@ public class AccountServiceTests
         var harness = CreateHarness(user);
         var family1 = Guid.NewGuid();
         var family2 = Guid.NewGuid();
-        harness.UnitOfWork.RefreshTokenRepo.Tokens.Add(new RefreshToken
-        {
-            Id = Guid.NewGuid(),
-            UserId = user.Id,
-            FamilyId = family1,
-            TokenHash = HashToken("rt-1"),
-            ExpiresAt = DateTime.UtcNow.AddDays(30)
-        });
-        harness.UnitOfWork.RefreshTokenRepo.Tokens.Add(new RefreshToken
-        {
-            Id = Guid.NewGuid(),
-            UserId = user.Id,
-            FamilyId = family2,
-            TokenHash = HashToken("rt-2"),
-            ExpiresAt = DateTime.UtcNow.AddDays(30)
-        });
+        harness.UnitOfWork.RefreshTokenRepo.Tokens.Add(RefreshToken.Create(
+            Guid.NewGuid(),
+            user.Id,
+            family1,
+            HashToken("rt-1"),
+            DateTime.UtcNow.AddDays(30)));
+        harness.UnitOfWork.RefreshTokenRepo.Tokens.Add(RefreshToken.Create(
+            Guid.NewGuid(),
+            user.Id,
+            family2,
+            HashToken("rt-2"),
+            DateTime.UtcNow.AddDays(30)));
 
         // 1. RevokeSessionAsync
         (await harness.SessionService.RevokeSessionAsync(user.Id, family1)).Outcome.Should().Be(ServiceOutcome.Success);
@@ -1978,9 +1912,25 @@ public class AccountServiceTests
                 RefreshTokenRepo.Tokens.Clear();
                 foreach (var snapshot in tokenSnapshots)
                 {
-                    snapshot.Token.RevokedAt = snapshot.RevokedAt;
-                    snapshot.Token.ReplacedByTokenHash = snapshot.ReplacedByTokenHash;
-                    RefreshTokenRepo.Tokens.Add(snapshot.Token);
+                    if (snapshot.Token.RevokedAt == snapshot.RevokedAt
+                        && snapshot.Token.ReplacedByTokenHash == snapshot.ReplacedByTokenHash)
+                    {
+                        RefreshTokenRepo.Tokens.Add(snapshot.Token);
+                        continue;
+                    }
+
+                    var restored = RefreshToken.Create(
+                        snapshot.Token.Id,
+                        snapshot.Token.UserId,
+                        snapshot.Token.FamilyId,
+                        snapshot.Token.TokenHash,
+                        snapshot.Token.ExpiresAt,
+                        snapshot.Token.DeviceName);
+                    if (snapshot.RevokedAt.HasValue)
+                    {
+                        restored.Revoke(snapshot.RevokedAt.Value, snapshot.ReplacedByTokenHash);
+                    }
+                    RefreshTokenRepo.Tokens.Add(restored);
                 }
 
                 RefreshTokenRepo.RevokedAllUsers.Clear();
@@ -2054,8 +2004,7 @@ public class AccountServiceTests
                 return Task.FromResult(false);
             }
 
-            token.RevokedAt = revokedAtUtc;
-            token.ReplacedByTokenHash = replacedByTokenHash;
+            token.Revoke(revokedAtUtc, replacedByTokenHash);
             return Task.FromResult(true);
         }
 
@@ -2100,7 +2049,7 @@ public class AccountServiceTests
             RevokedAllUsers.Add(userId);
             foreach (var token in Tokens.Where(t => t.UserId == userId && t.RevokedAt == null))
             {
-                token.RevokedAt = revokedAtUtc;
+                token.Revoke(revokedAtUtc);
             }
 
             return Task.FromResult(1);

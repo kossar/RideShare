@@ -277,4 +277,46 @@ public class DomainMappingsTests
         optedInOffer.DestinationLocation!.IsSnapshot.Should().BeTrue();
         optedInOffer.Vehicle!.IsSnapshot.Should().BeFalse();
     }
+
+    [Fact]
+    public void InstantBookPolicy_And_GeoPoint_Map_And_Normalize_Through_DomainMappings()
+    {
+        var userId = Guid.NewGuid();
+        var offer = new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                City = "Tallinn",
+                Address = "Viru 1",
+                Latitude = 59.437,
+                Longitude = 24.7536
+            },
+            DestinationLocation = new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                City = "Tartu",
+                Address = "Raekoja 1"
+            },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "123ABC" },
+            AvailableSeatCount = 2,
+            Price = 10m,
+            AcceptedPaymentMethods = ["Cash"],
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(1),
+            InstantBookEnabled = false,
+            InstantBookVerifiedOnly = true,
+            InstantBookExcludeRecentNoShows = true,
+            InstantBookMinRating = 4.5m
+        }.ToEntity(userId);
+
+        offer.StartLocation!.Coordinates.Should().NotBeNull();
+        offer.StartLocation.Coordinates!.Latitude.Should().Be(59.437);
+        offer.StartLocation.Coordinates.Longitude.Should().Be(24.7536);
+        offer.DestinationLocation!.Coordinates.Should().BeNull();
+        offer.InstantBookEnabled.Should().BeFalse();
+        offer.InstantBookVerifiedOnly.Should().BeFalse();
+        offer.InstantBookExcludeRecentNoShows.Should().BeFalse();
+        offer.InstantBookMinRating.Should().BeNull();
+    }
 }

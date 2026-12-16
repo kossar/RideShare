@@ -55,22 +55,20 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
                 .Where(tn =>
                     tn.StartLocation != null
                     && tn.DestinationLocation != null
-                    && tn.StartLocation.Latitude != null
-                    && tn.StartLocation.Longitude != null
-                    && tn.DestinationLocation.Latitude != null
-                    && tn.DestinationLocation.Longitude != null
-                    && (tn.StartLocation.Latitude >= minLat || tn.DestinationLocation.Latitude >= minLat)
-                    && (tn.StartLocation.Latitude <= maxLat || tn.DestinationLocation.Latitude <= maxLat)
-                    && (tn.StartLocation.Longitude >= minLon || tn.DestinationLocation.Longitude >= minLon)
-                    && (tn.StartLocation.Longitude <= maxLon || tn.DestinationLocation.Longitude <= maxLon))
+                    && tn.StartLocation.Coordinates != null
+                    && tn.DestinationLocation.Coordinates != null
+                    && (tn.StartLocation.Coordinates.Latitude >= minLat || tn.DestinationLocation.Coordinates.Latitude >= minLat)
+                    && (tn.StartLocation.Coordinates.Latitude <= maxLat || tn.DestinationLocation.Coordinates.Latitude <= maxLat)
+                    && (tn.StartLocation.Coordinates.Longitude >= minLon || tn.DestinationLocation.Coordinates.Longitude >= minLon)
+                    && (tn.StartLocation.Coordinates.Longitude <= maxLon || tn.DestinationLocation.Coordinates.Longitude <= maxLon))
                 .Take(TransportAdQueryHelper.MaxCorridorCandidates)
                 .Select(tn => new CorridorCandidate
                 {
                     Id = tn.Id,
-                    StartLat = tn.StartLocation!.Latitude,
-                    StartLng = tn.StartLocation.Longitude,
-                    DestLat = tn.DestinationLocation!.Latitude,
-                    DestLng = tn.DestinationLocation.Longitude,
+                    StartLat = tn.StartLocation!.Coordinates!.Latitude,
+                    StartLng = tn.StartLocation.Coordinates.Longitude,
+                    DestLat = tn.DestinationLocation!.Coordinates!.Latitude,
+                    DestLng = tn.DestinationLocation.Coordinates.Longitude,
                     StartAt = tn.StartAt
                 })
                 .ToListAsync(cancellationToken);
@@ -444,10 +442,10 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
             Id = tn.Id,
             StartLocationCity = tn.StartLocation != null ? tn.StartLocation.City : string.Empty,
             DestinationLocationCity = tn.DestinationLocation != null ? tn.DestinationLocation.City : string.Empty,
-            StartLatitude = tn.StartLocation != null ? tn.StartLocation.Latitude : null,
-            StartLongitude = tn.StartLocation != null ? tn.StartLocation.Longitude : null,
-            DestinationLatitude = tn.DestinationLocation != null ? tn.DestinationLocation.Latitude : null,
-            DestinationLongitude = tn.DestinationLocation != null ? tn.DestinationLocation.Longitude : null,
+            StartLatitude = tn.StartLocation != null && tn.StartLocation.Coordinates != null ? (double?)tn.StartLocation.Coordinates.Latitude : null,
+            StartLongitude = tn.StartLocation != null && tn.StartLocation.Coordinates != null ? (double?)tn.StartLocation.Coordinates.Longitude : null,
+            DestinationLatitude = tn.DestinationLocation != null && tn.DestinationLocation.Coordinates != null ? (double?)tn.DestinationLocation.Coordinates.Latitude : null,
+            DestinationLongitude = tn.DestinationLocation != null && tn.DestinationLocation.Coordinates != null ? (double?)tn.DestinationLocation.Coordinates.Longitude : null,
             PersonSeatCount = tn.PersonCount,
             Price = tn.Price,
             IsTransportNeed = true,
@@ -587,8 +585,8 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
                         City = tn.StartLocation.City,
                         Address = contactUnlocked ? tn.StartLocation.Address : null,
                         Description = tn.StartLocation.Description,
-                        Latitude = tn.StartLocation.Latitude,
-                        Longitude = tn.StartLocation.Longitude
+                        Latitude = tn.StartLocation.Coordinates != null ? (double?)tn.StartLocation.Coordinates.Latitude : null,
+                        Longitude = tn.StartLocation.Coordinates != null ? (double?)tn.StartLocation.Coordinates.Longitude : null
                     },
                 DestinationLocation = tn.DestinationLocation == null
                     ? null!
@@ -600,8 +598,8 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
                         City = tn.DestinationLocation.City,
                         Address = contactUnlocked ? tn.DestinationLocation.Address : null,
                         Description = tn.DestinationLocation.Description,
-                        Latitude = tn.DestinationLocation.Latitude,
-                        Longitude = tn.DestinationLocation.Longitude
+                        Latitude = tn.DestinationLocation.Coordinates != null ? (double?)tn.DestinationLocation.Coordinates.Latitude : null,
+                        Longitude = tn.DestinationLocation.Coordinates != null ? (double?)tn.DestinationLocation.Coordinates.Longitude : null
                     }
             })
             .FirstOrDefaultAsync(cancellationToken);

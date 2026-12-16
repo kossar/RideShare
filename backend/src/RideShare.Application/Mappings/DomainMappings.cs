@@ -4,6 +4,7 @@ using RideShare.Application.DTOs.TransportOffer;
 using RideShare.Application.DTOs.Vehicle;
 using RideShare.Application.Helpers;
 using RideShare.Domain.Entities;
+using RideShare.Domain.ValueObjects;
 
 namespace RideShare.Application.Mappings;
 
@@ -17,8 +18,8 @@ public static class DomainMappings
         City = entity.City,
         Address = entity.Address,
         Description = entity.Description,
-        Latitude = entity.Latitude,
-        Longitude = entity.Longitude
+        Latitude = entity.Coordinates?.Latitude,
+        Longitude = entity.Coordinates?.Longitude
     };
 
     public static MaskedLocationModel ToMaskedDto(this Location entity) => new()
@@ -29,8 +30,8 @@ public static class DomainMappings
         City = entity.City,
         Address = entity.Address,
         Description = entity.Description,
-        Latitude = entity.Latitude,
-        Longitude = entity.Longitude
+        Latitude = entity.Coordinates?.Latitude,
+        Longitude = entity.Coordinates?.Longitude
     };
 
     public static Location ToEntity(this CreateUpdateLocationModel dto, Guid userId, bool isSnapshot = false) => new()
@@ -43,8 +44,7 @@ public static class DomainMappings
         City = dto.City,
         Address = dto.Address,
         Description = dto.Description,
-        Latitude = dto.Latitude,
-        Longitude = dto.Longitude,
+        Coordinates = GeoPoint.FromNullable(dto.Latitude, dto.Longitude),
         IsSnapshot = isSnapshot
     };
 
@@ -57,8 +57,7 @@ public static class DomainMappings
         City = dto.City,
         Address = dto.Address ?? string.Empty,
         Description = dto.Description,
-        Latitude = dto.Latitude,
-        Longitude = dto.Longitude
+        Coordinates = GeoPoint.FromNullable(dto.Latitude, dto.Longitude)
     };
 
     public static VehicleModel ToDto(this Vehicle entity) => new()
@@ -189,8 +188,8 @@ public static class DomainMappings
         OrderIndex = entity.OrderIndex,
         City = entity.City,
         Address = entity.Address,
-        Latitude = entity.Latitude,
-        Longitude = entity.Longitude,
+        Latitude = entity.Coordinates?.Latitude,
+        Longitude = entity.Coordinates?.Longitude,
         EstimatedOffsetMinutes = entity.EstimatedOffsetMinutes,
         PriceFromStart = entity.PriceFromStart
     };
@@ -201,8 +200,7 @@ public static class DomainMappings
         OrderIndex = orderIndex,
         City = dto.City.Trim(),
         Address = string.IsNullOrWhiteSpace(dto.Address) ? null : dto.Address.Trim(),
-        Latitude = dto.Latitude,
-        Longitude = dto.Longitude,
+        Coordinates = GeoPoint.FromNullable(dto.Latitude, dto.Longitude),
         EstimatedOffsetMinutes = dto.EstimatedOffsetMinutes,
         PriceFromStart = dto.PriceFromStart
     };
@@ -276,12 +274,13 @@ public static class DomainMappings
             LuggageSize = RidePreferenceHelper.ParseNullableLuggageSize(dto.LuggageSize),
             PetsAllowed = dto.PetsAllowed,
             SmokingAllowed = dto.SmokingAllowed,
-            FlexiblePickup = dto.FlexiblePickup,
-            InstantBookEnabled = dto.InstantBookEnabled,
-            InstantBookVerifiedOnly = dto.InstantBookEnabled && dto.InstantBookVerifiedOnly,
-            InstantBookExcludeRecentNoShows = dto.InstantBookEnabled && dto.InstantBookExcludeRecentNoShows,
-            InstantBookMinRating = dto.InstantBookEnabled ? dto.InstantBookMinRating : null
+            FlexiblePickup = dto.FlexiblePickup
         };
+        entity.ConfigureInstantBook(InstantBookPolicy.Create(
+            dto.InstantBookEnabled,
+            dto.InstantBookVerifiedOnly,
+            dto.InstantBookExcludeRecentNoShows,
+            dto.InstantBookMinRating));
         entity.ConfigurePayment(
             dto.Price,
             PaymentMethodHelper.ParseMethods(dto.AcceptedPaymentMethods),
@@ -307,12 +306,13 @@ public static class DomainMappings
             LuggageSize = RidePreferenceHelper.ParseNullableLuggageSize(dto.LuggageSize),
             PetsAllowed = dto.PetsAllowed,
             SmokingAllowed = dto.SmokingAllowed,
-            FlexiblePickup = dto.FlexiblePickup,
-            InstantBookEnabled = dto.InstantBookEnabled,
-            InstantBookVerifiedOnly = dto.InstantBookEnabled && dto.InstantBookVerifiedOnly,
-            InstantBookExcludeRecentNoShows = dto.InstantBookEnabled && dto.InstantBookExcludeRecentNoShows,
-            InstantBookMinRating = dto.InstantBookEnabled ? dto.InstantBookMinRating : null
+            FlexiblePickup = dto.FlexiblePickup
         };
+        entity.ConfigureInstantBook(InstantBookPolicy.Create(
+            dto.InstantBookEnabled,
+            dto.InstantBookVerifiedOnly,
+            dto.InstantBookExcludeRecentNoShows,
+            dto.InstantBookMinRating));
         entity.ConfigurePayment(
             dto.Price,
             PaymentMethodHelper.ParseMethods(dto.AcceptedPaymentMethods),

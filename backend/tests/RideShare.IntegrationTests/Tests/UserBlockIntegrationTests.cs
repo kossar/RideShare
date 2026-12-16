@@ -457,7 +457,7 @@ public class UserBlockIntegrationTests : IClassFixture<RideShareWebApplicationFa
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var aliceId = db.Users.Where(u => u.Id != bobId && u.FirstName == "Alice" && u.LastName == "Puu")
                 .Select(u => u.Id).Single();
-            db.UserBlocks.Add(new UserBlock { BlockerId = bobId, BlockedUserId = aliceId });
+            db.UserBlocks.Add(UserBlock.Create(bobId, aliceId));
             await db.SaveChangesAsync();
         }
 

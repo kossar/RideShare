@@ -1,5 +1,6 @@
 using RideShare.Domain.Common;
 using RideShare.Domain.Identity;
+using RideShare.Domain.ValueObjects;
 
 namespace RideShare.Domain.Entities;
 
@@ -12,8 +13,7 @@ public class Location : DomainEntity
     public string City { get; set; } = default!;
     public string Address { get; set; } = default!;
     public string? Description { get; set; }
-    public double? Latitude { get; set; }
-    public double? Longitude { get; set; }
+    public GeoPoint? Coordinates { get; set; }
     public bool IsSnapshot { get; set; }
 
     public ICollection<TransportOffer>? TransportOfferStartLocations { get; set; }
@@ -30,8 +30,7 @@ public class Location : DomainEntity
         City = City,
         Address = Address,
         Description = Description,
-        Latitude = Latitude,
-        Longitude = Longitude,
+        Coordinates = Coordinates is null ? null : GeoPoint.Create(Coordinates.Latitude, Coordinates.Longitude),
         IsSnapshot = true
     };
 }

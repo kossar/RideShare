@@ -37,8 +37,7 @@ public sealed record LiveDriverLocation
     }
 
     public static bool IsValidCoordinate(double latitude, double longitude) =>
-        IsFiniteInRange(latitude, MinLatitude, MaxLatitude)
-        && IsFiniteInRange(longitude, MinLongitude, MaxLongitude);
+        GeoPoint.IsValid(latitude, longitude);
 
     public static bool IsValidHeading(double? heading) =>
         !heading.HasValue || IsFiniteInRange(heading.Value, MinHeading, MaxHeading);

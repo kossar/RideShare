@@ -8,6 +8,7 @@ using RideShare.Application.Helpers;
 using RideShare.Application.Interfaces;
 using RideShare.Domain.Entities;
 using RideShare.Domain.Enums;
+using RideShare.Domain.ValueObjects;
 
 namespace RideShare.Application.Services;
 
@@ -128,6 +129,13 @@ public class SavedAlertService : ISavedAlertService
         Guid userId,
         CancellationToken cancellationToken = default)
     {
+        if (!SavedAlert.TryParseAdType(request.AdType, out var adType))
+        {
+            return ServiceResult.BadRequest<SavedAlertModel>(
+                "AdType must be 'Need', 'Offer', or 'Any'.",
+                ApiErrorCode.ValidationFailed);
+        }
+
         var existingCount = await _unitOfWork.SavedAlerts.CountActiveByUserAsync(userId, cancellationToken);
         if (existingCount >= MaxAlertsPerUser)
         {
@@ -135,12 +143,19 @@ public class SavedAlertService : ISavedAlertService
                 $"You can have at most {MaxAlertsPerUser} saved alerts.");
         }
 
-        var entity = new SavedAlert
-        {
-            UserId = userId,
-            IsActive = true
-        };
-        ApplyRequestToEntity(entity, request);
+        var entity = SavedAlert.Create(
+            userId,
+            adType,
+            request.OriginCity,
+            request.DestinationCity,
+            BuildDateWindow(request),
+            request.MaxPrice,
+            request.MinSeats,
+            RidePreferenceHelper.ParseNullableLuggageSize(request.LuggageSize),
+            request.PetsAllowed,
+            request.SmokingAllowed,
+            request.FlexiblePickup,
+            isActive: true);
 
         _unitOfWork.SavedAlerts.Add(entity);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
@@ -156,13 +171,30 @@ public class SavedAlertService : ISavedAlertService
         Guid userId,
         CancellationToken cancellationToken = default)
     {
+        if (!SavedAlert.TryParseAdType(request.AdType, out var adType))
+        {
+            return ServiceResult.BadRequest<SavedAlertModel>(
+                "AdType must be 'Need', 'Offer', or 'Any'.",
+                ApiErrorCode.ValidationFailed);
+        }
+
         var existing = await _unitOfWork.SavedAlerts.GetByIdForUpdateAsync(id, userId, cancellationToken);
         if (existing == null)
         {
             return ServiceResult.NotFound<SavedAlertModel>("Saved alert not found.");
         }
 
-        ApplyRequestToEntity(existing, request);
+        existing.UpdateCriteria(
+            adType,
+            request.OriginCity,
+            request.DestinationCity,
+            BuildDateWindow(request),
+            request.MaxPrice,
+            request.MinSeats,
+            RidePreferenceHelper.ParseNullableLuggageSize(request.LuggageSize),
+            request.PetsAllowed,
+            request.SmokingAllowed,
+            request.FlexiblePickup);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         var model = ToModel(existing);
@@ -674,22 +706,15 @@ public class SavedAlertService : ISavedAlertService
         return true;
     }
 
-    private static void ApplyRequestToEntity(SavedAlert entity, ISavedAlertRequest request)
+    private static AlertDateWindow BuildDateWindow(ISavedAlertRequest request)
     {
-        entity.AdType = ParseAdType(request.AdType);
-        entity.OriginCity = NormalizeCity(request.OriginCity);
-        entity.DestinationCity = NormalizeCity(request.DestinationCity);
-        entity.FromDate = request.FromDate?.UtcDateTime;
-        entity.ToDate = request.ToDate?.UtcDateTime;
-        entity.IsToDateWholeDay = request.ToDate.HasValue && ApiDateInput.IsWholeDayToDate(
+        var isWholeDay = request.ToDate.HasValue && ApiDateInput.IsWholeDayToDate(
             request.ToDate.Value.Value,
             request.ToDate.Value.IsDateOnly);
-        entity.MaxPrice = request.MaxPrice;
-        entity.MinSeats = request.MinSeats;
-        entity.LuggageSize = RidePreferenceHelper.ParseNullableLuggageSize(request.LuggageSize);
-        entity.PetsAllowed = request.PetsAllowed;
-        entity.SmokingAllowed = request.SmokingAllowed;
-        entity.FlexiblePickup = request.FlexiblePickup;
+        return AlertDateWindow.Create(
+            request.FromDate?.UtcDateTime,
+            request.ToDate?.UtcDateTime,
+            isWholeDay);
     }
 
     private async Task<int> CountMatchingAdsAsync(
@@ -773,23 +798,8 @@ public class SavedAlertService : ISavedAlertService
         SortBy = "startAtAsc"
     };
 
-    private static EAlertAdType ParseAdType(string? raw)
-    {
-        if (string.Equals(raw?.Trim(), "Need", StringComparison.OrdinalIgnoreCase))
-        {
-            return EAlertAdType.Need;
-        }
-
-        if (string.Equals(raw?.Trim(), "Any", StringComparison.OrdinalIgnoreCase))
-        {
-            return EAlertAdType.Any;
-        }
-
-        return EAlertAdType.Offer;
-    }
-
-    private static string? NormalizeCity(string? raw) =>
-        string.IsNullOrWhiteSpace(raw) ? null : raw.Trim();
+    public static EAlertAdType ParseAdType(string? raw) =>
+        SavedAlert.ParseAdType(raw);
 
     private static SavedAlertModel ToModel(SavedAlert entity) => new()
     {

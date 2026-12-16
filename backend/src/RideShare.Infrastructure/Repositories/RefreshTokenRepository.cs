@@ -48,8 +48,7 @@ public class RefreshTokenRepository : BaseRepository<RefreshToken>, IRefreshToke
             return false;
         }
 
-        token.RevokedAt = revokedAtUtc;
-        token.ReplacedByTokenHash = replacedByTokenHash;
+        token.Revoke(revokedAtUtc, replacedByTokenHash);
         return true;
     }
 
@@ -178,7 +177,7 @@ public class RefreshTokenRepository : BaseRepository<RefreshToken>, IRefreshToke
         var tokens = await DbSet.Where(predicate).ToListAsync(cancellationToken);
         foreach (var token in tokens)
         {
-            token.RevokedAt = revokedAtUtc;
+            token.Revoke(revokedAtUtc);
         }
 
         return tokens.Count;

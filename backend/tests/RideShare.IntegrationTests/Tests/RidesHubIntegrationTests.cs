@@ -694,7 +694,7 @@ public partial class RidesHubIntegrationTests : IClassFixture<RideShareWebApplic
                 var tokens = await db.RefreshTokens.Where(t => t.UserId == passengerUserId && t.RevokedAt == null).ToListAsync();
                 foreach (var t in tokens)
                 {
-                    t.RevokedAt = DateTime.UtcNow;
+                    t.Revoke(DateTime.UtcNow);
                 }
                 await db.SaveChangesAsync();
             }
@@ -834,7 +834,7 @@ public partial class RidesHubIntegrationTests : IClassFixture<RideShareWebApplic
                     .ToListAsync();
                 foreach (var token in tokens)
                 {
-                    token.ExpiresAt = DateTime.UtcNow.AddMinutes(-5);
+                    db.Entry(token).Property(t => t.ExpiresAt).CurrentValue = DateTime.UtcNow.AddMinutes(-5);
                 }
                 await db.SaveChangesAsync();
             }
@@ -876,7 +876,7 @@ public partial class RidesHubIntegrationTests : IClassFixture<RideShareWebApplic
                     .ToListAsync();
                 foreach (var token in tokens)
                 {
-                    token.RevokedAt = DateTime.UtcNow;
+                    token.Revoke(DateTime.UtcNow);
                 }
                 await db.SaveChangesAsync();
             }

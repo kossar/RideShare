@@ -236,15 +236,13 @@ public sealed class AuthService : IAuthService
                     ? DeviceNameResolver.Resolve(dto.DeviceName, userAgent)
                     : (!string.IsNullOrWhiteSpace(existing.DeviceName) ? existing.DeviceName : DeviceNameResolver.Resolve(null, userAgent));
 
-                _unitOfWork.RefreshTokens.Add(new RefreshToken
-                {
-                    Id = Guid.NewGuid(),
-                    UserId = user.Id,
-                    FamilyId = existing.FamilyId,
-                    TokenHash = newTokenHash,
-                    DeviceName = deviceName,
-                    ExpiresAt = _jwtTokenService.GetRefreshTokenExpirationUtc(now)
-                });
+                _unitOfWork.RefreshTokens.Add(RefreshToken.Create(
+                    Guid.NewGuid(),
+                    user.Id,
+                    existing.FamilyId,
+                    newTokenHash,
+                    _jwtTokenService.GetRefreshTokenExpirationUtc(now),
+                    deviceName));
 
                 await _unitOfWork.SaveChangesAsync(ct);
 

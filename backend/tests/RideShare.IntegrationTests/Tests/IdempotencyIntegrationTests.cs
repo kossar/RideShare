@@ -820,8 +820,8 @@ public class IdempotencyIntegrationTests : IClassFixture<RideShareWebApplication
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var record = await db.IdempotencyRecords.SingleAsync(r => r.UserId == userId && r.IdempotencyKey == key);
-            record.CreatedAtUtc = DateTime.UtcNow.AddHours(-25);
-            record.ExpiresAtUtc = DateTime.UtcNow.AddHours(-1);
+            db.Entry(record).Property(r => r.CreatedAtUtc).CurrentValue = DateTime.UtcNow.AddHours(-25);
+            db.Entry(record).Property(r => r.ExpiresAtUtc).CurrentValue = DateTime.UtcNow.AddHours(-1);
             await db.SaveChangesAsync();
         }
 
@@ -860,18 +860,15 @@ public class IdempotencyIntegrationTests : IClassFixture<RideShareWebApplication
         using (var scope = _factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            db.IdempotencyRecords.Add(new IdempotencyRecord
-            {
-                Id = Guid.NewGuid(),
-                UserId = userId,
-                RequestMethod = "POST",
-                RequestPath = "/api/v1/vehicles",
-                IdempotencyKey = staleInProgressKey,
-                RequestHash = "stale-hash",
-                IsCompleted = false,
-                CreatedAtUtc = DateTime.UtcNow.AddMinutes(-10),
-                ExpiresAtUtc = DateTime.UtcNow.AddHours(24)
-            });
+            db.IdempotencyRecords.Add(IdempotencyRecord.CreateInProgress(
+                Guid.NewGuid(),
+                userId,
+                "POST",
+                "/api/v1/vehicles",
+                staleInProgressKey,
+                "stale-hash",
+                DateTime.UtcNow.AddMinutes(-10),
+                DateTime.UtcNow.AddHours(24)));
             await db.SaveChangesAsync();
         }
 
@@ -909,36 +906,32 @@ public class IdempotencyIntegrationTests : IClassFixture<RideShareWebApplication
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             for (var i = 0; i < expiredIds.Length; i++)
             {
-                db.IdempotencyRecords.Add(new IdempotencyRecord
-                {
-                    Id = expiredIds[i],
-                    UserId = userId,
-                    RequestMethod = "POST",
-                    RequestPath = "/api/v1/vehicles",
-                    IdempotencyKey = $"cleanup-exp-{i}-{Guid.NewGuid():N}",
-                    RequestHash = "hash",
-                    IsCompleted = true,
-                    ResponseStatusCode = 201,
-                    CreatedAtUtc = now.AddHours(-30 - i),
-                    ExpiresAtUtc = now.AddMinutes(-10 - i)
-                });
+                var expiredRecord = IdempotencyRecord.CreateInProgress(
+                    expiredIds[i],
+                    userId,
+                    "POST",
+                    "/api/v1/vehicles",
+                    $"cleanup-exp-{i}-{Guid.NewGuid():N}",
+                    "hash",
+                    now.AddHours(-30 - i),
+                    now.AddMinutes(-10 - i));
+                expiredRecord.MarkCompleted(201, "application/json; charset=utf-8", null, null, now.AddMinutes(-10 - i));
+                db.IdempotencyRecords.Add(expiredRecord);
             }
 
             for (var i = 0; i < activeIds.Length; i++)
             {
-                db.IdempotencyRecords.Add(new IdempotencyRecord
-                {
-                    Id = activeIds[i],
-                    UserId = userId,
-                    RequestMethod = "POST",
-                    RequestPath = "/api/v1/vehicles",
-                    IdempotencyKey = $"cleanup-act-{i}-{Guid.NewGuid():N}",
-                    RequestHash = "hash",
-                    IsCompleted = true,
-                    ResponseStatusCode = 201,
-                    CreatedAtUtc = now,
-                    ExpiresAtUtc = now.AddHours(12)
-                });
+                var activeRecord = IdempotencyRecord.CreateInProgress(
+                    activeIds[i],
+                    userId,
+                    "POST",
+                    "/api/v1/vehicles",
+                    $"cleanup-act-{i}-{Guid.NewGuid():N}",
+                    "hash",
+                    now,
+                    now.AddHours(12));
+                activeRecord.MarkCompleted(201, "application/json; charset=utf-8", null, null, now.AddHours(12));
+                db.IdempotencyRecords.Add(activeRecord);
             }
 
             await db.SaveChangesAsync();

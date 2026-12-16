@@ -9,6 +9,7 @@ using RideShare.Application.Interfaces;
 using RideShare.Application.Services;
 using RideShare.Domain.Entities;
 using RideShare.Domain.Enums;
+using RideShare.Domain.ValueObjects;
 using Xunit;
 
 namespace RideShare.UnitTests;
@@ -1091,8 +1092,7 @@ public class TransportServiceTests
             isNeedAd: false,
             timeProvider: timeProvider);
         var offer = harness.Transport.TransportOffer!;
-        offer.InstantBookEnabled = true;
-        offer.InstantBookVerifiedOnly = false;
+        offer.ConfigureInstantBook(InstantBookPolicy.Create(enabled: true, verifiedOnly: false));
         offer.Price = 15m;
         harness.UnitOfWork.TransportOfferRepo.OfferForUpdate = offer;
         harness.UnitOfWork.TransportRepo.OverlappingUserIds.Add(harness.PassengerId);
@@ -1131,8 +1131,7 @@ public class TransportServiceTests
             isNeedAd: false,
             timeProvider: timeProvider);
         var offer = harness.Transport.TransportOffer!;
-        offer.InstantBookEnabled = true;
-        offer.InstantBookVerifiedOnly = false;
+        offer.ConfigureInstantBook(InstantBookPolicy.Create(enabled: true, verifiedOnly: false));
         offer.Price = 15m;
         harness.UnitOfWork.TransportOfferRepo.OfferForUpdate = offer;
         harness.UnitOfWork.TransportRepo.OverlappingUserIds.Add(harness.DriverId);
@@ -1171,8 +1170,7 @@ public class TransportServiceTests
             isNeedAd: false,
             timeProvider: timeProvider);
         var offer = harness.Transport.TransportOffer!;
-        offer.InstantBookEnabled = true;
-        offer.InstantBookVerifiedOnly = false;
+        offer.ConfigureInstantBook(InstantBookPolicy.Create(enabled: true, verifiedOnly: false));
         offer.Price = 15m;
         harness.UnitOfWork.TransportOfferRepo.OfferForUpdate = offer;
         harness.UnitOfWork.TransportRepo.ExcludedDriverOffers.Add((harness.DriverId, offer.Id));
@@ -1223,8 +1221,7 @@ public class TransportServiceTests
             isNeedAd: false,
             timeProvider: timeProvider);
         var offer = harness.Transport.TransportOffer!;
-        offer.InstantBookEnabled = true;
-        offer.InstantBookVerifiedOnly = false;
+        offer.ConfigureInstantBook(InstantBookPolicy.Create(enabled: true, verifiedOnly: false));
         offer.Price = 15m;
         harness.UnitOfWork.TransportOfferRepo.OfferForUpdate = offer;
 
@@ -1273,9 +1270,10 @@ public class TransportServiceTests
             isNeedAd: false,
             timeProvider: timeProvider);
         var offer = harness.Transport.TransportOffer!;
-        offer.InstantBookEnabled = true;
-        offer.InstantBookVerifiedOnly = false;
-        offer.InstantBookExcludeRecentNoShows = excludeRecentNoShows;
+        offer.ConfigureInstantBook(InstantBookPolicy.Create(
+            enabled: true,
+            verifiedOnly: false,
+            excludeRecentNoShows: excludeRecentNoShows));
         offer.Price = 15m;
         harness.UnitOfWork.TransportOfferRepo.OfferForUpdate = offer;
         harness.UnitOfWork.TransportRepo.ConfirmedNoShowCountInWindow = confirmedNoShowsInWindow;

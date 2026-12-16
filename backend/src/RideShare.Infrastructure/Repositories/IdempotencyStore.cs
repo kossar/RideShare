@@ -80,18 +80,15 @@ public sealed class IdempotencyStore : IIdempotencyStore
                         cancellationToken);
                 }
 
-                var record = new IdempotencyRecord
-                {
-                    Id = Guid.NewGuid(),
-                    UserId = userId,
-                    RequestMethod = normalizedMethod,
-                    RequestPath = normalizedPath,
-                    IdempotencyKey = idempotencyKey,
-                    RequestHash = requestHash,
-                    IsCompleted = false,
-                    CreatedAtUtc = now,
-                    ExpiresAtUtc = now.Add(CompletedTtl)
-                };
+                var record = IdempotencyRecord.CreateInProgress(
+                    Guid.NewGuid(),
+                    userId,
+                    normalizedMethod,
+                    normalizedPath,
+                    idempotencyKey,
+                    requestHash,
+                    now,
+                    now.Add(CompletedTtl));
 
                 db.IdempotencyRecords.Add(record);
                 try
@@ -182,12 +179,12 @@ public sealed class IdempotencyStore : IIdempotencyStore
             return;
         }
 
-        record.IsCompleted = true;
-        record.ResponseStatusCode = statusCode;
-        record.ResponseContentType = normalizedContentType;
-        record.ResponseBody = responseBody;
-        record.LocationHeader = normalizedLocation;
-        record.ExpiresAtUtc = expiresAtUtc;
+        record.MarkCompleted(
+            statusCode,
+            normalizedContentType,
+            responseBody,
+            normalizedLocation,
+            expiresAtUtc);
         await db.SaveChangesAsync(cancellationToken);
     }
 

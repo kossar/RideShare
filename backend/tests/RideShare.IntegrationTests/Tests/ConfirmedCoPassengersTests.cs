@@ -128,11 +128,11 @@ public class ConfirmedCoPassengersTests : IClassFixture<RideShareWebApplicationF
         using (var scope = _factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var r1 = new Review { ReviewerId = driverId, RevieweeId = p1Id, TransportId = Guid.NewGuid(), Rating = 5 };
+            var r1 = new Review(driverId, p1Id, Guid.NewGuid(), 5);
             r1.Publish(DateTime.UtcNow.AddDays(-2));
-            var r2 = new Review { ReviewerId = p2Id, RevieweeId = p1Id, TransportId = Guid.NewGuid(), Rating = 4 };
+            var r2 = new Review(p2Id, p1Id, Guid.NewGuid(), 4);
             r2.Publish(DateTime.UtcNow.AddDays(-1));
-            var unpublished = new Review { ReviewerId = p1Id, RevieweeId = p1Id, TransportId = Guid.NewGuid(), Rating = 1 };
+            var unpublished = new Review(driverId, p2Id, Guid.NewGuid(), 1);
             db.Reviews.AddRange(r1, r2, unpublished);
             await db.SaveChangesAsync();
         }
@@ -366,11 +366,7 @@ public class ConfirmedCoPassengersTests : IClassFixture<RideShareWebApplicationF
             dto.ConfirmedPassengers[0].DropoffCity.Should().Be("Pärnu");
 
             // Now add bilateral block for p1 and verify empty list + HasBlockedCoPassenger = true
-            db.UserBlocks.Add(new UserBlock
-            {
-                BlockerId = viewerId,
-                BlockedUserId = p1Id
-            });
+            db.UserBlocks.Add(UserBlock.Create(viewerId, p1Id));
             await db.SaveChangesAsync();
 
             var blockedDto = await unitOfWork.TransportOffers.GetDtoByIdAsync(offer.Id, viewerId);

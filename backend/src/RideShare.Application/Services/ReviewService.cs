@@ -114,14 +114,12 @@ public class ReviewService : IReviewService
                 reviewerUserId,
                 ct);
 
-            var entity = new Review
-            {
-                ReviewerId = reviewerUserId,
-                RevieweeId = revieweeUserId,
-                TransportId = access.Id,
-                Rating = request.Rating,
-                Comment = sanitizedComment
-            };
+            var entity = Review.Create(
+                reviewerUserId,
+                revieweeUserId,
+                access.Id,
+                request.Rating,
+                sanitizedComment);
 
             if (counterpartReview != null)
             {

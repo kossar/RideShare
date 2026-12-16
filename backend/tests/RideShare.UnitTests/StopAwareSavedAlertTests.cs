@@ -546,8 +546,8 @@ public class StopAwareSavedAlertTests
                         Country = _added.StartLocation.Country,
                         City = _added.StartLocation.City,
                         Address = _added.StartLocation.Address,
-                        Latitude = _added.StartLocation.Latitude,
-                        Longitude = _added.StartLocation.Longitude
+                        Latitude = _added.StartLocation.Coordinates?.Latitude,
+                        Longitude = _added.StartLocation.Coordinates?.Longitude
                     },
                 DestinationLocation = _added.DestinationLocation == null
                     ? null
@@ -557,8 +557,8 @@ public class StopAwareSavedAlertTests
                         Country = _added.DestinationLocation.Country,
                         City = _added.DestinationLocation.City,
                         Address = _added.DestinationLocation.Address,
-                        Latitude = _added.DestinationLocation.Latitude,
-                        Longitude = _added.DestinationLocation.Longitude
+                        Latitude = _added.DestinationLocation.Coordinates?.Latitude,
+                        Longitude = _added.DestinationLocation.Coordinates?.Longitude
                     },
                 StopLocations = _added.StopLocations?
                     .OrderBy(s => s.OrderIndex)
@@ -568,8 +568,8 @@ public class StopAwareSavedAlertTests
                         OrderIndex = s.OrderIndex,
                         City = s.City,
                         Address = s.Address,
-                        Latitude = s.Latitude,
-                        Longitude = s.Longitude,
+                        Latitude = s.Coordinates?.Latitude,
+                        Longitude = s.Coordinates?.Longitude,
                         EstimatedOffsetMinutes = s.EstimatedOffsetMinutes,
                         PriceFromStart = s.PriceFromStart
                     })

@@ -2672,12 +2672,12 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                 o.StartAt,
                 o.StartLocation != null ? o.StartLocation.City : string.Empty,
                 o.StartLocation != null ? o.StartLocation.Address : null,
-                o.StartLocation != null ? o.StartLocation.Latitude : null,
-                o.StartLocation != null ? o.StartLocation.Longitude : null,
+                o.StartLocation != null && o.StartLocation.Coordinates != null ? (double?)o.StartLocation.Coordinates.Latitude : null,
+                o.StartLocation != null && o.StartLocation.Coordinates != null ? (double?)o.StartLocation.Coordinates.Longitude : null,
                 o.DestinationLocation != null ? o.DestinationLocation.City : string.Empty,
                 o.DestinationLocation != null ? o.DestinationLocation.Address : null,
-                o.DestinationLocation != null ? o.DestinationLocation.Latitude : null,
-                o.DestinationLocation != null ? o.DestinationLocation.Longitude : null,
+                o.DestinationLocation != null && o.DestinationLocation.Coordinates != null ? (double?)o.DestinationLocation.Coordinates.Latitude : null,
+                o.DestinationLocation != null && o.DestinationLocation.Coordinates != null ? (double?)o.DestinationLocation.Coordinates.Longitude : null,
                 o.StopLocations!
                     .Where(s => !s.IsDeleted)
                     .OrderBy(s => s.OrderIndex)
@@ -2686,8 +2686,8 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                         s.OrderIndex,
                         s.City,
                         s.Address,
-                        s.Latitude,
-                        s.Longitude,
+                        s.Coordinates != null ? (double?)s.Coordinates.Latitude : null,
+                        s.Coordinates != null ? (double?)s.Coordinates.Longitude : null,
                         s.EstimatedOffsetMinutes,
                         s.PriceFromStart))
                     .ToList()));
@@ -2718,8 +2718,8 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                         t.PickupStop.OrderIndex,
                         t.PickupStop.City,
                         t.PickupStop.Address,
-                        t.PickupStop.Latitude,
-                        t.PickupStop.Longitude,
+                        t.PickupStop.Coordinates != null ? (double?)t.PickupStop.Coordinates.Latitude : null,
+                        t.PickupStop.Coordinates != null ? (double?)t.PickupStop.Coordinates.Longitude : null,
                         t.PickupStop.EstimatedOffsetMinutes,
                         t.PickupStop.PriceFromStart),
                 DropoffStop = t.DropoffStop == null
@@ -2729,8 +2729,8 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                         t.DropoffStop.OrderIndex,
                         t.DropoffStop.City,
                         t.DropoffStop.Address,
-                        t.DropoffStop.Latitude,
-                        t.DropoffStop.Longitude,
+                        t.DropoffStop.Coordinates != null ? (double?)t.DropoffStop.Coordinates.Latitude : null,
+                        t.DropoffStop.Coordinates != null ? (double?)t.DropoffStop.Coordinates.Longitude : null,
                         t.DropoffStop.EstimatedOffsetMinutes,
                         t.DropoffStop.PriceFromStart)
             })
@@ -3030,11 +3030,11 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                     ? (t.TransportNeed.StartLocation != null ? t.TransportNeed.StartLocation.Address : null)
                     : (t.TransportOffer.StartLocation != null ? t.TransportOffer.StartLocation.Address : null),
                 OriginLatitude = t.TransportNeed.IsAd
-                    ? (t.TransportNeed.StartLocation != null ? t.TransportNeed.StartLocation.Latitude : null)
-                    : (t.TransportOffer.StartLocation != null ? t.TransportOffer.StartLocation.Latitude : null),
+                    ? (t.TransportNeed.StartLocation != null && t.TransportNeed.StartLocation.Coordinates != null ? (double?)t.TransportNeed.StartLocation.Coordinates.Latitude : null)
+                    : (t.TransportOffer.StartLocation != null && t.TransportOffer.StartLocation.Coordinates != null ? (double?)t.TransportOffer.StartLocation.Coordinates.Latitude : null),
                 OriginLongitude = t.TransportNeed.IsAd
-                    ? (t.TransportNeed.StartLocation != null ? t.TransportNeed.StartLocation.Longitude : null)
-                    : (t.TransportOffer.StartLocation != null ? t.TransportOffer.StartLocation.Longitude : null),
+                    ? (t.TransportNeed.StartLocation != null && t.TransportNeed.StartLocation.Coordinates != null ? (double?)t.TransportNeed.StartLocation.Coordinates.Longitude : null)
+                    : (t.TransportOffer.StartLocation != null && t.TransportOffer.StartLocation.Coordinates != null ? (double?)t.TransportOffer.StartLocation.Coordinates.Longitude : null),
                 DestinationCity = t.TransportNeed.IsAd
                     ? (t.TransportNeed.DestinationLocation != null ? t.TransportNeed.DestinationLocation.City : string.Empty)
                     : (t.TransportOffer.DestinationLocation != null ? t.TransportOffer.DestinationLocation.City : string.Empty),
@@ -3042,11 +3042,11 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                     ? (t.TransportNeed.DestinationLocation != null ? t.TransportNeed.DestinationLocation.Address : null)
                     : (t.TransportOffer.DestinationLocation != null ? t.TransportOffer.DestinationLocation.Address : null),
                 DestinationLatitude = t.TransportNeed.IsAd
-                    ? (t.TransportNeed.DestinationLocation != null ? t.TransportNeed.DestinationLocation.Latitude : null)
-                    : (t.TransportOffer.DestinationLocation != null ? t.TransportOffer.DestinationLocation.Latitude : null),
+                    ? (t.TransportNeed.DestinationLocation != null && t.TransportNeed.DestinationLocation.Coordinates != null ? (double?)t.TransportNeed.DestinationLocation.Coordinates.Latitude : null)
+                    : (t.TransportOffer.DestinationLocation != null && t.TransportOffer.DestinationLocation.Coordinates != null ? (double?)t.TransportOffer.DestinationLocation.Coordinates.Latitude : null),
                 DestinationLongitude = t.TransportNeed.IsAd
-                    ? (t.TransportNeed.DestinationLocation != null ? t.TransportNeed.DestinationLocation.Longitude : null)
-                    : (t.TransportOffer.DestinationLocation != null ? t.TransportOffer.DestinationLocation.Longitude : null),
+                    ? (t.TransportNeed.DestinationLocation != null && t.TransportNeed.DestinationLocation.Coordinates != null ? (double?)t.TransportNeed.DestinationLocation.Coordinates.Longitude : null)
+                    : (t.TransportOffer.DestinationLocation != null && t.TransportOffer.DestinationLocation.Coordinates != null ? (double?)t.TransportOffer.DestinationLocation.Coordinates.Longitude : null),
                 StartAtUtc = t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt,
                 PassengerFullName = t.TransportNeed.User != null
                     ? (t.TransportNeed.User.FirstName + " " + t.TransportNeed.User.LastName).Trim()
@@ -3058,9 +3058,9 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                 VehicleModel = t.TransportOffer.Vehicle != null ? t.TransportOffer.Vehicle.Model : null,
                 VehicleNumber = t.TransportOffer.Vehicle != null ? t.TransportOffer.Vehicle.Number : null,
                 StopWaypoints = t.TransportOffer.StopLocations!
-                    .Where(st => !st.IsDeleted && st.Latitude != null && st.Longitude != null)
+                    .Where(st => !st.IsDeleted && st.Coordinates != null)
                     .OrderBy(st => st.OrderIndex)
-                    .Select(st => new { Lat = st.Latitude!.Value, Lng = st.Longitude!.Value })
+                    .Select(st => new { Lat = st.Coordinates!.Latitude, Lng = st.Coordinates!.Longitude })
                     .ToList()
             })
             .FirstOrDefaultAsync(cancellationToken);

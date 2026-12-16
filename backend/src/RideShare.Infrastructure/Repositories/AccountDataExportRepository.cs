@@ -97,8 +97,8 @@ public sealed class AccountDataExportRepository : IAccountDataExportRepository
                 City = l.City,
                 Address = l.Address,
                 Description = l.Description,
-                Latitude = l.Latitude,
-                Longitude = l.Longitude,
+                Latitude = l.Coordinates != null ? (double?)l.Coordinates.Latitude : null,
+                Longitude = l.Coordinates != null ? (double?)l.Coordinates.Longitude : null,
                 CreatedAt = l.CreatedAt,
                 ModifiedAt = l.ModifiedAt
             })

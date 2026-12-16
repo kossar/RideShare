@@ -16,6 +16,7 @@ using RideShare.Application.Interfaces;
 using RideShare.Application.Services;
 using RideShare.Domain.Entities;
 using RideShare.Domain.Enums;
+using RideShare.Domain.ValueObjects;
 using Xunit;
 
 namespace RideShare.UnitTests;
@@ -266,11 +267,9 @@ public class ConcurrencyLockingUnitTests
             IsAd = true,
             AvailableSeatCount = 2,
             Price = 15m,
-            StartAt = DateTime.UtcNow.AddDays(2),
-            InstantBookEnabled = true,
-            InstantBookVerifiedOnly = true,
-            InstantBookMinRating = 4.0m
+            StartAt = DateTime.UtcNow.AddDays(2)
         };
+        offer.ConfigureInstantBook(InstantBookPolicy.Create(true, verifiedOnly: true, minRating: 4.0m));
 
         var uow = new LockingTestUnitOfWork
         {
@@ -308,11 +307,9 @@ public class ConcurrencyLockingUnitTests
             IsAd = true,
             AvailableSeatCount = 3,
             Price = 15m,
-            StartAt = DateTime.UtcNow.AddDays(2),
-            InstantBookEnabled = true,
-            InstantBookVerifiedOnly = true,
-            InstantBookMinRating = 4.5m
+            StartAt = DateTime.UtcNow.AddDays(2)
         };
+        offer.ConfigureInstantBook(InstantBookPolicy.Create(true, verifiedOnly: true, minRating: 4.5m));
 
         var uow = new LockingTestUnitOfWork
         {
@@ -351,11 +348,9 @@ public class ConcurrencyLockingUnitTests
             IsAd = true,
             AvailableSeatCount = 3,
             Price = 15m,
-            StartAt = DateTime.UtcNow.AddDays(2),
-            InstantBookEnabled = true,
-            InstantBookVerifiedOnly = true,
-            InstantBookMinRating = 4.5m
+            StartAt = DateTime.UtcNow.AddDays(2)
         };
+        offer.ConfigureInstantBook(InstantBookPolicy.Create(true, verifiedOnly: true, minRating: 4.5m));
 
         var uow = new LockingTestUnitOfWork
         {
@@ -400,11 +395,9 @@ public class ConcurrencyLockingUnitTests
             IsAd = true,
             AvailableSeatCount = 3,
             Price = (decimal)offerPriceDouble,
-            StartAt = DateTime.UtcNow.AddDays(2),
-            InstantBookEnabled = true,
-            InstantBookVerifiedOnly = true,
-            InstantBookMinRating = 4.5m
+            StartAt = DateTime.UtcNow.AddDays(2)
         };
+        offer.ConfigureInstantBook(InstantBookPolicy.Create(true, verifiedOnly: true, minRating: 4.5m));
 
         var uow = new LockingTestUnitOfWork
         {
@@ -534,12 +527,9 @@ public class ConcurrencyLockingUnitTests
             IsAd = true,
             AvailableSeatCount = 3,
             Price = 15m,
-            StartAt = fixedNow.UtcDateTime.AddDays(2),
-            InstantBookEnabled = true,
-            InstantBookVerifiedOnly = true,
-            InstantBookExcludeRecentNoShows = true,
-            InstantBookMinRating = 4.5m
+            StartAt = fixedNow.UtcDateTime.AddDays(2)
         };
+        offer.ConfigureInstantBook(InstantBookPolicy.Create(true, verifiedOnly: true, excludeRecentNoShows: true, minRating: 4.5m));
 
         var uow = new LockingTestUnitOfWork
         {
@@ -583,12 +573,9 @@ public class ConcurrencyLockingUnitTests
             IsAd = true,
             AvailableSeatCount = 3,
             Price = 15m,
-            StartAt = fixedNow.UtcDateTime.AddDays(2),
-            InstantBookEnabled = true,
-            InstantBookVerifiedOnly = true,
-            InstantBookExcludeRecentNoShows = true,
-            InstantBookMinRating = 4.5m
+            StartAt = fixedNow.UtcDateTime.AddDays(2)
         };
+        offer.ConfigureInstantBook(InstantBookPolicy.Create(true, verifiedOnly: true, excludeRecentNoShows: true, minRating: 4.5m));
 
         var uow = new LockingTestUnitOfWork
         {
@@ -1718,15 +1705,15 @@ public class ConcurrencyLockingUnitTests
                     s.OrderIndex,
                     s.City,
                     s.Address,
-                    s.Latitude,
-                    s.Longitude,
+                    s.Coordinates?.Latitude,
+                    s.Coordinates?.Longitude,
                     s.EstimatedOffsetMinutes,
                     s.PriceFromStart))
                 .ToList() ?? [];
 
             return Task.FromResult<OfferRouteData?>(new OfferRouteData(
-                new RouteEndpointInfo(Offer.StartLocation?.City ?? string.Empty, Offer.StartLocation?.Address, Offer.StartLocation?.Latitude, Offer.StartLocation?.Longitude),
-                new RouteEndpointInfo(Offer.DestinationLocation?.City ?? string.Empty, Offer.DestinationLocation?.Address, Offer.DestinationLocation?.Latitude, Offer.DestinationLocation?.Longitude),
+                new RouteEndpointInfo(Offer.StartLocation?.City ?? string.Empty, Offer.StartLocation?.Address, Offer.StartLocation?.Coordinates?.Latitude, Offer.StartLocation?.Coordinates?.Longitude),
+                new RouteEndpointInfo(Offer.DestinationLocation?.City ?? string.Empty, Offer.DestinationLocation?.Address, Offer.DestinationLocation?.Coordinates?.Latitude, Offer.DestinationLocation?.Coordinates?.Longitude),
                 stops));
         }
 
