@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using Asp.Versioning;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
@@ -230,17 +231,19 @@ public class AccountController : ControllerBase
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status413PayloadTooLarge)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status415UnsupportedMediaType)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
     public async Task<ActionResult<AvatarResponse>> UploadAvatar(
-        IFormFile? file,
+        [Required] IFormFile file,
         CancellationToken cancellationToken)
     {
-        await using var stream = file?.OpenReadStream();
+        await using var stream = file.OpenReadStream();
         var result = await _accountProfileService.UploadAvatarAsync(
             User.GetUserId()!.Value,
             stream,
-            file?.Length ?? 0,
-            file?.ContentType,
+            file.Length,
+            file.ContentType,
             cancellationToken);
         return this.ToActionResult(result);
     }

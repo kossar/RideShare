@@ -204,6 +204,49 @@ public class ServiceResultAndControllerExtensionsTests
         revokeJson.GetProperty("code").GetString().Should().Be(ApiErrorCodes.NotFound);
     }
 
+    [Fact]
+    public void ApiProblemDetails_ResolveExceptionProblem_MapsBadHttpRequestAndMultipartInvalidDataWithoutMasking500()
+    {
+        var multipartContext = new DefaultHttpContext();
+        multipartContext.Request.ContentType = "multipart/form-data; boundary=abc";
+
+        var payloadTooLarge = ApiProblemDetails.ResolveExceptionProblem(
+            multipartContext,
+            new BadHttpRequestException("Request body too large.", StatusCodes.Status413PayloadTooLarge));
+        payloadTooLarge.StatusCode.Should().Be(StatusCodes.Status413PayloadTooLarge);
+        payloadTooLarge.ErrorCode.Should().Be(ApiErrorCodes.PayloadTooLarge);
+
+        var badRequest = ApiProblemDetails.ResolveExceptionProblem(
+            new DefaultHttpContext(),
+            new BadHttpRequestException("Unexpected end of request content.", StatusCodes.Status400BadRequest));
+        badRequest.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
+        badRequest.ErrorCode.Should().Be(ApiErrorCodes.BadRequest);
+
+        var multipartLimit = ApiProblemDetails.ResolveExceptionProblem(
+            multipartContext,
+            new InvalidDataException("Multipart body length limit 10485760 exceeded."));
+        multipartLimit.StatusCode.Should().Be(StatusCodes.Status413PayloadTooLarge);
+        multipartLimit.ErrorCode.Should().Be(ApiErrorCodes.PayloadTooLarge);
+
+        var malformedMultipart = ApiProblemDetails.ResolveExceptionProblem(
+            multipartContext,
+            new InvalidDataException("Missing content-type boundary."));
+        malformedMultipart.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
+        malformedMultipart.ErrorCode.Should().Be(ApiErrorCodes.BadRequest);
+
+        var nonMultipartInvalidData = ApiProblemDetails.ResolveExceptionProblem(
+            new DefaultHttpContext(),
+            new InvalidDataException("Internal corrupt stream."));
+        nonMultipartInvalidData.StatusCode.Should().Be(StatusCodes.Status500InternalServerError);
+        nonMultipartInvalidData.ErrorCode.Should().Be(ApiErrorCodes.InternalError);
+
+        var unexpected = ApiProblemDetails.ResolveExceptionProblem(
+            multipartContext,
+            new InvalidOperationException("Internal failure"));
+        unexpected.StatusCode.Should().Be(StatusCodes.Status500InternalServerError);
+        unexpected.ErrorCode.Should().Be(ApiErrorCodes.InternalError);
+    }
+
     private static TestController CreateController() =>
         new()
         {

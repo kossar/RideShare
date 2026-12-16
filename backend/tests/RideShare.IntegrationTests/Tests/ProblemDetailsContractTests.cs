@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using FluentAssertions;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -316,6 +317,43 @@ public class ProblemDetailsContractTests : IClassFixture<RideShareWebApplication
     }
 
     [Fact]
+    public async Task UseExceptionHandler_MapsBadHttpRequestAndMultipartInvalidData_ToClientProblemDetails()
+    {
+        Exception exceptionToThrow = new BadHttpRequestException("Request body too large.", StatusCodes.Status413PayloadTooLarge);
+        using var factory = _factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("test_database_name", Guid.NewGuid().ToString());
+            builder.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<IFaqService>();
+                services.AddScoped<IFaqService>(_ => new ConfigurableThrowingFaqService(() => exceptionToThrow));
+            });
+        });
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        var badHttp413 = await client.GetAsync("api/v1/Faq");
+        await AssertProblemDetailsAsync(badHttp413, HttpStatusCode.RequestEntityTooLarge, ApiErrorCodes.PayloadTooLarge);
+
+        exceptionToThrow = new BadHttpRequestException("Unexpected end of request content.", StatusCodes.Status400BadRequest);
+        var badHttp400 = await client.GetAsync("api/v1/Faq");
+        await AssertProblemDetailsAsync(badHttp400, HttpStatusCode.BadRequest, ApiErrorCodes.BadRequest);
+
+        exceptionToThrow = new InvalidDataException("Multipart body length limit 10485760 exceeded.")
+        {
+            Source = "Microsoft.AspNetCore.WebUtilities"
+        };
+        var multipartLimit413 = await client.GetAsync("api/v1/Faq");
+        await AssertProblemDetailsAsync(multipartLimit413, HttpStatusCode.RequestEntityTooLarge, ApiErrorCodes.PayloadTooLarge);
+
+        exceptionToThrow = new InvalidDataException("Missing content-type boundary.")
+        {
+            Source = "Microsoft.AspNetCore.Http"
+        };
+        var multipartMalformed400 = await client.GetAsync("api/v1/Faq");
+        await AssertProblemDetailsAsync(multipartMalformed400, HttpStatusCode.BadRequest, ApiErrorCodes.BadRequest);
+    }
+
+    [Fact]
     public async Task MigratedEndpoints_ReturnProblemDetailsNotFound_ForMissingResourceIds()
     {
         using var factory = _factory.WithWebHostBuilder(b =>
@@ -417,6 +455,21 @@ public class ProblemDetailsContractTests : IClassFixture<RideShareWebApplication
     {
         public Task<IReadOnlyList<FaqItemModel>> GetAllAsync(string? search = null, CancellationToken cancellationToken = default) =>
             throw new InvalidOperationException("Sensitive internal failure");
+
+        public Task<ServiceResult<FaqItemModel>> CreateAsync(CreateUpdateFaqRequest request, Guid adminUserId, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<ServiceResult<FaqItemModel>> UpdateAsync(Guid id, CreateUpdateFaqRequest request, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<ServiceResult> DeleteAsync(Guid id, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+    }
+
+    private sealed class ConfigurableThrowingFaqService(Func<Exception> exceptionFactory) : IFaqService
+    {
+        public Task<IReadOnlyList<FaqItemModel>> GetAllAsync(string? search = null, CancellationToken cancellationToken = default) =>
+            throw exceptionFactory();
 
         public Task<ServiceResult<FaqItemModel>> CreateAsync(CreateUpdateFaqRequest request, Guid adminUserId, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
