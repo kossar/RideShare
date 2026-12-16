@@ -82,6 +82,14 @@ public sealed record AcceptedOfferMatchInfo(
     Guid PassengerUserId,
     DateTime StartAtUtc);
 
+public sealed record AcceptedNeedMatchInfo(
+    Guid TransportId,
+    Guid TransportOfferId,
+    bool OfferIsAd,
+    int OfferAvailableSeatCount,
+    Guid? PickupStopId,
+    Guid? DropoffStopId);
+
 public sealed record OfferBroadcastInfo(
     Guid OfferId,
     Guid OwnerUserId);
@@ -218,9 +226,21 @@ public interface ITransportRepository
         Task.FromResult(false);
     Task<bool> HasAcceptedMatchForNeedAsync(Guid needId, CancellationToken cancellationToken = default);
     Task<int?> GetAcceptedOfferSeatCountForNeedAsync(Guid needId, CancellationToken cancellationToken = default);
+    async Task<AcceptedNeedMatchInfo?> GetAcceptedMatchForNeedAsync(Guid needId, CancellationToken cancellationToken = default)
+    {
+        var seatCount = await GetAcceptedOfferSeatCountForNeedAsync(needId, cancellationToken);
+        return seatCount.HasValue
+            ? new AcceptedNeedMatchInfo(Guid.Empty, Guid.Empty, false, seatCount.Value, null, null)
+            : null;
+    }
     Task<int> GetAcceptedSeatCountForOfferAsync(Guid offerId, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<BookedSegmentInfo>> GetAcceptedBookedSegmentsForOfferAsync(Guid offerId, CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<BookedSegmentInfo>>([]);
+    Task<IReadOnlyList<BookedSegmentInfo>> GetAcceptedBookedSegmentsForOfferAsync(
+        Guid offerId,
+        Guid? excludeTransportId,
+        CancellationToken cancellationToken = default) =>
+        GetAcceptedBookedSegmentsForOfferAsync(offerId, cancellationToken);
     Task<IReadOnlyList<BookedSegmentInfo>> GetActiveBookedSegmentsForOfferAsync(Guid offerId, CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<BookedSegmentInfo>>([]);
     Task UpdateOfferActiveEstimatedPickupsAsync(

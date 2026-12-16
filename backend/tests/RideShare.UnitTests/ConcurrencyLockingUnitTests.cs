@@ -1172,6 +1172,252 @@ public class ConcurrencyLockingUnitTests
         uow.SaveChangesCount.Should().Be(1);
     }
 
+    [Fact]
+    public async Task TransportNeedService_UpdateAsync_ForLinkedOffer_LocksOfferRowAndRejectsOverbookingRemainingSeats()
+    {
+        var userId = Guid.NewGuid();
+        var driverId = Guid.NewGuid();
+        var now = new DateTime(2026, 6, 1, 12, 0, 0, DateTimeKind.Utc);
+        var startLoc = new Location { Id = Guid.NewGuid(), UserId = userId, Country = "Estonia", City = "Tallinn", Address = "Viru 1" };
+        var destLoc = new Location { Id = Guid.NewGuid(), UserId = userId, Country = "Estonia", City = "Tartu", Address = "Raekoja 1" };
+        var need = new TransportNeed
+        {
+            Id = Guid.NewGuid(),
+            UserId = userId,
+            IsAd = true,
+            PersonCount = 1,
+            Price = 15m,
+            StartAt = now.AddDays(2),
+            StartLocationId = startLoc.Id,
+            StartLocation = startLoc,
+            DestinationLocationId = destLoc.Id,
+            DestinationLocation = destLoc
+        };
+        var linkedOffer = new TransportOffer
+        {
+            Id = Guid.NewGuid(),
+            UserId = driverId,
+            IsAd = true,
+            AvailableSeatCount = 3,
+            Price = 15m,
+            StartAt = now.AddDays(2),
+            StartLocation = startLoc,
+            DestinationLocation = destLoc
+        };
+        var selfTransportId = Guid.NewGuid();
+        var otherTransportId = Guid.NewGuid();
+        var lockOrder = new List<string>();
+
+        var uow = new LockingTestUnitOfWork
+        {
+            NeedRepo =
+            {
+                Need = need,
+                OnLock = _ => lockOrder.Add("need")
+            },
+            OfferRepo =
+            {
+                Offer = linkedOffer,
+                OnLock = _ => lockOrder.Add("offer")
+            },
+            TransportRepo =
+            {
+                AcceptedMatchForNeed = new AcceptedNeedMatchInfo(
+                    selfTransportId,
+                    linkedOffer.Id,
+                    OfferIsAd: true,
+                    OfferAvailableSeatCount: 3,
+                    PickupStopId: null,
+                    DropoffStopId: null),
+                AcceptedSegmentsWithIds =
+                [
+                    (selfTransportId, new BookedSegmentInfo(null, null, 1)),
+                    (otherTransportId, new BookedSegmentInfo(null, null, 2))
+                ]
+            }
+        };
+
+        var service = new TransportNeedService(
+            uow,
+            new NoOpSavedAlertService(),
+            new NoOpMatchLifecycleService(),
+            NullLogger<TransportNeedService>.Instance,
+            new FixedTimeProvider(now));
+
+        // 3 total seats - 2 occupied by another passenger = 1 remaining -> PersonCount 2 must be rejected
+        var result = await service.UpdateAsync(need.Id, new UpdateTransportNeedRequest
+        {
+            StartLocationId = startLoc.Id,
+            DestinationLocationId = destLoc.Id,
+            PersonCount = 2,
+            Price = 15m,
+            StartAt = now.AddDays(2)
+        }, userId);
+
+        result.Outcome.Should().Be(ServiceOutcome.Conflict);
+        lockOrder.Should().Equal("need", "offer");
+        uow.NeedRepo.LockCalls.Should().Be(1);
+        uow.OfferRepo.LockCalls.Should().Be(1);
+        uow.SaveChangesCount.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task TransportNeedService_UpdateAsync_ForLinkedOffer_WhenConcurrentBookingCommitsBeforeOfferLock_RejectsOverbooking()
+    {
+        var userId = Guid.NewGuid();
+        var driverId = Guid.NewGuid();
+        var now = new DateTime(2026, 6, 1, 12, 0, 0, DateTimeKind.Utc);
+        var startLoc = new Location { Id = Guid.NewGuid(), UserId = userId, Country = "Estonia", City = "Tallinn", Address = "Viru 1" };
+        var destLoc = new Location { Id = Guid.NewGuid(), UserId = userId, Country = "Estonia", City = "Tartu", Address = "Raekoja 1" };
+        var need = new TransportNeed
+        {
+            Id = Guid.NewGuid(),
+            UserId = userId,
+            IsAd = true,
+            PersonCount = 1,
+            Price = 15m,
+            StartAt = now.AddDays(2),
+            StartLocationId = startLoc.Id,
+            StartLocation = startLoc,
+            DestinationLocationId = destLoc.Id,
+            DestinationLocation = destLoc
+        };
+        var linkedOffer = new TransportOffer
+        {
+            Id = Guid.NewGuid(),
+            UserId = driverId,
+            IsAd = true,
+            AvailableSeatCount = 3,
+            Price = 15m,
+            StartAt = now.AddDays(2),
+            StartLocation = startLoc,
+            DestinationLocation = destLoc
+        };
+        var selfTransportId = Guid.NewGuid();
+
+        var uow = new LockingTestUnitOfWork
+        {
+            NeedRepo = { Need = need },
+            OfferRepo = { Offer = linkedOffer },
+            TransportRepo =
+            {
+                AcceptedMatchForNeed = new AcceptedNeedMatchInfo(
+                    selfTransportId,
+                    linkedOffer.Id,
+                    OfferIsAd: true,
+                    OfferAvailableSeatCount: 3,
+                    PickupStopId: null,
+                    DropoffStopId: null),
+                AcceptedSegmentsWithIds = [(selfTransportId, new BookedSegmentInfo(null, null, 1))]
+            }
+        };
+        uow.OfferRepo.OnLock = _ =>
+        {
+            // Another passenger's 2-seat booking commits right before we acquire the offer row lock
+            uow.TransportRepo.AcceptedSegmentsWithIds.Add((Guid.NewGuid(), new BookedSegmentInfo(null, null, 2)));
+        };
+
+        var service = new TransportNeedService(
+            uow,
+            new NoOpSavedAlertService(),
+            new NoOpMatchLifecycleService(),
+            NullLogger<TransportNeedService>.Instance,
+            new FixedTimeProvider(now));
+
+        var result = await service.UpdateAsync(need.Id, new UpdateTransportNeedRequest
+        {
+            StartLocationId = startLoc.Id,
+            DestinationLocationId = destLoc.Id,
+            PersonCount = 2,
+            Price = 15m,
+            StartAt = now.AddDays(2)
+        }, userId);
+
+        result.Outcome.Should().Be(ServiceOutcome.Conflict);
+        uow.OfferRepo.LockCalls.Should().Be(1);
+        uow.SaveChangesCount.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task TransportNeedService_UpdateAsync_ForLinkedOffer_AllowsIncreaseWithinRemainingSegmentCapacity()
+    {
+        var userId = Guid.NewGuid();
+        var driverId = Guid.NewGuid();
+        var now = new DateTime(2026, 6, 1, 12, 0, 0, DateTimeKind.Utc);
+        var startLoc = new Location { Id = Guid.NewGuid(), UserId = userId, Country = "Estonia", City = "Tallinn", Address = "Viru 1" };
+        var destLoc = new Location { Id = Guid.NewGuid(), UserId = userId, Country = "Estonia", City = "Tartu", Address = "Raekoja 1" };
+        var need = new TransportNeed
+        {
+            Id = Guid.NewGuid(),
+            UserId = userId,
+            IsAd = true,
+            PersonCount = 1,
+            Price = 15m,
+            StartAt = now.AddDays(2),
+            StartLocationId = startLoc.Id,
+            StartLocation = startLoc,
+            DestinationLocationId = destLoc.Id,
+            DestinationLocation = destLoc
+        };
+        var linkedOffer = new TransportOffer
+        {
+            Id = Guid.NewGuid(),
+            UserId = driverId,
+            IsAd = true,
+            AvailableSeatCount = 4,
+            Price = 15m,
+            StartAt = now.AddDays(2),
+            StartLocation = startLoc,
+            DestinationLocation = destLoc
+        };
+        var selfTransportId = Guid.NewGuid();
+        var otherTransportId = Guid.NewGuid();
+
+        var uow = new LockingTestUnitOfWork
+        {
+            NeedRepo = { Need = need },
+            OfferRepo = { Offer = linkedOffer },
+            TransportRepo =
+            {
+                AcceptedMatchForNeed = new AcceptedNeedMatchInfo(
+                    selfTransportId,
+                    linkedOffer.Id,
+                    OfferIsAd: true,
+                    OfferAvailableSeatCount: 4,
+                    PickupStopId: null,
+                    DropoffStopId: null),
+                AcceptedSegmentsWithIds =
+                [
+                    (selfTransportId, new BookedSegmentInfo(null, null, 1)),
+                    (otherTransportId, new BookedSegmentInfo(null, null, 2))
+                ]
+            }
+        };
+
+        var service = new TransportNeedService(
+            uow,
+            new NoOpSavedAlertService(),
+            new NoOpMatchLifecycleService(),
+            NullLogger<TransportNeedService>.Instance,
+            new FixedTimeProvider(now));
+
+        // 4 total seats - 2 occupied by another passenger = 2 remaining -> PersonCount 2 succeeds
+        var result = await service.UpdateAsync(need.Id, new UpdateTransportNeedRequest
+        {
+            StartLocationId = startLoc.Id,
+            DestinationLocationId = destLoc.Id,
+            PersonCount = 2,
+            Price = 15m,
+            StartAt = now.AddDays(2)
+        }, userId);
+
+        result.Outcome.Should().Be(ServiceOutcome.Success);
+        need.PersonCount.Should().Be(2);
+        uow.NeedRepo.LockCalls.Should().Be(1);
+        uow.OfferRepo.LockCalls.Should().Be(1);
+        uow.SaveChangesCount.Should().Be(1);
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(-30)]
@@ -1760,6 +2006,8 @@ public class ConcurrencyLockingUnitTests
     {
         public int AcceptedSeatsForOffer { get; set; }
         public int? AcceptedOfferSeatCountForNeed { get; set; }
+        public AcceptedNeedMatchInfo? AcceptedMatchForNeed { get; set; }
+        public List<(Guid TransportId, BookedSegmentInfo Segment)> AcceptedSegmentsWithIds { get; set; } = [];
         public bool HasHistoricalMatchForOffer { get; set; }
         public bool HasHistoricalMatchForNeed { get; set; }
         public Action? OnQueryUserMatches { get; set; }
@@ -1782,11 +2030,35 @@ public class ConcurrencyLockingUnitTests
         public Task<bool> HasActiveSubmissionForOfferAsync(Guid offerId, Guid userId, CancellationToken cancellationToken = default) => Task.FromResult(false);
         public Task<bool> HasAcceptedMatchForNeedAsync(Guid needId, CancellationToken cancellationToken = default) => Task.FromResult(false);
         public Task<int?> GetAcceptedOfferSeatCountForNeedAsync(Guid needId, CancellationToken cancellationToken = default) => Task.FromResult(AcceptedOfferSeatCountForNeed);
+        public Task<AcceptedNeedMatchInfo?> GetAcceptedMatchForNeedAsync(Guid needId, CancellationToken cancellationToken = default)
+        {
+            if (AcceptedMatchForNeed != null)
+            {
+                return Task.FromResult<AcceptedNeedMatchInfo?>(AcceptedMatchForNeed);
+            }
+
+            return Task.FromResult(AcceptedOfferSeatCountForNeed.HasValue
+                ? new AcceptedNeedMatchInfo(Guid.Empty, Guid.Empty, false, AcceptedOfferSeatCountForNeed.Value, null, null)
+                : null);
+        }
         public Task<int> GetAcceptedSeatCountForOfferAsync(Guid offerId, CancellationToken cancellationToken = default) => Task.FromResult(AcceptedSeatsForOffer);
         public Task<IReadOnlyList<BookedSegmentInfo>> GetAcceptedBookedSegmentsForOfferAsync(Guid offerId, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<BookedSegmentInfo>>(AcceptedSeatsForOffer > 0
+            GetAcceptedBookedSegmentsForOfferAsync(offerId, excludeTransportId: null, cancellationToken);
+        public Task<IReadOnlyList<BookedSegmentInfo>> GetAcceptedBookedSegmentsForOfferAsync(Guid offerId, Guid? excludeTransportId, CancellationToken cancellationToken = default)
+        {
+            if (AcceptedSegmentsWithIds.Count > 0)
+            {
+                IReadOnlyList<BookedSegmentInfo> filtered = AcceptedSegmentsWithIds
+                    .Where(x => !excludeTransportId.HasValue || x.TransportId != excludeTransportId.Value)
+                    .Select(x => x.Segment)
+                    .ToList();
+                return Task.FromResult(filtered);
+            }
+
+            return Task.FromResult<IReadOnlyList<BookedSegmentInfo>>(AcceptedSeatsForOffer > 0
                 ? [new BookedSegmentInfo(null, null, AcceptedSeatsForOffer)]
                 : []);
+        }
 
         public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetUpcomingActiveMatchInfosForUserAsync(Guid userId, DateTime utcNow, CancellationToken cancellationToken = default)
         {

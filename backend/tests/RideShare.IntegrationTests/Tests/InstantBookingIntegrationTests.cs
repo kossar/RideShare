@@ -1452,10 +1452,14 @@ public class InstantBookingIntegrationTests : IClassFixture<RideShareWebApplicat
                 innerRepo.HasAcceptedMatchForNeedAsync(needId, cancellationToken);
             public Task<int?> GetAcceptedOfferSeatCountForNeedAsync(Guid needId, CancellationToken cancellationToken = default) =>
                 innerRepo.GetAcceptedOfferSeatCountForNeedAsync(needId, cancellationToken);
+            public Task<AcceptedNeedMatchInfo?> GetAcceptedMatchForNeedAsync(Guid needId, CancellationToken cancellationToken = default) =>
+                innerRepo.GetAcceptedMatchForNeedAsync(needId, cancellationToken);
             public Task<int> GetAcceptedSeatCountForOfferAsync(Guid offerId, CancellationToken cancellationToken = default) =>
                 innerRepo.GetAcceptedSeatCountForOfferAsync(offerId, cancellationToken);
             public Task<IReadOnlyList<BookedSegmentInfo>> GetAcceptedBookedSegmentsForOfferAsync(Guid offerId, CancellationToken cancellationToken = default) =>
                 innerRepo.GetAcceptedBookedSegmentsForOfferAsync(offerId, cancellationToken);
+            public Task<IReadOnlyList<BookedSegmentInfo>> GetAcceptedBookedSegmentsForOfferAsync(Guid offerId, Guid? excludeTransportId, CancellationToken cancellationToken = default) =>
+                innerRepo.GetAcceptedBookedSegmentsForOfferAsync(offerId, excludeTransportId, cancellationToken);
             public Task<IReadOnlyList<BookedSegmentInfo>> GetActiveBookedSegmentsForOfferAsync(Guid offerId, CancellationToken cancellationToken = default) =>
                 innerRepo.GetActiveBookedSegmentsForOfferAsync(offerId, cancellationToken);
             public Task UpdateOfferActiveEstimatedPickupsAsync(Guid offerId, DateTime offerStartAtUtc, IReadOnlyList<RouteStopInfo> activeStops, CancellationToken cancellationToken = default) =>

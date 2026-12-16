@@ -1606,6 +1606,238 @@ public class TransportMatchingTests : IClassFixture<RideShareWebApplicationFacto
         fullLinkResp.StatusCode.Should().Be(HttpStatusCode.Conflict);
     }
 
+    [Fact]
+    public async Task UpdateTransportNeed_WithLinkedPublicOffer_EnforcesRemainingSeatCapacityAcrossOtherAcceptedPassengers()
+    {
+        using var driverClient = CreateClient();
+        using var passenger1Client = CreateClient();
+        using var passenger2Client = CreateClient();
+
+        var driverToken = await RegisterAsync(driverClient, $"drv-upd-{Guid.NewGuid():N}@rideshare.ee", "+372 5601 0001", "Jaan", "Tamm");
+        var p1Token = await RegisterAsync(passenger1Client, $"p1-upd-{Guid.NewGuid():N}@rideshare.ee", "+372 5601 0002", "Kati", "Kask");
+        var p2Token = await RegisterAsync(passenger2Client, $"p2-upd-{Guid.NewGuid():N}@rideshare.ee", "+372 5601 0003", "Mari", "Mets");
+
+        driverClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverToken);
+        passenger1Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", p1Token);
+        passenger2Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", p2Token);
+
+        var departure = DateTime.UtcNow.AddDays(5);
+
+        // Driver posts a 4-seat public offer
+        var offerResp = await driverClient.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "520AAA" },
+            AvailableSeatCount = 4,
+            Price = 12m,
+            AcceptedPaymentMethods = ["Cash"],
+            IsAd = true,
+            StartAt = departure
+        });
+        offerResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var publicOffer = (await offerResp.Content.ReadFromJsonAsync<TransportOfferModel>())!;
+
+        // Passenger 1 books 2 seats directly and driver accepts -> 2 seats remain on the 4-seat offer
+        var p1ReqResp = await passenger1Client.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{publicOffer.Id}",
+            new RequestForOfferRequest { PersonCount = 2 });
+        p1ReqResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var p1Match = (await p1ReqResp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        (await driverClient.PostAsync($"api/v1/Transports/{p1Match.Id}/accept", null))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Passenger 2 posts a 1-seat need, driver links the shared public offer, Passenger 2 accepts
+        var needResp = await passenger2Client.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1" },
+            PersonCount = 1,
+            Price = 12m,
+            IsAd = true,
+            StartAt = departure
+        });
+        needResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var need = (await needResp.Content.ReadFromJsonAsync<TransportNeedModel>())!;
+
+        var linkResp = await driverClient.PostAsJsonAsync(
+            $"api/v1/Transports/offer-for-need/{need.Id}",
+            new OfferForNeedRequest { ExistingOfferId = publicOffer.Id });
+        linkResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var linkedMatch = (await linkResp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        (await passenger2Client.PostAsync($"api/v1/Transports/{linkedMatch.Id}/accept", null))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Increasing PersonCount to 3 would total 2 + 3 = 5 > 4 seats -> must return 409 Conflict
+        var overbookResp = await passenger2Client.PutAsJsonAsync($"api/v1/TransportNeeds/{need.Id}", new UpdateTransportNeedRequest
+        {
+            StartLocationId = need.StartLocationId,
+            DestinationLocationId = need.DestinationLocationId,
+            PersonCount = 3,
+            Price = 12m,
+            StartAt = departure
+        });
+        overbookResp.StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        // Increasing PersonCount to 2 totals 2 + 2 = 4 <= 4 seats -> allowed
+        var validIncreaseResp = await passenger2Client.PutAsJsonAsync($"api/v1/TransportNeeds/{need.Id}", new UpdateTransportNeedRequest
+        {
+            StartLocationId = need.StartLocationId,
+            DestinationLocationId = need.DestinationLocationId,
+            PersonCount = 2,
+            Price = 12m,
+            StartAt = departure
+        });
+        validIncreaseResp.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var updatedNeed = await passenger2Client.GetFromJsonAsync<TransportNeedModel>($"api/v1/TransportNeeds/{need.Id}");
+        updatedNeed!.PersonCount.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task UpdateTransportNeed_WithLinkedMultiStopOffer_EnforcesRemainingSegmentSeatCapacity()
+    {
+        using var driverClient = CreateClient();
+        using var passenger1Client = CreateClient();
+        using var passenger2Client = CreateClient();
+        using var passenger3Client = CreateClient();
+
+        var driverToken = await RegisterAsync(driverClient, $"drv-seg-{Guid.NewGuid():N}@rideshare.ee", "+372 5602 0001", "Jaan", "Tamm");
+        var p1Token = await RegisterAsync(passenger1Client, $"p1-seg-{Guid.NewGuid():N}@rideshare.ee", "+372 5602 0002", "Kati", "Kask");
+        var p2Token = await RegisterAsync(passenger2Client, $"p2-seg-{Guid.NewGuid():N}@rideshare.ee", "+372 5602 0003", "Mari", "Mets");
+        var p3Token = await RegisterAsync(passenger3Client, $"p3-seg-{Guid.NewGuid():N}@rideshare.ee", "+372 5602 0004", "Peeter", "Paju");
+
+        driverClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverToken);
+        passenger1Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", p1Token);
+        passenger2Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", p2Token);
+        passenger3Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", p3Token);
+
+        var departure = DateTime.UtcNow.AddDays(5);
+
+        // Driver posts a 3-seat multi-stop public offer: Tallinn -> Paide -> Tartu
+        var offerResp = await driverClient.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1" },
+            StopLocations =
+            [
+                new StopLocationModel
+                {
+                    OrderIndex = 0,
+                    City = "Paide",
+                    Address = "Keskväljak 1",
+                    EstimatedOffsetMinutes = 60,
+                    PriceFromStart = 5m
+                }
+            ],
+            Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "520BBB" },
+            AvailableSeatCount = 3,
+            Price = 12m,
+            AcceptedPaymentMethods = ["Cash"],
+            IsAd = true,
+            StartAt = departure
+        });
+        offerResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var publicOffer = (await offerResp.Content.ReadFromJsonAsync<TransportOfferModel>())!;
+        publicOffer.StopLocations.Should().ContainSingle();
+        var paideStopId = publicOffer.StopLocations![0].Id;
+
+        // Passenger 1 books Tallinn -> Paide (leg 0) for 2 seats and driver accepts (leg 0: 2/3, leg 1: 0/3)
+        var p1ReqResp = await passenger1Client.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{publicOffer.Id}",
+            new RequestForOfferRequest { PersonCount = 2, DropoffStopId = paideStopId });
+        p1ReqResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var p1Match = (await p1ReqResp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        (await driverClient.PostAsync($"api/v1/Transports/{p1Match.Id}/accept", null))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Passenger 2 has a 1-seat need for Paide -> Tartu (leg 1, disjoint from Passenger 1)
+        var need2Resp = await passenger2Client.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Paide", Address = "Keskväljak 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1" },
+            PersonCount = 1,
+            Price = 7m,
+            IsAd = true,
+            StartAt = departure.AddMinutes(60)
+        });
+        need2Resp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var need2 = (await need2Resp.Content.ReadFromJsonAsync<TransportNeedModel>())!;
+
+        var link2Resp = await driverClient.PostAsJsonAsync(
+            $"api/v1/Transports/offer-for-need/{need2.Id}",
+            new OfferForNeedRequest { ExistingOfferId = publicOffer.Id, PickupStopId = paideStopId });
+        link2Resp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var match2 = (await link2Resp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        (await passenger2Client.PostAsync($"api/v1/Transports/{match2.Id}/accept", null))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Passenger 2 can increase to 3 seats on Paide -> Tartu because leg 1 has 0 other accepted seats
+        var p2ValidIncrease = await passenger2Client.PutAsJsonAsync($"api/v1/TransportNeeds/{need2.Id}", new UpdateTransportNeedRequest
+        {
+            StartLocationId = need2.StartLocationId,
+            DestinationLocationId = need2.DestinationLocationId,
+            PersonCount = 3,
+            Price = 7m,
+            StartAt = departure.AddMinutes(60)
+        });
+        p2ValidIncrease.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        // Passenger 2 cannot increase to 4 seats (exceeds 3-seat offer capacity on leg 1)
+        var p2Overbook = await passenger2Client.PutAsJsonAsync($"api/v1/TransportNeeds/{need2.Id}", new UpdateTransportNeedRequest
+        {
+            StartLocationId = need2.StartLocationId,
+            DestinationLocationId = need2.DestinationLocationId,
+            PersonCount = 4,
+            Price = 7m,
+            StartAt = departure.AddMinutes(60)
+        });
+        p2Overbook.StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        // Reduce Passenger 2 back to 1 seat so leg 0 has 2/3 and leg 1 has 1/3
+        var p2Reduce = await passenger2Client.PutAsJsonAsync($"api/v1/TransportNeeds/{need2.Id}", new UpdateTransportNeedRequest
+        {
+            StartLocationId = need2.StartLocationId,
+            DestinationLocationId = need2.DestinationLocationId,
+            PersonCount = 1,
+            Price = 7m,
+            StartAt = departure.AddMinutes(60)
+        });
+        p2Reduce.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        // Passenger 3 has a 1-seat full-route need (Tallinn -> Tartu, spans legs 0 and 1)
+        var need3Resp = await passenger3Client.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1" },
+            PersonCount = 1,
+            Price = 12m,
+            IsAd = true,
+            StartAt = departure
+        });
+        need3Resp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var need3 = (await need3Resp.Content.ReadFromJsonAsync<TransportNeedModel>())!;
+
+        var link3Resp = await driverClient.PostAsJsonAsync(
+            $"api/v1/Transports/offer-for-need/{need3.Id}",
+            new OfferForNeedRequest { ExistingOfferId = publicOffer.Id });
+        link3Resp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var match3 = (await link3Resp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        (await passenger3Client.PostAsync($"api/v1/Transports/{match3.Id}/accept", null))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Passenger 3 cannot increase to 2 seats because leg 0 has 2 other seats occupied (only 1 remaining)
+        var p3Overbook = await passenger3Client.PutAsJsonAsync($"api/v1/TransportNeeds/{need3.Id}", new UpdateTransportNeedRequest
+        {
+            StartLocationId = need3.StartLocationId,
+            DestinationLocationId = need3.DestinationLocationId,
+            PersonCount = 2,
+            Price = 12m,
+            StartAt = departure
+        });
+        p3Overbook.StatusCode.Should().Be(HttpStatusCode.Conflict);
+    }
+
     private sealed class MutableTimeProvider : TimeProvider
     {
         private DateTimeOffset _utcNow = DateTimeOffset.UtcNow;

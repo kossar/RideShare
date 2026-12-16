@@ -347,12 +347,46 @@ public class TransportNeedService : ITransportNeedService
                         "Cannot update a ride need that has completed, no-show, or past accepted matches."));
             }
 
-            var acceptedOfferSeatCount = await _unitOfWork.Transports.GetAcceptedOfferSeatCountForNeedAsync(existing.Id, ct);
-            if (acceptedOfferSeatCount.HasValue && model.PersonCount > acceptedOfferSeatCount.Value)
+            var acceptedMatch = await _unitOfWork.Transports.GetAcceptedMatchForNeedAsync(existing.Id, ct);
+            if (acceptedMatch != null)
             {
-                return UpdateFailure(
-                    ServiceResult.Conflict(
-                        $"Passenger count cannot exceed the accepted offer's available seat count ({acceptedOfferSeatCount.Value})."));
+                int? maxAllowedSeats = acceptedMatch.OfferAvailableSeatCount;
+                if (acceptedMatch.OfferIsAd)
+                {
+                    var linkedOffer = await _unitOfWork.TransportOffers.GetActiveEntityForUpdateAsync(
+                        acceptedMatch.TransportOfferId,
+                        ct);
+                    if (linkedOffer != null)
+                    {
+                        await _unitOfWork.TransportOffers.LockForUpdateAsync(linkedOffer, ct);
+                        if (!linkedOffer.IsDeleted)
+                        {
+                            var (segmentRemaining, _) = await RideMatchHelper.EvaluatePersistedOfferSegmentAsync(
+                                _unitOfWork,
+                                linkedOffer,
+                                acceptedMatch.PickupStopId,
+                                acceptedMatch.DropoffStopId,
+                                ct,
+                                excludeTransportId: acceptedMatch.TransportId);
+                            maxAllowedSeats = segmentRemaining;
+                        }
+                        else
+                        {
+                            maxAllowedSeats = null;
+                        }
+                    }
+                    else
+                    {
+                        maxAllowedSeats = null;
+                    }
+                }
+
+                if (maxAllowedSeats.HasValue && model.PersonCount > maxAllowedSeats.Value)
+                {
+                    return UpdateFailure(
+                        ServiceResult.Conflict(
+                            $"Passenger count cannot exceed the accepted offer's available seat count ({maxAllowedSeats.Value})."));
+                }
             }
 
             var normalizedStartAt = AdFilterParams.ToUtc(model.StartAt);
