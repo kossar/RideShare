@@ -324,6 +324,48 @@ public class LiveLocationIntegrationTests : IClassFixture<RideShareWebApplicatio
             "api/v1/Transports/schedule/paged?timeframe=upcoming");
         subSchedule!.Items.Should().OnlyContain(i => i.LiveLocation == null && !i.CanShareLiveLocation);
 
+        // TransportMatchModel (for-offer & by-id) exposes latest coords to accepted passenger & driver,
+        // NOT to submitted passenger or non-participant callers
+        var paxMatches = await acceptedPassengerClient.GetFromJsonAsync<PagedResult<TransportMatchModel>>(
+            $"api/v1/Transports/for-offer/{offer.Id}");
+        var paxMatch = paxMatches!.Items.Should().ContainSingle(m => m.Id == acceptedMatch.Id).Subject;
+        paxMatch.LiveLocation.Should().NotBeNull();
+        paxMatch.LiveLocation!.Latitude.Should().Be(59.410);
+        paxMatch.LiveLocation.Longitude.Should().Be(24.790);
+        paxMatch.LiveLocation.Heading.Should().Be(185);
+
+        var paxMatchById = await acceptedPassengerClient.GetFromJsonAsync<TransportMatchModel>(
+            $"api/v1/Transports/{acceptedMatch.Id}");
+        paxMatchById!.LiveLocation.Should().NotBeNull();
+        paxMatchById.LiveLocation!.Latitude.Should().Be(59.410);
+
+        var subMatches = await submittedPassengerClient.GetFromJsonAsync<PagedResult<TransportMatchModel>>(
+            $"api/v1/Transports/for-offer/{offer.Id}");
+        subMatches!.Items.Should().NotBeEmpty();
+        subMatches.Items.Should().OnlyContain(m => m.LiveLocation == null);
+
+        var driverMatches = await driverClient.GetFromJsonAsync<PagedResult<TransportMatchModel>>(
+            $"api/v1/Transports/for-offer/{offer.Id}");
+        driverMatches!.Items.Should().ContainSingle(m => m.Id == acceptedMatch.Id)
+            .Which.LiveLocation.Should().NotBeNull();
+        driverMatches.Items.Where(m => m.Status != "Accepted")
+            .Should().OnlyContain(m => m.LiveLocation == null);
+
+        var bystanderByIdResp = await bystanderClient.GetAsync($"api/v1/Transports/{acceptedMatch.Id}");
+        bystanderByIdResp.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        var bystanderMatches = await bystanderClient.GetFromJsonAsync<PagedResult<TransportMatchModel>>(
+            $"api/v1/Transports/for-offer/{offer.Id}");
+        bystanderMatches!.Items.Should().BeEmpty();
+
+        using (var repoScope = factory.Services.CreateScope())
+        {
+            var uow = repoScope.ServiceProvider.GetRequiredService<RideShare.Application.Interfaces.IUnitOfWork>();
+            var nonParticipantDto = await uow.Transports.GetMatchDtoByIdAsync(acceptedMatch.Id, Guid.NewGuid());
+            nonParticipantDto.Should().NotBeNull();
+            nonParticipantDto!.LiveLocation.Should().BeNull();
+        }
+
         // PublicTripShareModel exposes latest coords while sharing is active
         var publicShare = await anonClient.GetFromJsonAsync<PublicTripShareModel>($"api/v1/TripShares/{shareLink.Token}");
         publicShare.Should().NotBeNull();
@@ -336,6 +378,11 @@ public class LiveLocationIntegrationTests : IClassFixture<RideShareWebApplicatio
         var expiredPaxSchedule = await acceptedPassengerClient.GetFromJsonAsync<PagedResult<ScheduleItemModel>>(
             "api/v1/Transports/schedule/paged?timeframe=upcoming");
         expiredPaxSchedule!.Items.Should().ContainSingle(i => i.Id == acceptedMatch.Id)
+            .Which.LiveLocation.Should().BeNull();
+
+        var expiredPaxMatches = await acceptedPassengerClient.GetFromJsonAsync<PagedResult<TransportMatchModel>>(
+            $"api/v1/Transports/for-offer/{offer.Id}");
+        expiredPaxMatches!.Items.Should().ContainSingle(m => m.Id == acceptedMatch.Id)
             .Which.LiveLocation.Should().BeNull();
 
         var expiredPublicShare = await anonClient.GetFromJsonAsync<PublicTripShareModel>($"api/v1/TripShares/{shareLink.Token}");
@@ -508,5 +555,69 @@ public class LiveLocationIntegrationTests : IClassFixture<RideShareWebApplicatio
         drvNeedItem.TargetAdType.Should().Be("Need");
         drvNeedItem.TransportOfferId.Should().Be(needMatch.TransportOfferId);
         drvNeedItem.CanShareLiveLocation.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task LiveLocation_OfferForNeed_ExposesLiveLocationOnForNeedMatchesAndHidesWhenStopped()
+    {
+        var (factory, timeProvider) = CreateConfiguredFactory();
+        using var _ = factory;
+
+        using var driverClient = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var passengerClient = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        var driverToken = await RegisterAsync(factory, driverClient, $"ll-need-drv-{Guid.NewGuid():N}@rideshare.ee", "+372 5700 0021", "Jaan", "Tamm");
+        var passengerToken = await RegisterAsync(factory, passengerClient, $"ll-need-pax-{Guid.NewGuid():N}@rideshare.ee", "+372 5700 0022", "Kati", "Kask");
+
+        driverClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverToken);
+        passengerClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", passengerToken);
+
+        var baseNow = timeProvider.GetUtcNow().UtcDateTime;
+        var needStartAt = baseNow.AddHours(2);
+
+        var needResp = await passengerClient.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Pärnu", Address = "Rüütli 1" },
+            PersonCount = 1,
+            Price = 12m,
+            IsAd = true,
+            StartAt = needStartAt
+        });
+        needResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var need = (await needResp.Content.ReadFromJsonAsync<TransportNeedModel>())!;
+
+        var offerForNeedResp = await driverClient.PostAsJsonAsync($"api/v1/Transports/offer-for-need/{need.Id}", new OfferForNeedRequest
+        {
+            AvailableSeatCount = 2,
+            Price = 12m,
+            Vehicle = new CreateUpdateVehicleModel { Make = "Audi", Model = "A4", Number = "999NED" }
+        });
+        offerForNeedResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var needMatch = (await offerForNeedResp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+
+        (await passengerClient.PostAsJsonAsync($"api/v1/Transports/{needMatch.Id}/accept", new { })).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        timeProvider.SetUtcNow(needStartAt.AddMinutes(-20));
+        var needLocPost = await driverClient.PostAsJsonAsync(
+            $"api/v1/TransportOffers/{needMatch.TransportOfferId}/live-location",
+            new UpdateLiveLocationRequest { Latitude = 58.385, Longitude = 24.497, Heading = 210 });
+        needLocPost.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var needMatches = await passengerClient.GetFromJsonAsync<PagedResult<TransportMatchModel>>(
+            $"api/v1/Transports/for-need/{need.Id}");
+        var acceptedNeedMatch = needMatches!.Items.Should().ContainSingle(m => m.Id == needMatch.Id).Subject;
+        acceptedNeedMatch.LiveLocation.Should().NotBeNull();
+        acceptedNeedMatch.LiveLocation!.Latitude.Should().Be(58.385);
+        acceptedNeedMatch.LiveLocation.Longitude.Should().Be(24.497);
+        acceptedNeedMatch.LiveLocation.Heading.Should().Be(210);
+
+        (await driverClient.DeleteAsync($"api/v1/TransportOffers/{needMatch.TransportOfferId}/live-location"))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var afterStopMatches = await passengerClient.GetFromJsonAsync<PagedResult<TransportMatchModel>>(
+            $"api/v1/Transports/for-need/{need.Id}");
+        afterStopMatches!.Items.Should().ContainSingle(m => m.Id == needMatch.Id)
+            .Which.LiveLocation.Should().BeNull();
     }
 }

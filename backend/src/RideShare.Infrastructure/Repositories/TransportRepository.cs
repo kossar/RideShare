@@ -2450,6 +2450,8 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
         var reviewCutoff = utcNow.AddDays(-14);
         var checkInLatestStartAt = utcNow.Add(RideCheckIn.BeforeDepartureWindow);
         var checkInEarliestStartAt = utcNow.Subtract(RideCheckIn.AfterDepartureGraceWindow);
+        var liveLocLatestStartAt = utcNow.Add(LiveDriverLocation.BeforeDepartureWindow);
+        var liveLocEarliestStartAt = utcNow.Subtract(LiveDriverLocation.AfterDepartureGraceWindow);
         return query.Select(t => new TransportMatchModel
         {
             Id = t.Id,
@@ -2615,7 +2617,33 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                 Status = t.PassengerCheckInStatus.ToString(),
                 DelayMinutes = t.PassengerCheckInDelayMinutes,
                 UpdatedAtUtc = t.PassengerCheckInUpdatedAtUtc
-            }
+            },
+            LiveLocation = t.Status == ETransportStatus.Accepted
+                           && t.TransportNeed != null
+                           && !t.TransportNeed.IsDeleted
+                           && t.TransportOffer != null
+                           && !t.TransportOffer.IsDeleted
+                           && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) <= liveLocLatestStartAt
+                           && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) >= liveLocEarliestStartAt
+                           && (
+                               t.UserId == viewerUserId
+                               || t.TransportNeed.UserId == viewerUserId
+                               || t.TransportOffer.UserId == viewerUserId
+                           )
+                           && t.TransportOffer.LiveLatitude != null
+                           && t.TransportOffer.LiveLongitude != null
+                           && t.TransportOffer.LiveLocationUpdatedAtUtc != null
+                           && t.TransportOffer.LiveLocationExpiresAtUtc != null
+                           && t.TransportOffer.LiveLocationExpiresAtUtc > utcNow
+                ? new LiveLocationModel
+                {
+                    Latitude = t.TransportOffer.LiveLatitude.Value,
+                    Longitude = t.TransportOffer.LiveLongitude.Value,
+                    Heading = t.TransportOffer.LiveHeading,
+                    UpdatedAtUtc = t.TransportOffer.LiveLocationUpdatedAtUtc.Value,
+                    ExpiresAtUtc = t.TransportOffer.LiveLocationExpiresAtUtc.Value
+                }
+                : null
         });
     }
 

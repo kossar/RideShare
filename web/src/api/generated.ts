@@ -2813,6 +2813,7 @@ export interface components {
             canCheckIn: boolean;
             driverCheckIn?: components["schemas"]["RideShare.Application.DTOs.Transport.RideCheckInModel"] | null;
             passengerCheckIn?: components["schemas"]["RideShare.Application.DTOs.Transport.RideCheckInModel"] | null;
+            liveLocation?: components["schemas"]["RideShare.Application.DTOs.Transport.LiveLocationModel"] | null;
             /** Format: int32 */
             unreadMessageCount: number;
             instantBookFallback: boolean;

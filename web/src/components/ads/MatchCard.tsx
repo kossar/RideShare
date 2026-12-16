@@ -13,10 +13,12 @@ import {
   CardContent,
   Chip,
   Link,
+  Skeleton,
   Stack,
   Typography,
 } from "@mui/material";
 import type { TFunction } from "i18next";
+import { lazy, Suspense } from "react";
 import { useTranslation } from "react-i18next";
 import { Link as RouterLink } from "react-router-dom";
 import type { TransportMatchModel } from "../../api/types";
@@ -25,6 +27,7 @@ import { formatVehicleTitle } from "../../helpers/adWizardHelpers";
 import { ToTextHelper } from "../../helpers/ToTextHelper";
 import { normalizeLanguage } from "../../i18n";
 import UserAvatar from "../common/UserAvatar";
+import type { LiveMapEndpoint } from "../map/LiveDriverMap";
 import CoTravelerBadge from "../reviews/CoTravelerBadge";
 import RatingBadge, { RoleRatingBadge } from "../reviews/RatingBadge";
 import ReliabilityBadges from "../reviews/ReliabilityBadges";
@@ -32,6 +35,8 @@ import VerifiedEmailBadge from "../reviews/VerifiedEmailBadge";
 import AddToCalendarMenu from "../trips/AddToCalendarMenu";
 import PaymentMethodChips from "./PaymentMethodChips";
 import RideCheckInControls, { type CheckInActionStatus } from "./RideCheckInControls";
+
+const LiveDriverMap = lazy(() => import("../map/LiveDriverMap"));
 
 export interface MatchRouteInfo {
   originCity: string;
@@ -140,6 +145,8 @@ export interface MatchCardProps {
   isBusy: boolean;
   jwt?: string;
   routeInfo?: MatchRouteInfo;
+  startLocation?: LiveMapEndpoint | null;
+  destinationLocation?: LiveMapEndpoint | null;
   onOpenChat: (target: ChatTarget) => void;
   onDecision: (matchId: string, action: "accept" | "decline") => void;
   onRequestCancel: (matchId: string) => void;
@@ -162,6 +169,8 @@ export const MatchCard = ({
   isBusy,
   jwt,
   routeInfo,
+  startLocation,
+  destinationLocation,
   onOpenChat,
   onDecision,
   onRequestCancel,
@@ -362,6 +371,19 @@ export const MatchCard = ({
             disabled={isBusy}
             onCheckIn={onCheckIn}
           />
+          {isNeed && match.status === "Accepted" && match.liveLocation ? (
+            <Box sx={{ pt: 1 }}>
+              <Suspense fallback={<Skeleton variant="rounded" height={200} />}>
+                <LiveDriverMap
+                  liveLocation={match.liveLocation}
+                  driverLabel={submitterName}
+                  pickupPoint={match.matchedPickupStop ?? startLocation ?? null}
+                  dropoffPoint={match.matchedDropoffStop ?? destinationLocation ?? null}
+                  compact
+                />
+              </Suspense>
+            </Box>
+          ) : null}
         </Stack>
 
         <Stack direction="row" spacing={1.5} flexWrap="wrap" useFlexGap>
@@ -533,6 +555,8 @@ export interface ActiveUserMatchCardProps {
   isBusy: boolean;
   jwt?: string;
   routeInfo?: MatchRouteInfo;
+  startLocation?: LiveMapEndpoint | null;
+  destinationLocation?: LiveMapEndpoint | null;
   adOwnerUserId?: string;
   adOwnerName?: string | null;
   canEdit?: boolean;
@@ -560,6 +584,8 @@ export const ActiveUserMatchCard = ({
   isBusy,
   jwt,
   routeInfo,
+  startLocation,
+  destinationLocation,
   adOwnerUserId,
   adOwnerName,
   canEdit = false,
@@ -677,6 +703,19 @@ export const ActiveUserMatchCard = ({
             onCheckIn={onCheckIn}
           />
         </Box>
+        {match.status === "Accepted" && match.liveLocation ? (
+          <Box sx={{ mb: 1.5 }}>
+            <Suspense fallback={<Skeleton variant="rounded" height={200} />}>
+              <LiveDriverMap
+                liveLocation={match.liveLocation}
+                driverLabel={!isNeed ? adOwnerName : undefined}
+                pickupPoint={match.matchedPickupStop ?? startLocation ?? null}
+                dropoffPoint={match.matchedDropoffStop ?? destinationLocation ?? null}
+                compact
+              />
+            </Suspense>
+          </Box>
+        ) : null}
         <Stack direction="row" spacing={1.5} flexWrap="wrap" useFlexGap>
           {match.id ? (
             <Badge badgeContent={match.unreadMessageCount ?? 0} color="error" max={99}>
