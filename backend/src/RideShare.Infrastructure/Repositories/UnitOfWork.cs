@@ -41,7 +41,7 @@ public class UnitOfWork : IUnitOfWork
         Reviews = new ReviewRepository(dbContext);
         Reports = new ReportRepository(dbContext);
         Faqs = new FaqRepository(dbContext);
-        SavedAlerts = new SavedAlertRepository(dbContext);
+        SavedAlerts = new SavedAlertRepository(dbContext, timeProvider);
         UserBlocks = new UserBlockRepository(dbContext);
         RefreshTokens = new RefreshTokenRepository(dbContext);
         Users = new UserRepository(dbContext, timeProvider);

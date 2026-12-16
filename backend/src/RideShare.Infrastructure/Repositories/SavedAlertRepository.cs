@@ -12,8 +12,11 @@ namespace RideShare.Infrastructure.Repositories;
 
 public class SavedAlertRepository : BaseRepository<SavedAlert>, ISavedAlertRepository
 {
-    public SavedAlertRepository(AppDbContext dbContext) : base(dbContext)
+    private readonly TimeProvider _timeProvider;
+
+    public SavedAlertRepository(AppDbContext dbContext, TimeProvider? timeProvider = null) : base(dbContext)
     {
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     public async Task<PagedResult<SavedAlertModel>> GetPagedByUserAsync(
@@ -203,12 +206,14 @@ public class SavedAlertRepository : BaseRepository<SavedAlert>, ISavedAlertRepos
 
         var minDateFloor = minStartAtUtc.AddMinutes(minStopOffsetMinutes).Date.AddDays(-2);
         var effectiveMaxStartAtUtc = maxStartAtUtc.AddMinutes(maxStopOffsetMinutes);
+        var nowOffset = _timeProvider.GetUtcNow();
 
         var query = ReadOnlyQueryable
             .Where(a => a.IsActive
                         && a.UserId != posterUserId
                         && a.User != null
                         && !a.User.IsDeleted
+                        && (!a.User.LockoutEnabled || a.User.LockoutEnd == null || a.User.LockoutEnd <= nowOffset)
                         && !DbContext.UserBlocks.Any(b =>
                             !b.IsDeleted
                             && ((b.BlockerId == posterUserId && b.BlockedUserId == a.UserId)
