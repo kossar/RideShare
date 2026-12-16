@@ -462,6 +462,7 @@ public class AccountRefactoringTests
             fixedNow.UtcDateTime - NoShowPolicyHelper.RollingWindow));
         var expectedCooldown = fixedNow.UtcDateTime + NoShowPolicyHelper.CooldownDuration;
         uow.UserRepo.Cooldowns.Should().ContainKey(ownerId).WhoseValue.Should().Be(expectedCooldown);
+        uow.EventLog.Should().Equal("lock-user", "read-late-cancel-count", "set-cooldown");
         cascade.CooldownNotification.Should().NotBeNull();
         cascade.CooldownNotification!.RecipientUserId.Should().Be(ownerId);
         cascade.CooldownNotification.Template.Key.Should().Be(NotificationContentKey.LateCancellationCooldownWarning);
@@ -759,6 +760,13 @@ public class AccountRefactoringTests
 
     private sealed class RecordingUnitOfWork : IUnitOfWork
     {
+        public List<string> EventLog { get; } = [];
+        public RecordingUnitOfWork()
+        {
+            TransportRepo = new StubTransportRepository(EventLog);
+            UserRepo = new StubUserRepository(EventLog);
+        }
+
         public int CommittedCount { get; private set; }
         public int RolledBackCount { get; private set; }
         public RecordingRefreshTokenRepository RefreshTokenRepo { get; } = new();
@@ -766,8 +774,8 @@ public class AccountRefactoringTests
         public RecordingTripShareRepository TripShareRepo { get; } = new();
         public StubTransportNeedRepository NeedRepo { get; } = new();
         public StubTransportOfferRepository OfferRepo { get; } = new();
-        public StubTransportRepository TransportRepo { get; } = new();
-        public StubUserRepository UserRepo { get; } = new();
+        public StubTransportRepository TransportRepo { get; }
+        public StubUserRepository UserRepo { get; }
 
         public ILocationRepository Locations => throw new NotSupportedException();
         public IVehicleRepository Vehicles => throw new NotSupportedException();
@@ -948,7 +956,7 @@ public class AccountRefactoringTests
         public void RemoveStopLocations(IEnumerable<TransportOfferStop> stopLocations) { }
     }
 
-    private sealed class StubUserRepository : IUserRepository
+    private sealed class StubUserRepository(List<string>? eventLog = null) : IUserRepository
     {
         public Dictionary<Guid, DateTime> Cooldowns { get; } = [];
 
@@ -957,8 +965,15 @@ public class AccountRefactoringTests
         public Task<DateTime?> GetNoShowCooldownUntilAsync(Guid userId, CancellationToken cancellationToken = default) =>
             Task.FromResult(Cooldowns.TryGetValue(userId, out var until) ? until : (DateTime?)null);
 
+        public Task LockUsersForUpdateAsync(IReadOnlyCollection<Guid> userIds, CancellationToken cancellationToken = default)
+        {
+            eventLog?.Add("lock-user");
+            return Task.CompletedTask;
+        }
+
         public Task SetNoShowCooldownUntilAsync(Guid userId, DateTime? cooldownUntilUtc, CancellationToken cancellationToken = default)
         {
+            eventLog?.Add("set-cooldown");
             if (cooldownUntilUtc.HasValue)
             {
                 Cooldowns[userId] = cooldownUntilUtc.Value;
@@ -972,7 +987,7 @@ public class AccountRefactoringTests
         }
     }
 
-    private sealed class StubTransportRepository : ITransportRepository
+    private sealed class StubTransportRepository(List<string>? eventLog = null) : ITransportRepository
     {
         public (string CancellationReason, Guid? CancelledByUserId, DateTime? CancelledAtUtc, Guid[] LateIds)? LastCancelCall { get; private set; }
         public (Guid UserId, DateTime WindowStartUtc)? LastLateCancelQuery { get; private set; }
@@ -994,6 +1009,7 @@ public class AccountRefactoringTests
 
         public Task<int> GetLateCancellationCountInWindowAsync(Guid userId, DateTime windowStartUtc, CancellationToken cancellationToken = default)
         {
+            eventLog?.Add("read-late-cancel-count");
             LastLateCancelQuery = (userId, windowStartUtc);
             return Task.FromResult(LateCancellationCountInWindow);
         }

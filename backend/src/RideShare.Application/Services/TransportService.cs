@@ -1080,6 +1080,7 @@ public class TransportService : ITransportService
                 NotificationTemplate? cooldownWarningTemplate = null;
                 if (isLateCancellation)
                 {
+                    await _unitOfWork.Users.LockUsersForUpdateAsync([actingUserId], ct);
                     var lateCancelCount = await _unitOfWork.Transports.GetLateCancellationCountInWindowAsync(
                         actingUserId,
                         utcNow - NoShowPolicyHelper.RollingWindow,
@@ -1413,6 +1414,7 @@ public class TransportService : ITransportService
                 NotificationTemplate? cooldownWarningTemplate = null;
                 if (counterpartUserId != actingUserId)
                 {
+                    await _unitOfWork.Users.LockUsersForUpdateAsync([counterpartUserId], ct);
                     var confirmedCount = await _unitOfWork.Transports.GetConfirmedNoShowCountInWindowAsync(
                         counterpartUserId,
                         utcNow - NoShowPolicyHelper.RollingWindow,
@@ -1588,6 +1590,7 @@ public class TransportService : ITransportService
 
                 await _unitOfWork.SaveChangesAsync(ct);
 
+                await _unitOfWork.Users.LockUsersForUpdateAsync([actingUserId], ct);
                 await NoShowPolicyHelper.ClearCooldownIfBelowThresholdsAsync(
                     _unitOfWork.Transports,
                     _unitOfWork.Users,

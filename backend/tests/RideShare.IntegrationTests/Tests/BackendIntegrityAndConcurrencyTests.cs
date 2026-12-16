@@ -3210,4 +3210,289 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
             shares.Single(s => s.Token == secondLink.Token).RevokedAtUtc.Should().BeNull();
         }
     }
+
+    [Fact]
+    public async Task CooldownUpdates_ConcurrentOperationsOnDistinctTransports_SerializeOnUserLockAndPreserveActiveCooldown()
+    {
+        // Sub-case A: DisputeNoShowAsync blocks on User FOR UPDATE while concurrent 3rd late cancellation commits cooldown -> cooldown preserved.
+        var offenderAEmail = $"cool_race_a_off_{Guid.NewGuid():N}@test.com";
+        var victimAEmail = $"cool_race_a_vic_{Guid.NewGuid():N}@test.com";
+        var counterAEmail = $"cool_race_a_cp_{Guid.NewGuid():N}@test.com";
+        var offenderA = await CreateAuthenticatedClientAsync(offenderAEmail);
+        var victimA = await CreateAuthenticatedClientAsync(victimAEmail);
+        var counterA = await CreateAuthenticatedClientAsync(counterAEmail);
+        var offenderAId = await GetUserIdByEmailAsync(offenderAEmail);
+
+        async Task<(Guid OfferId, Guid MatchId)> CreateAcceptedOfferMatchAsync(
+            HttpClient driverClient,
+            HttpClient passengerClient,
+            DateTime startAtUtc,
+            string tag)
+        {
+            var offer = await (await driverClient.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+            {
+                StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = $"Viru {tag}" },
+                DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = $"Riia {tag}" },
+                Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = $"1{tag}" },
+                AvailableSeatCount = 2,
+                Price = 15m,
+                AcceptedPaymentMethods = ["Cash"],
+                IsAd = true,
+                StartAt = startAtUtc
+            })).Content.ReadFromJsonAsync<TransportOfferModel>();
+
+            var match = await (await passengerClient.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer!.Id}", new RequestForOfferRequest
+            {
+                PersonCount = 1,
+                Price = 15m
+            })).Content.ReadFromJsonAsync<TransportMatchModel>();
+            (await driverClient.PostAsync($"api/v1/Transports/{match!.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+            return (offer.Id, match.Id);
+        }
+
+        // 1 reported no-show (Match 1) + 2 committed late cancellations (L1, L2) + 1 accepted ride within 24h (L3)
+        var (noShowOfferId, noShowMatchId) = await CreateAcceptedOfferMatchAsync(offenderA, victimA, DateTime.UtcNow.AddDays(2), "NS1");
+        using (var prepScope = _factory.Services.CreateScope())
+        {
+            var prepDb = prepScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var offerEntity = await prepDb.TransportOffer.SingleAsync(o => o.Id == noShowOfferId);
+            offerEntity.StartAt = DateTime.UtcNow.AddHours(-2);
+            await prepDb.SaveChangesAsync();
+        }
+        (await victimA.PostAsJsonAsync($"api/v1/Transports/{noShowMatchId}/no-show", new ReportNoShowRequest { Reason = "Absent" }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        for (var i = 1; i <= 2; i++)
+        {
+            var (_, lateMatchId) = await CreateAcceptedOfferMatchAsync(offenderA, counterA, DateTime.UtcNow.AddHours(6 + i), $"LC{i}");
+            (await offenderA.PostAsJsonAsync($"api/v1/Transports/{lateMatchId}/cancel", new CancelTransportRequest { Reason = $"Late {i}" }))
+                .StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        var (_, thirdLateMatchId) = await CreateAcceptedOfferMatchAsync(offenderA, counterA, DateTime.UtcNow.AddHours(8), "LC3");
+
+        if (IsPostgres())
+        {
+            using var scope1 = _factory.Services.CreateScope();
+            using var scope2 = _factory.Services.CreateScope();
+            var db1 = scope1.ServiceProvider.GetRequiredService<AppDbContext>();
+            var transport2 = scope2.ServiceProvider.GetRequiredService<ITransportService>();
+
+            await using var tx1 = await db1.Database.BeginTransactionAsync();
+            await db1.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT 1 FROM \"User\" WHERE \"Id\" = {offenderAId} FOR UPDATE");
+
+            var disputeTask = Task.Run(() => transport2.DisputeNoShowAsync(
+                noShowMatchId,
+                new DisputeNoShowRequest { Reason = "Concurrent dispute vs 3rd late cancel" },
+                offenderAId));
+            await WaitForPostgresLockWaiterAsync(db1, disputeTask);
+
+            var lateTransport = await db1.Transports.SingleAsync(t => t.Id == thirdLateMatchId);
+            lateTransport.Cancel("Concurrent 3rd late cancel", offenderAId, DateTime.UtcNow, isLateCancellation: true);
+            var offenderEntity = await db1.Users.SingleAsync(u => u.Id == offenderAId);
+            var expectedCooldown = DateTime.UtcNow.AddDays(7);
+            offenderEntity.NoShowCooldownUntilUtc = expectedCooldown;
+            offenderEntity.ConcurrencyStamp = Guid.NewGuid().ToString();
+            await db1.SaveChangesAsync();
+            await tx1.CommitAsync();
+
+            var disputeResult = await disputeTask;
+            disputeResult.Outcome.Should().Be(ServiceOutcome.Success);
+
+            using var verifyScope = _factory.Services.CreateScope();
+            var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var offenderAfter = await verifyDb.Users.AsNoTracking().SingleAsync(u => u.Id == offenderAId);
+            offenderAfter.NoShowCooldownUntilUtc.Should().NotBeNull();
+            offenderAfter.NoShowCooldownUntilUtc!.Value.Should().BeCloseTo(expectedCooldown, TimeSpan.FromSeconds(5));
+        }
+        else
+        {
+            (await offenderA.PostAsJsonAsync($"api/v1/Transports/{thirdLateMatchId}/cancel", new CancelTransportRequest { Reason = "3rd late cancel" }))
+                .StatusCode.Should().Be(HttpStatusCode.OK);
+            (await offenderA.PostAsJsonAsync($"api/v1/Transports/{noShowMatchId}/dispute-no-show", new DisputeNoShowRequest { Reason = "Dispute after 3rd late cancel" }))
+                .StatusCode.Should().Be(HttpStatusCode.OK);
+
+            using var verifyScope = _factory.Services.CreateScope();
+            var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var offenderAfter = await verifyDb.Users.AsNoTracking().SingleAsync(u => u.Id == offenderAId);
+            offenderAfter.NoShowCooldownUntilUtc.Should().NotBeNull();
+            offenderAfter.NoShowCooldownUntilUtc!.Value.Should().BeAfter(DateTime.UtcNow.AddDays(6));
+        }
+
+        // Sub-case B: Concurrent ResolveReportAsync (upholding disputed Match 2) + DisputeNoShowAsync (Match 3) preserves active cooldown.
+        var offenderBEmail = $"cool_race_b_off_{Guid.NewGuid():N}@test.com";
+        var offenderB = await CreateAuthenticatedClientAsync(offenderBEmail);
+        var victimB1 = await CreateAuthenticatedClientAsync($"cool_race_b_v1_{Guid.NewGuid():N}@test.com");
+        var victimB2 = await CreateAuthenticatedClientAsync($"cool_race_b_v2_{Guid.NewGuid():N}@test.com");
+        var victimB3 = await CreateAuthenticatedClientAsync($"cool_race_b_v3_{Guid.NewGuid():N}@test.com");
+        var (adminB, _) = await CreateAdminClientAsync($"cool_race_b_adm_{Guid.NewGuid():N}@test.com");
+        var offenderBId = await GetUserIdByEmailAsync(offenderBEmail);
+
+        async Task<(Guid MatchId, Guid ReportId)> CreateNoShowWithReportAsync(HttpClient offenderClient, HttpClient victimClient, string tag)
+        {
+            var (offerId, matchId) = await CreateAcceptedOfferMatchAsync(offenderClient, victimClient, DateTime.UtcNow.AddDays(2), tag);
+            using (var prepScope = _factory.Services.CreateScope())
+            {
+                var prepDb = prepScope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var offerEntity = await prepDb.TransportOffer.SingleAsync(o => o.Id == offerId);
+                offerEntity.StartAt = DateTime.UtcNow.AddHours(-2);
+                await prepDb.SaveChangesAsync();
+            }
+
+            (await victimClient.PostAsJsonAsync($"api/v1/Transports/{matchId}/no-show", new ReportNoShowRequest { Reason = $"No show {tag}" }))
+                .StatusCode.Should().Be(HttpStatusCode.OK);
+            var reports = await (await adminB.GetAsync("api/v1/Admin/reports?status=Open&category=NoShow"))
+                .Content.ReadFromJsonAsync<PagedResult<ReportModel>>();
+            return (matchId, reports!.Items.Single(r => r.TransportId == matchId).Id);
+        }
+
+        await CreateNoShowWithReportAsync(offenderB, victimB1, "B1");
+        var (matchB2Id, reportB2Id) = await CreateNoShowWithReportAsync(offenderB, victimB2, "B2");
+        (await offenderB.PostAsJsonAsync($"api/v1/Transports/{matchB2Id}/dispute-no-show", new DisputeNoShowRequest { Reason = "Dispute B2" }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+        var (matchB3Id, _) = await CreateNoShowWithReportAsync(offenderB, victimB3, "B3");
+
+        if (IsPostgres())
+        {
+            var raceResponses = await Task.WhenAll(
+                adminB.PostAsJsonAsync($"api/v1/Admin/reports/{reportB2Id}/resolve", new ResolveReportRequest { Status = "Resolved", ResolutionNote = "Confirmed B2" }),
+                offenderB.PostAsJsonAsync($"api/v1/Transports/{matchB3Id}/dispute-no-show", new DisputeNoShowRequest { Reason = "Dispute B3" }));
+            raceResponses[0].StatusCode.Should().Be(HttpStatusCode.OK);
+            raceResponses[1].StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+        else
+        {
+            (await offenderB.PostAsJsonAsync($"api/v1/Transports/{matchB3Id}/dispute-no-show", new DisputeNoShowRequest { Reason = "Dispute B3" }))
+                .StatusCode.Should().Be(HttpStatusCode.OK);
+            (await adminB.PostAsJsonAsync($"api/v1/Admin/reports/{reportB2Id}/resolve", new ResolveReportRequest { Status = "Resolved", ResolutionNote = "Confirmed B2" }))
+                .StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        using (var verifyScope = _factory.Services.CreateScope())
+        {
+            var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var offenderBAfter = await verifyDb.Users.AsNoTracking().SingleAsync(u => u.Id == offenderBId);
+            offenderBAfter.NoShowCooldownUntilUtc.Should().NotBeNull();
+            offenderBAfter.NoShowCooldownUntilUtc!.Value.Should().BeAfter(DateTime.UtcNow.AddDays(6));
+        }
+
+        // Sub-case C: Concurrent ReportNoShowAsync on distinct Transports (2nd and 3rd no-shows) sets cooldown once and emits single warning.
+        var offenderCEmail = $"cool_race_c_off_{Guid.NewGuid():N}@test.com";
+        var offenderC = await CreateAuthenticatedClientAsync(offenderCEmail);
+        var victimC1 = await CreateAuthenticatedClientAsync($"cool_race_c_v1_{Guid.NewGuid():N}@test.com");
+        var victimC2 = await CreateAuthenticatedClientAsync($"cool_race_c_v2_{Guid.NewGuid():N}@test.com");
+        var victimC3 = await CreateAuthenticatedClientAsync($"cool_race_c_v3_{Guid.NewGuid():N}@test.com");
+        var offenderCId = await GetUserIdByEmailAsync(offenderCEmail);
+
+        var (offerC1Id, matchC1Id) = await CreateAcceptedOfferMatchAsync(offenderC, victimC1, DateTime.UtcNow.AddDays(2), "C1");
+        var (offerC2Id, matchC2Id) = await CreateAcceptedOfferMatchAsync(offenderC, victimC2, DateTime.UtcNow.AddDays(3), "C2");
+        var (offerC3Id, matchC3Id) = await CreateAcceptedOfferMatchAsync(offenderC, victimC3, DateTime.UtcNow.AddDays(4), "C3");
+        using (var prepScope = _factory.Services.CreateScope())
+        {
+            var prepDb = prepScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var offers = await prepDb.TransportOffer
+                .Where(o => o.Id == offerC1Id || o.Id == offerC2Id || o.Id == offerC3Id)
+                .ToListAsync();
+            foreach (var o in offers)
+            {
+                o.StartAt = DateTime.UtcNow.AddHours(-2);
+            }
+            await prepDb.SaveChangesAsync();
+        }
+
+        (await victimC1.PostAsJsonAsync($"api/v1/Transports/{matchC1Id}/no-show", new ReportNoShowRequest { Reason = "No show C1" }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        if (IsPostgres())
+        {
+            var reportRaceResponses = await Task.WhenAll(
+                victimC2.PostAsJsonAsync($"api/v1/Transports/{matchC2Id}/no-show", new ReportNoShowRequest { Reason = "No show C2" }),
+                victimC3.PostAsJsonAsync($"api/v1/Transports/{matchC3Id}/no-show", new ReportNoShowRequest { Reason = "No show C3" }));
+            reportRaceResponses[0].StatusCode.Should().Be(HttpStatusCode.OK);
+            reportRaceResponses[1].StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+        else
+        {
+            (await victimC2.PostAsJsonAsync($"api/v1/Transports/{matchC2Id}/no-show", new ReportNoShowRequest { Reason = "No show C2" }))
+                .StatusCode.Should().Be(HttpStatusCode.OK);
+            (await victimC3.PostAsJsonAsync($"api/v1/Transports/{matchC3Id}/no-show", new ReportNoShowRequest { Reason = "No show C3" }))
+                .StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        using (var verifyScope = _factory.Services.CreateScope())
+        {
+            var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var offenderCAfter = await verifyDb.Users.AsNoTracking().SingleAsync(u => u.Id == offenderCId);
+            offenderCAfter.NoShowCooldownUntilUtc.Should().NotBeNull();
+            offenderCAfter.NoShowCooldownUntilUtc!.Value.Should().BeAfter(DateTime.UtcNow.AddDays(6));
+
+            var warningCount = await verifyDb.Notifications.AsNoTracking()
+                .CountAsync(n => n.UserId == offenderCId && n.TemplateKey == "notification.noShowCooldownWarning");
+            warningCount.Should().Be(1);
+        }
+    }
+
+    [Fact]
+    public async Task ClearNoShowCooldownAsync_ExecutesInTransactionWithUserLock_AndRotatesConcurrencyStamp()
+    {
+        var offenderEmail = $"clear_lock_off_{Guid.NewGuid():N}@test.com";
+        await CreateAuthenticatedClientAsync(offenderEmail);
+        var (_, adminId) = await CreateAdminClientAsync($"clear_lock_adm_{Guid.NewGuid():N}@test.com");
+        var offenderId = await GetUserIdByEmailAsync(offenderEmail);
+
+        string? initialStamp;
+        using (var prepScope = _factory.Services.CreateScope())
+        {
+            var prepDb = prepScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var user = await prepDb.Users.SingleAsync(u => u.Id == offenderId);
+            user.NoShowCooldownUntilUtc = DateTime.UtcNow.AddDays(5);
+            await prepDb.SaveChangesAsync();
+            initialStamp = user.ConcurrencyStamp;
+        }
+
+        string? stampBeforeClear = initialStamp;
+        if (IsPostgres())
+        {
+            using var scope1 = _factory.Services.CreateScope();
+            using var scope2 = _factory.Services.CreateScope();
+            var db1 = scope1.ServiceProvider.GetRequiredService<AppDbContext>();
+            var moderation2 = scope2.ServiceProvider.GetRequiredService<IModerationService>();
+
+            await using var tx1 = await db1.Database.BeginTransactionAsync();
+            await db1.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT 1 FROM \"User\" WHERE \"Id\" = {offenderId} FOR UPDATE");
+
+            var clearTask = Task.Run(() => moderation2.ClearNoShowCooldownAsync(offenderId, adminId));
+            await WaitForPostgresLockWaiterAsync(db1, clearTask);
+
+            var user1 = await db1.Users.SingleAsync(u => u.Id == offenderId);
+            user1.NoShowCooldownUntilUtc = DateTime.UtcNow.AddDays(10);
+            user1.ConcurrencyStamp = Guid.NewGuid().ToString();
+            stampBeforeClear = user1.ConcurrencyStamp;
+            await db1.SaveChangesAsync();
+            await tx1.CommitAsync();
+
+            var clearResult = await clearTask;
+            clearResult.Outcome.Should().Be(ServiceOutcome.Success);
+            clearResult.Data!.NoShowCooldownUntilUtc.Should().BeNull();
+        }
+        else
+        {
+            using var scope = _factory.Services.CreateScope();
+            var moderation = scope.ServiceProvider.GetRequiredService<IModerationService>();
+            var clearResult = await moderation.ClearNoShowCooldownAsync(offenderId, adminId);
+            clearResult.Outcome.Should().Be(ServiceOutcome.Success);
+            clearResult.Data!.NoShowCooldownUntilUtc.Should().BeNull();
+        }
+
+        using (var verifyScope = _factory.Services.CreateScope())
+        {
+            var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var userAfter = await verifyDb.Users.AsNoTracking().SingleAsync(u => u.Id == offenderId);
+            userAfter.NoShowCooldownUntilUtc.Should().BeNull();
+            userAfter.ConcurrencyStamp.Should().NotBeNullOrWhiteSpace();
+            userAfter.ConcurrencyStamp.Should().NotBe(stampBeforeClear);
+        }
+    }
 }

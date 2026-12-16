@@ -1497,6 +1497,100 @@ public class TransportServiceTests
         public void RemoveStopLocations(IEnumerable<TransportOfferStop> stopLocations) => throw new NotSupportedException();
     }
 
+    [Fact]
+    public async Task CooldownMutationFlows_AcquireUserLockAfterTransportAndReportLocks_BeforeReadingCountsOrUpdatingCooldown()
+    {
+        var fixedNow = new DateTimeOffset(2026, 12, 16, 10, 0, 0, TimeSpan.Zero);
+        var timeProvider = new MutableTimeProvider(fixedNow);
+
+        // 1. ReportNoShowAsync: Listing/TransportLock -> UserLock -> CountNoShow -> SetCooldown
+        var reportHarness = CreateMatchHarness(
+            ETransportStatus.Accepted,
+            startAt: fixedNow.UtcDateTime.AddHours(-2),
+            isNeedAd: false,
+            timeProvider: timeProvider);
+        reportHarness.UnitOfWork.TransportRepo.ConfirmedNoShowCountInWindow = NoShowPolicyHelper.CooldownThreshold;
+        var reportEvents = new List<string>();
+        reportHarness.UnitOfWork.TransportRepo.OnLock = _ => reportEvents.Add("TransportLock");
+        reportHarness.UnitOfWork.UserRepo.OnLockUsers = ids => reportEvents.Add($"UserLock:{string.Join(",", ids)}");
+        reportHarness.UnitOfWork.TransportRepo.OnNoShowCountRead = () => reportEvents.Add("ReadNoShowCount");
+        reportHarness.UnitOfWork.UserRepo.OnSetCooldown = () => reportEvents.Add("SetCooldown");
+
+        var reportResult = await reportHarness.Service.ReportNoShowAsync(
+            reportHarness.Transport.Id,
+            new ReportNoShowRequest { Reason = "No show" },
+            reportHarness.PassengerId);
+        reportResult.Outcome.Should().Be(ServiceOutcome.Success);
+        reportEvents.Should().Equal(
+            "TransportLock",
+            $"UserLock:{reportHarness.DriverId}",
+            "ReadNoShowCount",
+            "SetCooldown");
+
+        // 2. DisputeNoShowAsync: Listing/TransportLock -> ReportLock -> UserLock -> ReadCounts -> SetCooldown
+        var disputeHarness = CreateMatchHarness(
+            ETransportStatus.NoShow,
+            startAt: fixedNow.UtcDateTime.AddHours(-2),
+            isNeedAd: false,
+            timeProvider: timeProvider,
+            noShowReportedAtUtc: fixedNow.UtcDateTime.AddHours(-1));
+        disputeHarness.UnitOfWork.ReportRepo.Add(Report.CreateForNoShow(
+            disputeHarness.PassengerId,
+            disputeHarness.Transport.Id,
+            disputeHarness.DriverId,
+            disputeHarness.Transport.TransportOfferId,
+            EReportTargetAdType.Offer,
+            "No show"));
+        disputeHarness.UnitOfWork.UserRepo.Cooldowns[disputeHarness.DriverId] = fixedNow.UtcDateTime.AddDays(5);
+        disputeHarness.UnitOfWork.TransportRepo.ConfirmedNoShowCountInWindow = 0;
+        disputeHarness.UnitOfWork.TransportRepo.LateCancellationCountInWindow = 0;
+        var disputeEvents = new List<string>();
+        disputeHarness.UnitOfWork.TransportRepo.OnLock = _ => disputeEvents.Add("TransportLock");
+        disputeHarness.UnitOfWork.ReportRepo.OnLock = _ => disputeEvents.Add("ReportLock");
+        disputeHarness.UnitOfWork.UserRepo.OnLockUsers = ids => disputeEvents.Add($"UserLock:{string.Join(",", ids)}");
+        disputeHarness.UnitOfWork.TransportRepo.OnNoShowCountRead = () => disputeEvents.Add("ReadNoShowCount");
+        disputeHarness.UnitOfWork.TransportRepo.OnLateCancelCountRead = () => disputeEvents.Add("ReadLateCancelCount");
+        disputeHarness.UnitOfWork.UserRepo.OnSetCooldown = () => disputeEvents.Add("SetCooldown");
+
+        var disputeResult = await disputeHarness.Service.DisputeNoShowAsync(
+            disputeHarness.Transport.Id,
+            new DisputeNoShowRequest { Reason = "Ride took place" },
+            disputeHarness.DriverId);
+        disputeResult.Outcome.Should().Be(ServiceOutcome.Success);
+        disputeEvents.Should().Equal(
+            "TransportLock",
+            "ReportLock",
+            $"UserLock:{disputeHarness.DriverId}",
+            "ReadNoShowCount",
+            "ReadLateCancelCount",
+            "SetCooldown");
+
+        // 3. CancelAsync (late cancellation): Listing/TransportLock -> UserLock -> ReadLateCancelCount -> SetCooldown
+        var cancelHarness = CreateMatchHarness(
+            ETransportStatus.Accepted,
+            startAt: fixedNow.UtcDateTime.AddHours(6),
+            isNeedAd: false,
+            timeProvider: timeProvider);
+        cancelHarness.UnitOfWork.TransportRepo.LateCancellationCountInWindow =
+            NoShowPolicyHelper.LateCancellationCooldownThreshold;
+        var cancelEvents = new List<string>();
+        cancelHarness.UnitOfWork.TransportRepo.OnLock = _ => cancelEvents.Add("TransportLock");
+        cancelHarness.UnitOfWork.UserRepo.OnLockUsers = ids => cancelEvents.Add($"UserLock:{string.Join(",", ids)}");
+        cancelHarness.UnitOfWork.TransportRepo.OnLateCancelCountRead = () => cancelEvents.Add("ReadLateCancelCount");
+        cancelHarness.UnitOfWork.UserRepo.OnSetCooldown = () => cancelEvents.Add("SetCooldown");
+
+        var cancelResult = await cancelHarness.Service.CancelAsync(
+            cancelHarness.Transport.Id,
+            new CancelTransportRequest { Reason = "Emergency" },
+            cancelHarness.PassengerId);
+        cancelResult.Outcome.Should().Be(ServiceOutcome.Success);
+        cancelEvents.Should().Equal(
+            "TransportLock",
+            $"UserLock:{cancelHarness.PassengerId}",
+            "ReadLateCancelCount",
+            "SetCooldown");
+    }
+
     private sealed class StubTransportRepository(Transport transport) : ITransportRepository
     {
         private readonly object _reminderSync = new();
@@ -1516,6 +1610,8 @@ public class TransportServiceTests
         public HashSet<(Guid DriverId, Guid OfferId)> ExcludedDriverOffers { get; } = [];
         public List<(Guid UserId, DateTime StartAtUtc, TimeSpan ConflictWindow, Guid? ExcludeOfferIdForDriver)> OverlapChecks { get; } = [];
         public Action<Guid>? OnOverlapCheck { get; set; }
+        public Action? OnNoShowCountRead { get; set; }
+        public Action? OnLateCancelCountRead { get; set; }
 
         public Task<Transport?> GetByIdForDecisionAsync(Guid id, CancellationToken cancellationToken = default) =>
             Task.FromResult<Transport?>(id == transport.Id ? transport : null);
@@ -1797,11 +1893,13 @@ public class TransportServiceTests
         public Task<int> GetNoShowCountForUserAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<int> GetConfirmedNoShowCountInWindowAsync(Guid userId, DateTime windowStartUtc, CancellationToken cancellationToken = default)
         {
+            OnNoShowCountRead?.Invoke();
             LastNoShowWindowStartUtc = windowStartUtc;
             return Task.FromResult(ConfirmedNoShowCountInWindow);
         }
         public Task<int> GetLateCancellationCountInWindowAsync(Guid userId, DateTime windowStartUtc, CancellationToken cancellationToken = default)
         {
+            OnLateCancelCountRead?.Invoke();
             LastLateCancelWindowStartUtc = windowStartUtc;
             return Task.FromResult(LateCancellationCountInWindow);
         }
@@ -1878,9 +1976,14 @@ public class TransportServiceTests
     private sealed class StubReportRepository : IReportRepository
     {
         public List<Report> Added { get; } = [];
+        public Action<Report>? OnLock { get; set; }
         public Task<PagedResult<RideShare.Application.DTOs.Moderation.ReportModel>> GetAllAsync(EReportStatus? status, int page = PaginationParams.DefaultPage, int pageSize = PaginationParams.DefaultPageSize, EReportCategory? category = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<Report?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task LockForUpdateAsync(Report report, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task LockForUpdateAsync(Report report, CancellationToken cancellationToken = default)
+        {
+            OnLock?.Invoke(report);
+            return Task.CompletedTask;
+        }
         public Task<Report?> GetLatestNoShowReportByTransportIdAsync(Guid transportId, CancellationToken cancellationToken = default) =>
             Task.FromResult(Added.LastOrDefault(r => !r.IsDeleted && r.TransportId == transportId && r.Category == EReportCategory.NoShow));
         public Task<RideShare.Application.DTOs.Moderation.ReportModel?> GetDtoByIdAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
@@ -1915,6 +2018,7 @@ public class TransportServiceTests
         public HashSet<Guid> InactiveUserIds { get; } = [];
         public Dictionary<Guid, DateTime?> Cooldowns { get; } = [];
         public Action<IReadOnlyCollection<Guid>>? OnLockUsers { get; set; }
+        public Action? OnSetCooldown { get; set; }
 
         public Task<PublicUserBasicInfo?> GetPublicProfileInfoAsync(Guid userId, CancellationToken cancellationToken = default) =>
             Task.FromResult<PublicUserBasicInfo?>(null);
@@ -1927,6 +2031,7 @@ public class TransportServiceTests
 
         public Task SetNoShowCooldownUntilAsync(Guid userId, DateTime? cooldownUntilUtc, CancellationToken cancellationToken = default)
         {
+            OnSetCooldown?.Invoke();
             Cooldowns[userId] = cooldownUntilUtc;
             return Task.CompletedTask;
         }

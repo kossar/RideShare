@@ -281,6 +281,7 @@ public class MatchLifecycleService : IMatchLifecycleService
             if (lateCancelledIds.Length > 0)
             {
                 var effectiveCancelledAt = cancelledAtUtc.Value;
+                await _unitOfWork.Users.LockUsersForUpdateAsync([cancelledByUserId.Value], cancellationToken);
                 var lateCancelCount = await _unitOfWork.Transports.GetLateCancellationCountInWindowAsync(
                     cancelledByUserId.Value,
                     effectiveCancelledAt - NoShowPolicyHelper.RollingWindow,
