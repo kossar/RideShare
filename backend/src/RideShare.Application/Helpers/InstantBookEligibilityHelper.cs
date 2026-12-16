@@ -86,10 +86,11 @@ public static class InstantBookEligibilityHelper
                 return (false, ReliabilityGuardrailNotMetReason);
             }
 
-            var reliabilityMetrics = await unitOfWork.Transports.GetReliabilityMetricsForUserAsync(
+            var lateCancellationCount = await unitOfWork.Transports.GetLateCancellationCountInWindowAsync(
                 viewerUserId,
+                windowStartUtc,
                 cancellationToken);
-            if (reliabilityMetrics.LateCancellationCount >= LateCancellationThreshold)
+            if (lateCancellationCount >= LateCancellationThreshold)
             {
                 return (false, ReliabilityGuardrailNotMetReason);
             }

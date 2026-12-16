@@ -1279,8 +1279,7 @@ public class TransportServiceTests
         offer.Price = 15m;
         harness.UnitOfWork.TransportOfferRepo.OfferForUpdate = offer;
         harness.UnitOfWork.TransportRepo.ConfirmedNoShowCountInWindow = confirmedNoShowsInWindow;
-        harness.UnitOfWork.TransportRepo.ReliabilityMetrics = new RideShare.Application.DTOs.Identity.UserReliabilityMetrics(
-            0, 2, lateCancellationsInWindow, lateCancellationsInWindow, 80.0, 5);
+        harness.UnitOfWork.TransportRepo.LateCancellationCountInWindow = lateCancellationsInWindow;
 
         var result = await harness.Service.RequestForOfferAsync(
             offer.Id,
@@ -1291,9 +1290,25 @@ public class TransportServiceTests
         result.Data!.Status.Should().Be(expectedStatus);
         result.Data.InstantBookFallback.Should().Be(expectedFallback);
         result.Data.InstantBookFallbackReason.Should().Be(expectedFallbackReason);
+        harness.UnitOfWork.TransportRepo.GetReliabilityMetricsCalls.Should().Be(0);
         if (excludeRecentNoShows)
         {
+            harness.UnitOfWork.TransportRepo.GetConfirmedNoShowCountCalls.Should().Be(1);
             harness.UnitOfWork.TransportRepo.LastNoShowWindowStartUtc.Should().Be(fixedNow.UtcDateTime.AddDays(-90));
+            if (confirmedNoShowsInWindow == 0)
+            {
+                harness.UnitOfWork.TransportRepo.GetLateCancellationCountCalls.Should().Be(1);
+                harness.UnitOfWork.TransportRepo.LastLateCancelWindowStartUtc.Should().Be(fixedNow.UtcDateTime.AddDays(-90));
+            }
+            else
+            {
+                harness.UnitOfWork.TransportRepo.GetLateCancellationCountCalls.Should().Be(0);
+            }
+        }
+        else
+        {
+            harness.UnitOfWork.TransportRepo.GetConfirmedNoShowCountCalls.Should().Be(0);
+            harness.UnitOfWork.TransportRepo.GetLateCancellationCountCalls.Should().Be(0);
         }
     }
 
@@ -1607,8 +1622,9 @@ public class TransportServiceTests
         public DateTime? LastLateCancelWindowStartUtc { get; private set; }
         public int ConfirmedNoShowCountInWindow { get; set; }
         public DateTime? LastNoShowWindowStartUtc { get; private set; }
-        public RideShare.Application.DTOs.Identity.UserReliabilityMetrics ReliabilityMetrics { get; set; } =
-            RideShare.Application.DTOs.Identity.UserReliabilityMetrics.Empty;
+        public int GetConfirmedNoShowCountCalls { get; private set; }
+        public int GetLateCancellationCountCalls { get; private set; }
+        public int GetReliabilityMetricsCalls { get; private set; }
         public HashSet<Guid> OverlappingUserIds { get; } = [];
         public HashSet<(Guid DriverId, Guid OfferId)> ExcludedDriverOffers { get; } = [];
         public List<(Guid UserId, DateTime StartAtUtc, TimeSpan ConflictWindow, Guid? ExcludeOfferIdForDriver)> OverlapChecks { get; } = [];
@@ -1896,18 +1912,23 @@ public class TransportServiceTests
         public Task<int> GetNoShowCountForUserAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<int> GetConfirmedNoShowCountInWindowAsync(Guid userId, DateTime windowStartUtc, CancellationToken cancellationToken = default)
         {
+            GetConfirmedNoShowCountCalls++;
             OnNoShowCountRead?.Invoke();
             LastNoShowWindowStartUtc = windowStartUtc;
             return Task.FromResult(ConfirmedNoShowCountInWindow);
         }
         public Task<int> GetLateCancellationCountInWindowAsync(Guid userId, DateTime windowStartUtc, CancellationToken cancellationToken = default)
         {
+            GetLateCancellationCountCalls++;
             OnLateCancelCountRead?.Invoke();
             LastLateCancelWindowStartUtc = windowStartUtc;
             return Task.FromResult(LateCancellationCountInWindow);
         }
-        public Task<RideShare.Application.DTOs.Identity.UserReliabilityMetrics> GetReliabilityMetricsForUserAsync(Guid userId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(ReliabilityMetrics);
+        public Task<RideShare.Application.DTOs.Identity.UserReliabilityMetrics> GetReliabilityMetricsForUserAsync(Guid userId, CancellationToken cancellationToken = default)
+        {
+            GetReliabilityMetricsCalls++;
+            throw new NotSupportedException("Full reliability metrics fan-out should not be invoked during Instant Book eligibility evaluation.");
+        }
         public Task<int> GetActiveUpcomingMatchCountForUserAsync(Guid userId, DateTime utcNow, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetActiveMatchInfosForOfferAsync(Guid offerId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetActiveMatchInfosForOffersAsync(IReadOnlyCollection<Guid> offerIds, CancellationToken cancellationToken = default) => throw new NotSupportedException();
