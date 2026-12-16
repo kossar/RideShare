@@ -960,8 +960,10 @@ test.describe("Authenticated RideShare user journeys", () => {
 
     await expect(page.getByText("Uus sõidukuulutus loodud.")).toBeVisible();
     await expect(page).toHaveURL(/\/transportneeds\/need-\d+$/);
+    await expect(dialog).toBeHidden();
+    await expect(page.getByText("Keskväljak 2, Rakvere, Eesti")).toBeVisible();
+    await expect(page.getByText("Peetri plats 3, Narva, Eesti")).toBeVisible();
     await expect(page.getByText(/See kuulutus on aegunud/i)).toHaveCount(0);
-    await expect(page.getByText("Rakvere → Narva")).toBeVisible();
 
     await page.goto("/my-ads");
     await expect(page.getByText("Rakvere → Narva")).toBeVisible();
