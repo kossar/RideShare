@@ -263,6 +263,7 @@ describe("OpenAPI generated contract types", () => {
       hasDisputedNoShow: false,
       canReview: false,
       hasReviewed: false,
+      canConfirmAttendance: false,
       canCheckIn: false,
       unreadMessageCount: 0,
       instantBookFallback: false,
@@ -291,6 +292,7 @@ describe("OpenAPI generated contract types", () => {
       canReportNoShow: false,
       canDisputeNoShow: false,
       hasDisputedNoShow: false,
+      canConfirmAttendance: false,
       canCheckIn: false,
       canShareLiveLocation: false,
     };

@@ -357,7 +357,8 @@ public class RideCheckInIntegrationTests : IClassFixture<RideShareWebApplication
 
         var completedDto = await (await passengerClient.GetAsync($"api/v1/Transports/{match.Id}"))
             .Content.ReadFromJsonAsync<TransportMatchModel>();
-        completedDto!.CanCheckIn.Should().BeFalse();
+        completedDto!.CanConfirmAttendance.Should().BeFalse();
+        completedDto.CanCheckIn.Should().BeFalse();
         completedDto.DriverCheckIn!.Status.Should().Be("RunningLate");
         completedDto.PassengerCheckIn!.Status.Should().Be("ArrivedAtPickup");
     }
@@ -422,6 +423,122 @@ public class RideCheckInIntegrationTests : IClassFixture<RideShareWebApplication
 
         var expiredWindowDto = await (await driverClient.GetAsync($"api/v1/Transports/{match2.Id}"))
             .Content.ReadFromJsonAsync<TransportMatchModel>();
-        expiredWindowDto!.CanCheckIn.Should().BeFalse();
+        expiredWindowDto!.CanConfirmAttendance.Should().BeFalse();
+        expiredWindowDto.CanCheckIn.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task AttendanceConfirmation_24HourWindow_BroadcastsAndAllowsTransitionToRideDayCheckIn()
+    {
+        var (factory, timeProvider, pushSender) = CreateConfiguredFactory();
+        using var _ = factory;
+
+        using var driverClient = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var passengerClient = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        var driverToken = await RegisterAsync(factory, driverClient, $"conf-drv-{Guid.NewGuid():N}@rideshare.ee", "+372 5600 0021", "Jaan", "Tamm");
+        var passengerToken = await RegisterAsync(factory, passengerClient, $"conf-pas-{Guid.NewGuid():N}@rideshare.ee", "+372 5600 0022", "Kati", "Kask");
+        driverClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverToken);
+        passengerClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", passengerToken);
+
+        await passengerClient.PostAsJsonAsync("api/v1/Devices", new RegisterDeviceRequest
+        {
+            Platform = "iOS",
+            PushToken = $"apns-confirm-{Guid.NewGuid():N}",
+            DeviceName = "Kati iPhone",
+            Locale = "et"
+        });
+
+        await using var passengerHub = CreateHubConnection(factory, passengerToken);
+        var passengerCheckIns = new ConcurrentQueue<RideCheckInUpdatedEvent>();
+        passengerHub.On<RideCheckInUpdatedEvent>(RidesHub.Events.RideCheckInUpdated, e => passengerCheckIns.Enqueue(e));
+        await passengerHub.StartAsync();
+
+        // Ride departing 30 hours from now (outside both 24h confirmation and 2h check-in windows)
+        var startAt = DateTime.UtcNow.AddHours(30);
+        var offer = await (await driverClient.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "333CNF" },
+            AvailableSeatCount = 2,
+            Price = 14m,
+            AcceptedPaymentMethods = ["Cash"],
+            IsAd = true,
+            StartAt = startAt
+        })).Content.ReadFromJsonAsync<TransportOfferModel>();
+
+        var match = await (await passengerClient.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offer!.Id}",
+            new RequestForOfferRequest { PersonCount = 1 }))
+            .Content.ReadFromJsonAsync<TransportMatchModel>();
+        (await driverClient.PostAsync($"api/v1/Transports/{match!.Id}/accept", null))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // > 24h before departure -> Confirmed rejected, both flags false
+        (await driverClient.PostAsJsonAsync($"api/v1/Transports/{match.Id}/check-in", new CheckInTransportRequest
+        {
+            Status = "Confirmed"
+        })).StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        var before24h = await (await driverClient.GetAsync($"api/v1/Transports/{match.Id}"))
+            .Content.ReadFromJsonAsync<TransportMatchModel>();
+        before24h!.CanConfirmAttendance.Should().BeFalse();
+        before24h.CanCheckIn.Should().BeFalse();
+
+        // Advance to T-12h: inside 24h confirmation window, outside 2h ride-day check-in window
+        timeProvider.SetUtcNow(startAt.AddHours(-12));
+
+        var scheduleAt12h = await (await passengerClient.GetAsync("api/v1/Transports/schedule/paged?timeframe=upcoming"))
+            .Content.ReadFromJsonAsync<PagedResult<ScheduleItemModel>>();
+        scheduleAt12h!.Items.Should().ContainSingle(i =>
+            i.Id == match.Id && i.CanConfirmAttendance && !i.CanCheckIn);
+
+        // Ride-day status still rejected at T-12h
+        (await driverClient.PostAsJsonAsync($"api/v1/Transports/{match.Id}/check-in", new CheckInTransportRequest
+        {
+            Status = "OnTheWay"
+        })).StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        // Driver confirms attendance at T-12h
+        var confirmResp = await driverClient.PostAsJsonAsync($"api/v1/Transports/{match.Id}/check-in", new CheckInTransportRequest
+        {
+            Status = "Confirmed"
+        });
+        confirmResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var afterDriverConfirm = await confirmResp.Content.ReadFromJsonAsync<TransportMatchModel>();
+        afterDriverConfirm!.CanConfirmAttendance.Should().BeTrue();
+        afterDriverConfirm.CanCheckIn.Should().BeFalse();
+        afterDriverConfirm.DriverCheckIn!.Status.Should().Be("Confirmed");
+        afterDriverConfirm.PassengerCheckIn!.Status.Should().Be("None");
+
+        // Verify SignalR event & Estonian push notification for Confirmed
+        await WaitForEventAsync(
+            passengerCheckIns,
+            e => e.TransportId == match.Id && e.ParticipantRole == "Driver" && e.Status == "Confirmed");
+
+        var confirmPush = pushSender.Sent
+            .Single(p => p.RelatedTransportId == match.Id && p.TemplateKey == "notification.rideCheckInUpdated");
+        confirmPush.Title.Should().Contain("Juht kinnitas osalemise");
+
+        // Advance into 2-hour window (T-1h) -> driver transitions from Confirmed to OnTheWay
+        timeProvider.SetUtcNow(startAt.AddHours(-1));
+
+        var onTheWayResp = await driverClient.PostAsJsonAsync($"api/v1/Transports/{match.Id}/check-in", new CheckInTransportRequest
+        {
+            Status = "OnTheWay"
+        });
+        onTheWayResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var afterOnTheWay = await onTheWayResp.Content.ReadFromJsonAsync<TransportMatchModel>();
+        afterOnTheWay!.CanConfirmAttendance.Should().BeTrue();
+        afterOnTheWay.CanCheckIn.Should().BeTrue();
+        afterOnTheWay.DriverCheckIn!.Status.Should().Be("OnTheWay");
+
+        // Past +6h grace cutoff -> Confirmed rejected and flags false
+        timeProvider.SetUtcNow(startAt.AddHours(6).AddMinutes(1));
+        (await passengerClient.PostAsJsonAsync($"api/v1/Transports/{match.Id}/check-in", new CheckInTransportRequest
+        {
+            Status = "Confirmed"
+        })).StatusCode.Should().Be(HttpStatusCode.Conflict);
     }
 }

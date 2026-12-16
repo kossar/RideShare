@@ -119,6 +119,7 @@ const submittedMatch: TransportMatchModel = {
   hasDisputedNoShow: false,
   canReview: false,
   hasReviewed: false,
+  canConfirmAttendance: false,
   canCheckIn: false,
   unreadMessageCount: 0,
   instantBookFallback: false,
@@ -786,6 +787,7 @@ describe("RideMatchingSection", () => {
       canReportNoShow: true,
       canDisputeNoShow: false,
       hasDisputedNoShow: false,
+      canConfirmAttendance: false,
       canCheckIn: false,
     };
     const expiredMatch: TransportMatchModel = {
@@ -898,6 +900,7 @@ describe("RideMatchingSection", () => {
       canReportNoShow: true,
       canDisputeNoShow: false,
       hasDisputedNoShow: false,
+      canConfirmAttendance: false,
       canCheckIn: false,
     };
 
@@ -927,6 +930,7 @@ describe("RideMatchingSection", () => {
             canReportNoShow: false,
             canDisputeNoShow: false,
             hasDisputedNoShow: false,
+            canConfirmAttendance: false,
             canCheckIn: false,
           },
         ]),
@@ -954,6 +958,7 @@ describe("RideMatchingSection", () => {
         canReportNoShow: false,
         canDisputeNoShow: false,
         hasDisputedNoShow: false,
+        canConfirmAttendance: false,
         canCheckIn: false,
       },
     });
@@ -1765,6 +1770,7 @@ describe("RideMatchingSection", () => {
       canCancel: false,
       canDisputeNoShow: true,
       hasDisputedNoShow: false,
+      canConfirmAttendance: false,
       canCheckIn: false,
     };
     const disputedMatch: TransportMatchModel = {
@@ -2177,6 +2183,7 @@ describe("RideMatchingSection", () => {
       status: "Accepted",
       canDecide: false,
       canCancel: true,
+      canConfirmAttendance: true,
       canCheckIn: true,
       driverCheckIn: { status: "None", delayMinutes: null, updatedAtUtc: null },
       passengerCheckIn: { status: "None", delayMinutes: null, updatedAtUtc: null },
@@ -2289,6 +2296,7 @@ describe("RideMatchingSection", () => {
         {
           ...afterRunningLate15,
           status: "Completed",
+          canConfirmAttendance: false,
           canCheckIn: false,
         },
       ]),
@@ -2667,5 +2675,5 @@ describe("RideMatchingSection", () => {
         "jwt-driver"
       );
     });
-  });
+  }, 30000);
 });

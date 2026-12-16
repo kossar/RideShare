@@ -768,6 +768,9 @@
     "confirmedSeatsSummary": "{{confirmed}} / {{total}} seats confirmed",
     "checkIn": {
       "label": "Ride-day check-in:",
+      "confirmLabel": "Attendance:",
+      "confirmAttendance": "I'm still going",
+      "confirmedSelf": "Confirmed",
       "onTheWay": "On my way",
       "arrivedAtPickup": "At pickup",
       "runningLate": "Running late",
@@ -778,6 +781,8 @@
       "roleDriver": "Driver",
       "rolePassenger": "Passenger",
       "roleSelf": "You",
+      "statusConfirmed": "Confirmed",
+      "statusAwaitingConfirmation": "Awaiting confirmation",
       "statusOnTheWay": "On the way",
       "statusArrivedAtPickup": "At pickup",
       "statusRunningLate": "Running late",

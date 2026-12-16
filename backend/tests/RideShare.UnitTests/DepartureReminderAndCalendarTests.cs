@@ -143,6 +143,30 @@ public class DepartureReminderAndCalendarTests
     }
 
     [Fact]
+    public void NotificationLocalizer_Renders24HourDepartureReminderWithAttendanceConfirmationPrompt_InEnglishAndEstonian()
+    {
+        var startAt = new DateTime(2026, 12, 20, 12, 0, 0, DateTimeKind.Utc);
+        var template = new NotificationTemplate(
+            NotificationContentKey.DepartureReminder,
+            new Dictionary<string, string>
+            {
+                ["originCity"] = "Tallinn",
+                ["destinationCity"] = "Tartu",
+                ["startAtUtc"] = startAt.ToString("O", CultureInfo.InvariantCulture),
+                ["leadMinutes"] = "1440",
+                ["counterpartName"] = "Jaan Tamm"
+            });
+
+        var en = NotificationLocalizer.Render(template, "en-GB");
+        en.Title.Should().Contain("Confirm your ride").And.Contain("24 hours").And.Contain("Tallinn → Tartu");
+        en.Body.Should().Contain("confirm your attendance").And.Contain("cancel early").And.Contain("My Schedule");
+
+        var et = NotificationLocalizer.Render(template, "et-EE");
+        et.Title.Should().Contain("Kinnita osalemine").And.Contain("24 tunni").And.Contain("Tallinn → Tartu");
+        et.Body.Should().Contain("Kinnita oma osalemine").And.Contain("tühista varakult").And.Contain("Minu graafik");
+    }
+
+    [Fact]
     public void IcsCalendarBuilder_ProducesValidRfc5545ContentWithCrlfEscapingAndLineFolding()
     {
         var transportId = Guid.NewGuid();

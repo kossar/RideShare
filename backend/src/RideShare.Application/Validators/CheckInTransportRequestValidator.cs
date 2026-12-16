@@ -13,7 +13,7 @@ public class CheckInTransportRequestValidator : AbstractValidator<CheckInTranspo
             .NotEmpty()
             .WithMessage("Status is required.")
             .Must(IsAllowedActionStatus)
-            .WithMessage("Status must be 'OnTheWay', 'ArrivedAtPickup', or 'RunningLate'.");
+            .WithMessage("Status must be 'Confirmed', 'OnTheWay', 'ArrivedAtPickup', or 'RunningLate'.");
 
         RuleFor(x => x.DelayMinutes)
             .Must((req, delay) => !delay.HasValue || TryParseActionStatus(req.Status, out var status) && status == ECheckInStatus.RunningLate)
@@ -37,7 +37,10 @@ public class CheckInTransportRequestValidator : AbstractValidator<CheckInTranspo
         }
 
         return Enum.TryParse(trimmed, ignoreCase: true, out parsed)
-               && parsed is ECheckInStatus.OnTheWay or ECheckInStatus.ArrivedAtPickup or ECheckInStatus.RunningLate;
+               && parsed is ECheckInStatus.Confirmed
+                   or ECheckInStatus.OnTheWay
+                   or ECheckInStatus.ArrivedAtPickup
+                   or ECheckInStatus.RunningLate;
     }
 
     private static bool IsAllowedActionStatus(string? raw) => TryParseActionStatus(raw, out _);

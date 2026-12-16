@@ -440,6 +440,7 @@ describe("Multi-stop helpers, booking form, timeline, manifest, cards, and sched
       hasDisputedNoShow: false,
       canReview: false,
       hasReviewed: false,
+      canConfirmAttendance: false,
       canCheckIn: false,
       unreadMessageCount: 0,
       instantBookFallback: false,
@@ -567,6 +568,7 @@ describe("Multi-stop helpers, booking form, timeline, manifest, cards, and sched
       hasDisputedNoShow: false,
       canReview: false,
       hasReviewed: false,
+      canConfirmAttendance: false,
       canCheckIn: false,
       unreadMessageCount: 0,
       instantBookFallback: false,
@@ -612,6 +614,7 @@ describe("Multi-stop helpers, booking form, timeline, manifest, cards, and sched
       canReportNoShow: false,
       canDisputeNoShow: false,
       hasDisputedNoShow: false,
+      canConfirmAttendance: false,
       canCheckIn: false,
       canShareLiveLocation: false,
     };

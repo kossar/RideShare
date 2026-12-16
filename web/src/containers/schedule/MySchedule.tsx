@@ -478,6 +478,7 @@ const MySchedule = () => {
           item.id === transportId
             ? {
                 ...item,
+                canConfirmAttendance: updated.canConfirmAttendance,
                 canCheckIn: updated.canCheckIn,
                 driverCheckIn: updated.driverCheckIn ?? item.driverCheckIn,
                 passengerCheckIn: updated.passengerCheckIn ?? item.passengerCheckIn,
@@ -691,6 +692,7 @@ const MySchedule = () => {
               ? {
                   ...item,
                   status: event.status,
+                  canConfirmAttendance: false,
                   canCheckIn: false,
                   canShareLiveLocation: false,
                   liveLocation: null,
@@ -1411,6 +1413,7 @@ const MySchedule = () => {
                           <RideCheckInControls
                             transportId={item.id}
                             status={item.status}
+                            canConfirmAttendance={item.canConfirmAttendance}
                             canCheckIn={item.canCheckIn}
                             ownCheckIn={isPassenger ? item.passengerCheckIn : item.driverCheckIn}
                             counterpartCheckIn={
@@ -1657,6 +1660,7 @@ const MySchedule = () => {
                     <RideCheckInControls
                       transportId={item.id}
                       status={item.status}
+                      canConfirmAttendance={item.canConfirmAttendance}
                       canCheckIn={item.canCheckIn}
                       ownCheckIn={isPassenger ? item.passengerCheckIn : item.driverCheckIn}
                       counterpartCheckIn={isPassenger ? item.driverCheckIn : item.passengerCheckIn}

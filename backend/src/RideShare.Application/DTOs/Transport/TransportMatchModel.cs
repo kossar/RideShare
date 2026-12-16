@@ -43,6 +43,7 @@ public class TransportMatchModel
     public bool HasDisputedNoShow { get; set; }
     public bool CanReview { get; set; }
     public bool HasReviewed { get; set; }
+    public bool CanConfirmAttendance { get; set; }
     public bool CanCheckIn { get; set; }
     public RideCheckInModel? DriverCheckIn { get; set; }
     public RideCheckInModel? PassengerCheckIn { get; set; }

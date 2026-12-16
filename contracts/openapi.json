@@ -12542,6 +12542,7 @@
         "properties": {
           "status": {
             "enum": [
+              "Confirmed",
               "OnTheWay",
               "ArrivedAtPickup",
               "RunningLate"
@@ -13074,7 +13075,8 @@
               "None",
               "OnTheWay",
               "ArrivedAtPickup",
-              "RunningLate"
+              "RunningLate",
+              "Confirmed"
             ],
             "type": "string"
           },
@@ -13131,7 +13133,8 @@
               "None",
               "OnTheWay",
               "ArrivedAtPickup",
-              "RunningLate"
+              "RunningLate",
+              "Confirmed"
             ],
             "type": "string"
           },
@@ -13194,6 +13197,7 @@
           "acceptedPaymentMethods",
           "canCheckIn",
           "canComplete",
+          "canConfirmAttendance",
           "canDecide",
           "canDisputeNoShow",
           "canReportNoShow",
@@ -13390,6 +13394,9 @@
           "hasDisputedNoShow": {
             "type": "boolean"
           },
+          "canConfirmAttendance": {
+            "type": "boolean"
+          },
           "canCheckIn": {
             "type": "boolean"
           },
@@ -13455,6 +13462,7 @@
           "canCancel",
           "canCheckIn",
           "canComplete",
+          "canConfirmAttendance",
           "canDecide",
           "canDisputeNoShow",
           "canReportNoShow",
@@ -13627,6 +13635,9 @@
             "type": "boolean"
           },
           "hasReviewed": {
+            "type": "boolean"
+          },
+          "canConfirmAttendance": {
             "type": "boolean"
           },
           "canCheckIn": {

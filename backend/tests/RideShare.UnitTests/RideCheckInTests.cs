@@ -25,6 +25,11 @@ public class RideCheckInTests
     {
         var now = new DateTime(2026, 12, 15, 10, 0, 0, DateTimeKind.Utc);
 
+        var confirmed = RideCheckIn.Create(ECheckInStatus.Confirmed, null, now);
+        confirmed.Status.Should().Be(ECheckInStatus.Confirmed);
+        confirmed.DelayMinutes.Should().BeNull();
+        confirmed.UpdatedAtUtc.Should().Be(now);
+
         var onTheWay = RideCheckIn.Create(ECheckInStatus.OnTheWay, null, now);
         onTheWay.Status.Should().Be(ECheckInStatus.OnTheWay);
         onTheWay.DelayMinutes.Should().BeNull();
@@ -37,6 +42,7 @@ public class RideCheckInTests
         var runningLateNoDelay = RideCheckIn.Create(ECheckInStatus.RunningLate, null, now);
         runningLateNoDelay.DelayMinutes.Should().BeNull();
 
+        Assert.Throws<ArgumentException>(() => RideCheckIn.Create(ECheckInStatus.Confirmed, 5, now));
         Assert.Throws<ArgumentException>(() => RideCheckIn.Create(ECheckInStatus.OnTheWay, 10, now));
         Assert.Throws<ArgumentException>(() => RideCheckIn.Create(ECheckInStatus.ArrivedAtPickup, 5, now));
         Assert.Throws<ArgumentException>(() => RideCheckIn.Create(ECheckInStatus.None, 5, now));
@@ -60,6 +66,25 @@ public class RideCheckInTests
     }
 
     [Theory]
+    [InlineData(-1441, false)]
+    [InlineData(-1440, true)]
+    [InlineData(-720, true)]
+    [InlineData(-121, true)]
+    [InlineData(0, true)]
+    [InlineData(360, true)]
+    [InlineData(361, false)]
+    public void RideCheckIn_IsWithinConfirmationWindow_Checks24HoursBeforeThroughSixHoursAfter(int offsetMinutes, bool expected)
+    {
+        var startAt = new DateTime(2026, 12, 15, 12, 0, 0, DateTimeKind.Utc);
+        var now = startAt.AddMinutes(offsetMinutes);
+
+        RideCheckIn.IsWithinConfirmationWindow(startAt, now).Should().Be(expected);
+        RideCheckIn.IsWithinWindowForStatus(ECheckInStatus.Confirmed, startAt, now).Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData("Confirmed", null, true)]
+    [InlineData("confirmed", null, true)]
     [InlineData("OnTheWay", null, true)]
     [InlineData("ontheway", null, true)]
     [InlineData("ArrivedAtPickup", null, true)]
@@ -68,8 +93,10 @@ public class RideCheckInTests
     [InlineData("RunningLate", 60, true)]
     [InlineData("None", null, false)]
     [InlineData("1", null, false)]
+    [InlineData("4", null, false)]
     [InlineData("", null, false)]
     [InlineData("Unknown", null, false)]
+    [InlineData("Confirmed", 10, false)]
     [InlineData("OnTheWay", 10, false)]
     [InlineData("ArrivedAtPickup", 15, false)]
     [InlineData("RunningLate", 4, false)]
@@ -110,6 +137,25 @@ public class RideCheckInTests
         var et = NotificationLocalizer.Render(template, SupportedLocales.Estonian);
         et.Title.Should().Be("Juht hilineb ~15 min: Tallinn → Tartu");
         et.Body.Should().Contain("Jaan Tamm").And.Contain("15 minutit");
+
+        var confirmedTemplate = new NotificationTemplate(
+            NotificationContentKey.RideCheckInUpdated,
+            new Dictionary<string, string>
+            {
+                ["actorRole"] = "Passenger",
+                ["actorName"] = "Kati Kask",
+                ["checkInStatus"] = "Confirmed",
+                ["originCity"] = "Tallinn",
+                ["destinationCity"] = "Tartu"
+            });
+
+        var confirmedEn = NotificationLocalizer.Render(confirmedTemplate, SupportedLocales.EnglishUk);
+        confirmedEn.Title.Should().Be("Passenger confirmed attendance: Tallinn → Tartu");
+        confirmedEn.Body.Should().Contain("Kati Kask").And.Contain("still going");
+
+        var confirmedEt = NotificationLocalizer.Render(confirmedTemplate, SupportedLocales.Estonian);
+        confirmedEt.Title.Should().Be("Reisija kinnitas osalemise: Tallinn → Tartu");
+        confirmedEt.Body.Should().Contain("Kati Kask").And.Contain("osaleb");
     }
 
     [Fact]
@@ -229,6 +275,74 @@ public class RideCheckInTests
         harness.Notifications.TemplatedCalls.Should().Be(2);
     }
 
+    [Theory]
+    [InlineData(-1441, false)]
+    [InlineData(-1440, true)]
+    [InlineData(-300, true)]
+    [InlineData(360, true)]
+    [InlineData(361, false)]
+    public async Task CheckInAsync_ConfirmedStatus_Enforces24HourPreDepartureWindow(int offsetMinutes, bool shouldSucceed)
+    {
+        var harness = CreateHarness(ETransportStatus.Accepted, offsetFromStart: TimeSpan.FromMinutes(offsetMinutes));
+
+        var result = await harness.Service.CheckInAsync(
+            harness.Transport.Id,
+            new CheckInTransportRequest { Status = "Confirmed" },
+            harness.DriverId);
+
+        if (shouldSucceed)
+        {
+            result.Outcome.Should().Be(ServiceOutcome.Success);
+            result.Data!.DriverCheckIn!.Status.Should().Be("Confirmed");
+            result.Data.CanConfirmAttendance.Should().BeTrue();
+            harness.Notifications.TemplatedCalls.Should().Be(1);
+            harness.Realtime.CheckInEvents.Should().ContainSingle(e =>
+                e.Event.ParticipantRole == "Driver"
+                && e.Event.Status == "Confirmed"
+                && e.Event.ActorUserId == harness.DriverId);
+        }
+        else
+        {
+            result.Outcome.Should().Be(ServiceOutcome.Conflict);
+            harness.Notifications.TemplatedCalls.Should().Be(0);
+            harness.Realtime.CheckInEvents.Should().BeEmpty();
+        }
+    }
+
+    [Fact]
+    public async Task CheckInAsync_ConfirmedAt12Hours_AllowsTransitionToRideDayStatusesWithin2Hours()
+    {
+        var harness = CreateHarness(ETransportStatus.Accepted, offsetFromStart: TimeSpan.FromHours(-12));
+
+        // 12 hours before departure: Confirmed allowed, OnTheWay rejected
+        var onTheWayTooEarly = await harness.Service.CheckInAsync(
+            harness.Transport.Id,
+            new CheckInTransportRequest { Status = "OnTheWay" },
+            harness.DriverId);
+        onTheWayTooEarly.Outcome.Should().Be(ServiceOutcome.Conflict);
+
+        var confirmed = await harness.Service.CheckInAsync(
+            harness.Transport.Id,
+            new CheckInTransportRequest { Status = "Confirmed" },
+            harness.DriverId);
+        confirmed.Outcome.Should().Be(ServiceOutcome.Success);
+        confirmed.Data!.DriverCheckIn!.Status.Should().Be("Confirmed");
+        confirmed.Data.CanConfirmAttendance.Should().BeTrue();
+        confirmed.Data.CanCheckIn.Should().BeFalse();
+
+        // Advance into the 2-hour ride-day window -> transition Confirmed -> OnTheWay succeeds
+        harness.TimeProvider.SetUtcNow(harness.Transport.TransportOffer!.StartAt.AddHours(-1));
+
+        var onTheWay = await harness.Service.CheckInAsync(
+            harness.Transport.Id,
+            new CheckInTransportRequest { Status = "OnTheWay" },
+            harness.DriverId);
+        onTheWay.Outcome.Should().Be(ServiceOutcome.Success);
+        onTheWay.Data!.DriverCheckIn!.Status.Should().Be("OnTheWay");
+        onTheWay.Data.CanCheckIn.Should().BeTrue();
+        harness.Notifications.TemplatedCalls.Should().Be(2);
+    }
+
     private static TestHarness CreateHarness(ETransportStatus status, TimeSpan offsetFromStart)
     {
         var startAt = new DateTime(2026, 12, 15, 14, 0, 0, DateTimeKind.Utc);
@@ -301,7 +415,7 @@ public class RideCheckInTests
             NullLogger<RideLifecycleService>.Instance,
             timeProvider);
 
-        return new TestHarness(service, transport, driverId, passengerId, repo, notifications, realtime);
+        return new TestHarness(service, transport, driverId, passengerId, repo, notifications, realtime, timeProvider);
     }
 
     private sealed record TestHarness(
@@ -311,12 +425,14 @@ public class RideCheckInTests
         Guid PassengerId,
         FakeTransportRepository Repo,
         FakeNotificationService Notifications,
-        FakeRealtimeNotifier Realtime);
+        FakeRealtimeNotifier Realtime,
+        FixedTimeProvider TimeProvider);
 
     private sealed class FixedTimeProvider(DateTime utcNow) : TimeProvider
     {
-        private readonly DateTimeOffset _utcNow = new(DateTime.SpecifyKind(utcNow, DateTimeKind.Utc), TimeSpan.Zero);
+        private DateTimeOffset _utcNow = new(DateTime.SpecifyKind(utcNow, DateTimeKind.Utc), TimeSpan.Zero);
         public override DateTimeOffset GetUtcNow() => _utcNow;
+        public void SetUtcNow(DateTime utcNow) => _utcNow = new(DateTime.SpecifyKind(utcNow, DateTimeKind.Utc), TimeSpan.Zero);
     }
 
     private sealed class FakeRealtimeNotifier : IRealtimeNotifier
@@ -466,6 +582,8 @@ public class RideCheckInTests
                 PersonCount = transport.TransportNeed!.PersonCount,
                 AvailableSeatCount = transport.TransportOffer!.AvailableSeatCount,
                 Price = transport.TransportOffer.Price,
+                CanConfirmAttendance = transport.Status == ETransportStatus.Accepted
+                                       && RideCheckIn.IsWithinConfirmationWindow(transport.TransportOffer.StartAt, utcNow),
                 CanCheckIn = transport.Status == ETransportStatus.Accepted
                              && RideCheckIn.IsWithinWindow(transport.TransportOffer.StartAt, utcNow),
                 DriverCheckIn = new RideCheckInModel

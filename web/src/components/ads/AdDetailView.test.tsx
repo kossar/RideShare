@@ -297,6 +297,7 @@ describe("AdDetailView confirmed co-passengers trust strip", () => {
       hasDisputedNoShow: false,
       canReview: false,
       hasReviewed: false,
+      canConfirmAttendance: false,
       canCheckIn: false,
       unreadMessageCount: 0,
       instantBookFallback: false,

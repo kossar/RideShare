@@ -339,6 +339,7 @@ public class DepartureReminderService : IDepartureReminderService
                 SentAtUtc = nowUtc
             };
 
+            var effectiveLinkUrl = leadMinutes == 1440 ? "/my-schedule" : linkUrl;
             var template = BuildTemplate(ride, leadMinutes, scheduledUtc, counterpartName, role);
             if (await ClaimAndDispatchReminderAsync(
                     log,
@@ -346,7 +347,7 @@ public class DepartureReminderService : IDepartureReminderService
                     email,
                     fullName,
                     preferredLocale,
-                    linkUrl,
+                    effectiveLinkUrl,
                     ride.TransportId,
                     template,
                     $"lead {leadMinutes}m",

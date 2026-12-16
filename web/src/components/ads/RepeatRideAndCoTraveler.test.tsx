@@ -348,6 +348,7 @@ describe("Repeat-ride cloning, frequent routes, and co-traveler trust badge", ()
       hasDisputedNoShow: false,
       canReview: false,
       hasReviewed: false,
+      canConfirmAttendance: false,
       canCheckIn: false,
       unreadMessageCount: 0,
       instantBookFallback: false,
@@ -439,6 +440,7 @@ describe("Repeat-ride cloning, frequent routes, and co-traveler trust badge", ()
       canReportNoShow: false,
       canDisputeNoShow: false,
       hasDisputedNoShow: false,
+      canConfirmAttendance: false,
       canCheckIn: false,
       canShareLiveLocation: false,
     };
