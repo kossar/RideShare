@@ -58,6 +58,7 @@ public sealed class SignalRSessionValidationFilter : IHubFilter
         var userId = invocationContext.Context.User?.GetUserId();
         if (!userId.HasValue)
         {
+            invocationContext.Context.Abort();
             throw new HubException("Authentication required.");
         }
 
@@ -75,6 +76,7 @@ public sealed class SignalRSessionValidationFilter : IHubFilter
             await invocationContext.Hub.Groups.RemoveFromGroupAsync(
                 invocationContext.Context.ConnectionId,
                 RidesHub.GetUserGroupName(userId.Value));
+            invocationContext.Context.Abort();
             throw new HubException(validation.FailureReason ?? "Session is no longer active.");
         }
 
