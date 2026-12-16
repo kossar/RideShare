@@ -438,6 +438,10 @@ public class FcmPushNotificationSenderTests
         validator.Validate(null, badPem).Failed.Should().BeTrue();
 
         validator.Validate(null, CreateValidFcmOptions()).Succeeded.Should().BeTrue();
+
+        validator.Validate(null, new PushNotificationsOptions { MaxQueueCapacity = 0 }).Failed.Should().BeTrue();
+        validator.Validate(null, new PushNotificationsOptions { MaxConcurrency = 0 }).Failed.Should().BeTrue();
+        validator.Validate(null, new PushNotificationsOptions { ShutdownDrainTimeout = TimeSpan.Zero }).Failed.Should().BeTrue();
     }
 
     [Fact]
@@ -449,7 +453,8 @@ public class FcmPushNotificationSenderTests
         defaultServices.AddInfrastructure(defaultConfig);
         using var defaultProvider = defaultServices.BuildServiceProvider();
 
-        defaultProvider.GetRequiredService<IPushNotificationSender>().Should().BeOfType<LoggingPushNotificationSender>();
+        defaultProvider.GetRequiredService<IPushNotificationSender>().Should().BeOfType<QueuedPushNotificationSender>();
+        defaultProvider.GetRequiredService<IPushNotificationTransport>().Should().BeOfType<LoggingPushNotificationSender>();
 
         var fcmConfig = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
@@ -464,7 +469,8 @@ public class FcmPushNotificationSenderTests
         fcmServices.AddInfrastructure(fcmConfig);
         using var fcmProvider = fcmServices.BuildServiceProvider();
 
-        fcmProvider.GetRequiredService<IPushNotificationSender>().Should().BeOfType<FcmPushNotificationSender>();
+        fcmProvider.GetRequiredService<IPushNotificationSender>().Should().BeOfType<QueuedPushNotificationSender>();
+        fcmProvider.GetRequiredService<IPushNotificationTransport>().Should().BeOfType<FcmPushNotificationSender>();
     }
 
     private sealed class MutableTimeProvider(DateTimeOffset initialUtc) : TimeProvider

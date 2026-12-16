@@ -10,7 +10,7 @@ using RideShare.Application.Interfaces;
 
 namespace RideShare.Infrastructure.Services;
 
-public sealed class FcmPushNotificationSender : IPushNotificationSender
+public sealed class FcmPushNotificationSender : IPushNotificationTransport, IPushNotificationSender
 {
     private static readonly JsonSerializerOptions RequestJsonOptions = new()
     {

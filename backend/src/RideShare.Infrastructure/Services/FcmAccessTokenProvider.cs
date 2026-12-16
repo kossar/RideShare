@@ -17,8 +17,7 @@ public sealed class FcmAccessTokenProvider : IDisposable
     private readonly SemaphoreSlim _tokenLock = new(1, 1);
 
     private FcmServiceAccountCredentials? _credentials;
-    private string? _cachedAccessToken;
-    private DateTimeOffset _expiresAtUtc = DateTimeOffset.MinValue;
+    private CachedToken? _cachedToken;
     private bool _disposed;
 
     public FcmAccessTokenProvider(
@@ -41,18 +40,18 @@ public sealed class FcmAccessTokenProvider : IDisposable
         ArgumentNullException.ThrowIfNull(httpClient);
 
         var now = _timeProvider.GetUtcNow();
-        if (!forceRefresh && HasValidCachedToken(now))
+        if (!forceRefresh && TryGetValidCachedToken(now, out var cachedAccessToken))
         {
-            return _cachedAccessToken!;
+            return cachedAccessToken;
         }
 
         await _tokenLock.WaitAsync(cancellationToken);
         try
         {
             now = _timeProvider.GetUtcNow();
-            if (!forceRefresh && HasValidCachedToken(now))
+            if (!forceRefresh && TryGetValidCachedToken(now, out cachedAccessToken))
             {
-                return _cachedAccessToken!;
+                return cachedAccessToken;
             }
 
             _credentials ??= FcmServiceAccountCredentials.Load(_options);
@@ -89,10 +88,11 @@ public sealed class FcmAccessTokenProvider : IDisposable
             var margin = TimeSpan.FromSeconds(
                 Math.Min(RefreshMargin.TotalSeconds, Math.Max(1, expiresInSeconds / 2.0)));
 
-            _cachedAccessToken = tokenResponse.AccessToken.Trim();
-            _expiresAtUtc = _timeProvider.GetUtcNow().AddSeconds(expiresInSeconds) - margin;
+            var accessToken = tokenResponse.AccessToken.Trim();
+            var expiresAtUtc = _timeProvider.GetUtcNow().AddSeconds(expiresInSeconds) - margin;
+            Volatile.Write(ref _cachedToken, new CachedToken(accessToken, expiresAtUtc));
 
-            return _cachedAccessToken;
+            return accessToken;
         }
         finally
         {
@@ -100,8 +100,20 @@ public sealed class FcmAccessTokenProvider : IDisposable
         }
     }
 
-    private bool HasValidCachedToken(DateTimeOffset now) =>
-        !string.IsNullOrEmpty(_cachedAccessToken) && now < _expiresAtUtc;
+    private bool TryGetValidCachedToken(DateTimeOffset now, out string accessToken)
+    {
+        var cached = Volatile.Read(ref _cachedToken);
+        if (cached != null && !string.IsNullOrEmpty(cached.AccessToken) && now < cached.ExpiresAtUtc)
+        {
+            accessToken = cached.AccessToken;
+            return true;
+        }
+
+        accessToken = string.Empty;
+        return false;
+    }
+
+    private sealed record CachedToken(string AccessToken, DateTimeOffset ExpiresAtUtc);
 
     public void Dispose()
     {

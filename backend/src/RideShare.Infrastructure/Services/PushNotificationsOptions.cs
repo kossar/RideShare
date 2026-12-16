@@ -7,6 +7,9 @@ public sealed class PushNotificationsOptions
     public const string FcmProvider = "Fcm";
 
     public string Provider { get; set; } = LoggingProvider;
+    public int MaxQueueCapacity { get; set; } = 4096;
+    public int MaxConcurrency { get; set; } = 8;
+    public TimeSpan ShutdownDrainTimeout { get; set; } = TimeSpan.FromSeconds(15);
     public FcmPushOptions Fcm { get; set; } = new();
 }
 

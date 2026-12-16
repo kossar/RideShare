@@ -3,7 +3,7 @@ using RideShare.Application.Interfaces;
 
 namespace RideShare.Infrastructure.Services;
 
-public class LoggingPushNotificationSender : IPushNotificationSender
+public class LoggingPushNotificationSender : IPushNotificationSender, IPushNotificationTransport
 {
     private readonly ILogger<LoggingPushNotificationSender> _logger;
 
