@@ -1513,6 +1513,7 @@ public class TransportServiceTests
         var reportEvents = new List<string>();
         reportHarness.UnitOfWork.TransportRepo.OnLock = _ => reportEvents.Add("TransportLock");
         reportHarness.UnitOfWork.UserRepo.OnLockUsers = ids => reportEvents.Add($"UserLock:{string.Join(",", ids)}");
+        reportHarness.UnitOfWork.ReportRepo.OnAdd = _ => reportEvents.Add("AddReport");
         reportHarness.UnitOfWork.TransportRepo.OnNoShowCountRead = () => reportEvents.Add("ReadNoShowCount");
         reportHarness.UnitOfWork.UserRepo.OnSetCooldown = () => reportEvents.Add("SetCooldown");
 
@@ -1521,9 +1522,11 @@ public class TransportServiceTests
             new ReportNoShowRequest { Reason = "No show" },
             reportHarness.PassengerId);
         reportResult.Outcome.Should().Be(ServiceOutcome.Success);
+        var orderedReportUsers = new[] { reportHarness.PassengerId, reportHarness.DriverId }.OrderBy(id => id).ToArray();
         reportEvents.Should().Equal(
             "TransportLock",
-            $"UserLock:{reportHarness.DriverId}",
+            $"UserLock:{orderedReportUsers[0]},{orderedReportUsers[1]}",
+            "AddReport",
             "ReadNoShowCount",
             "SetCooldown");
 
@@ -1977,6 +1980,7 @@ public class TransportServiceTests
     {
         public List<Report> Added { get; } = [];
         public Action<Report>? OnLock { get; set; }
+        public Action<Report>? OnAdd { get; set; }
         public Task<PagedResult<RideShare.Application.DTOs.Moderation.ReportModel>> GetAllAsync(EReportStatus? status, int page = PaginationParams.DefaultPage, int pageSize = PaginationParams.DefaultPageSize, EReportCategory? category = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<Report?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task LockForUpdateAsync(Report report, CancellationToken cancellationToken = default)
@@ -1991,6 +1995,7 @@ public class TransportServiceTests
         public Task<bool> ActiveUserExistsAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Report Add(Report report)
         {
+            OnAdd?.Invoke(report);
             Added.Add(report);
             return report;
         }

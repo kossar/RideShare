@@ -1396,6 +1396,14 @@ public class TransportService : ITransportService
                 var needUserId = transport.TransportNeed!.UserId;
                 var offerUserId = transport.TransportOffer!.UserId;
                 var counterpartUserId = actingUserId == needUserId ? offerUserId : needUserId;
+                if (counterpartUserId != actingUserId)
+                {
+                    // Lock User rows before inserting Report so FK checks do not acquire FOR KEY SHARE and deadlock on FOR UPDATE.
+                    await _unitOfWork.Users.LockUsersForUpdateAsync(
+                        GetOrderedParticipantIds(actingUserId, counterpartUserId),
+                        ct);
+                }
+
                 var targetAdId = transport.TransportNeed.IsAd ? transport.TransportNeedId : transport.TransportOfferId;
                 var targetAdType = transport.TransportNeed.IsAd ? EReportTargetAdType.Need : EReportTargetAdType.Offer;
                 var reportReason = normalizedReason == null
@@ -1414,7 +1422,6 @@ public class TransportService : ITransportService
                 NotificationTemplate? cooldownWarningTemplate = null;
                 if (counterpartUserId != actingUserId)
                 {
-                    await _unitOfWork.Users.LockUsersForUpdateAsync([counterpartUserId], ct);
                     var confirmedCount = await _unitOfWork.Transports.GetConfirmedNoShowCountInWindowAsync(
                         counterpartUserId,
                         utcNow - NoShowPolicyHelper.RollingWindow,
@@ -1569,9 +1576,15 @@ public class TransportService : ITransportService
                     }
 
                     report.FileNoShowDispute(actingUserId, normalizedReason, utcNow);
+                    await _unitOfWork.Users.LockUsersForUpdateAsync([actingUserId], ct);
                 }
                 else
                 {
+                    // Lock User rows before inserting fallbackReport so FK checks do not acquire FOR KEY SHARE before FOR UPDATE.
+                    await _unitOfWork.Users.LockUsersForUpdateAsync(
+                        GetOrderedParticipantIds(actingUserId, transport.NoShowReportedByUserId.Value),
+                        ct);
+
                     var targetAdId = transport.TransportNeed!.IsAd ? transport.TransportNeedId : transport.TransportOfferId;
                     var targetAdType = transport.TransportNeed.IsAd ? EReportTargetAdType.Need : EReportTargetAdType.Offer;
                     var fallbackReason = string.IsNullOrWhiteSpace(transport.NoShowReason)
@@ -1590,7 +1603,6 @@ public class TransportService : ITransportService
 
                 await _unitOfWork.SaveChangesAsync(ct);
 
-                await _unitOfWork.Users.LockUsersForUpdateAsync([actingUserId], ct);
                 await NoShowPolicyHelper.ClearCooldownIfBelowThresholdsAsync(
                     _unitOfWork.Transports,
                     _unitOfWork.Users,

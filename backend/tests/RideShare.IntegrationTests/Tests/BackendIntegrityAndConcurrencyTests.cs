@@ -3377,22 +3377,24 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
             offenderBAfter.NoShowCooldownUntilUtc!.Value.Should().BeAfter(DateTime.UtcNow.AddDays(6));
         }
 
-        // Sub-case C: Concurrent ReportNoShowAsync on distinct Transports (2nd and 3rd no-shows) sets cooldown once and emits single warning.
+        // Sub-case C: Concurrent ReportNoShowAsync on distinct Transports (2nd, 3rd, and 4th no-shows) sets cooldown once without 40P01 deadlock and emits single warning.
         var offenderCEmail = $"cool_race_c_off_{Guid.NewGuid():N}@test.com";
         var offenderC = await CreateAuthenticatedClientAsync(offenderCEmail);
         var victimC1 = await CreateAuthenticatedClientAsync($"cool_race_c_v1_{Guid.NewGuid():N}@test.com");
         var victimC2 = await CreateAuthenticatedClientAsync($"cool_race_c_v2_{Guid.NewGuid():N}@test.com");
         var victimC3 = await CreateAuthenticatedClientAsync($"cool_race_c_v3_{Guid.NewGuid():N}@test.com");
+        var victimC4 = await CreateAuthenticatedClientAsync($"cool_race_c_v4_{Guid.NewGuid():N}@test.com");
         var offenderCId = await GetUserIdByEmailAsync(offenderCEmail);
 
         var (offerC1Id, matchC1Id) = await CreateAcceptedOfferMatchAsync(offenderC, victimC1, DateTime.UtcNow.AddDays(2), "C1");
         var (offerC2Id, matchC2Id) = await CreateAcceptedOfferMatchAsync(offenderC, victimC2, DateTime.UtcNow.AddDays(3), "C2");
         var (offerC3Id, matchC3Id) = await CreateAcceptedOfferMatchAsync(offenderC, victimC3, DateTime.UtcNow.AddDays(4), "C3");
+        var (offerC4Id, matchC4Id) = await CreateAcceptedOfferMatchAsync(offenderC, victimC4, DateTime.UtcNow.AddDays(5), "C4");
         using (var prepScope = _factory.Services.CreateScope())
         {
             var prepDb = prepScope.ServiceProvider.GetRequiredService<AppDbContext>();
             var offers = await prepDb.TransportOffer
-                .Where(o => o.Id == offerC1Id || o.Id == offerC2Id || o.Id == offerC3Id)
+                .Where(o => o.Id == offerC1Id || o.Id == offerC2Id || o.Id == offerC3Id || o.Id == offerC4Id)
                 .ToListAsync();
             foreach (var o in offers)
             {
@@ -3408,15 +3410,19 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
         {
             var reportRaceResponses = await Task.WhenAll(
                 victimC2.PostAsJsonAsync($"api/v1/Transports/{matchC2Id}/no-show", new ReportNoShowRequest { Reason = "No show C2" }),
-                victimC3.PostAsJsonAsync($"api/v1/Transports/{matchC3Id}/no-show", new ReportNoShowRequest { Reason = "No show C3" }));
+                victimC3.PostAsJsonAsync($"api/v1/Transports/{matchC3Id}/no-show", new ReportNoShowRequest { Reason = "No show C3" }),
+                victimC4.PostAsJsonAsync($"api/v1/Transports/{matchC4Id}/no-show", new ReportNoShowRequest { Reason = "No show C4" }));
             reportRaceResponses[0].StatusCode.Should().Be(HttpStatusCode.OK);
             reportRaceResponses[1].StatusCode.Should().Be(HttpStatusCode.OK);
+            reportRaceResponses[2].StatusCode.Should().Be(HttpStatusCode.OK);
         }
         else
         {
             (await victimC2.PostAsJsonAsync($"api/v1/Transports/{matchC2Id}/no-show", new ReportNoShowRequest { Reason = "No show C2" }))
                 .StatusCode.Should().Be(HttpStatusCode.OK);
             (await victimC3.PostAsJsonAsync($"api/v1/Transports/{matchC3Id}/no-show", new ReportNoShowRequest { Reason = "No show C3" }))
+                .StatusCode.Should().Be(HttpStatusCode.OK);
+            (await victimC4.PostAsJsonAsync($"api/v1/Transports/{matchC4Id}/no-show", new ReportNoShowRequest { Reason = "No show C4" }))
                 .StatusCode.Should().Be(HttpStatusCode.OK);
         }
 
