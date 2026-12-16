@@ -38,6 +38,21 @@ export type TokenRefreshResult =
 
 export type TokenRefreshHandler = () => Promise<TokenRefreshResult | string | null>;
 
+export function normalizeTokenRefreshResult(
+  result: TokenRefreshResult | string | null | undefined
+): TokenRefreshResult {
+  if (typeof result === "string") {
+    return result ? { status: "refreshed", token: result } : { status: "rejected" };
+  }
+  if (!result) {
+    return { status: "rejected" };
+  }
+  if (result.status === "refreshed" && !result.token) {
+    return { status: "rejected" };
+  }
+  return result;
+}
+
 /**
  * Returns `true` when an Account/Refresh HTTP status represents a terminal auth rejection
  * (4xx client/auth errors other than transient 408 Request Timeout and 429 Too Many Requests).
@@ -141,21 +156,6 @@ export abstract class BaseService {
     return (headers as Record<string, unknown>).Authorization;
   }
 
-  private static normalizeRefreshResult(
-    result: TokenRefreshResult | string | null | undefined
-  ): TokenRefreshResult {
-    if (typeof result === "string") {
-      return result ? { status: "refreshed", token: result } : { status: "rejected" };
-    }
-    if (!result) {
-      return { status: "rejected" };
-    }
-    if (result.status === "refreshed" && !result.token) {
-      return { status: "rejected" };
-    }
-    return result;
-  }
-
   private static async runSingleFlightRefresh(): Promise<TokenRefreshResult> {
     if (!this.onTokenRefresh) {
       return { status: "rejected" };
@@ -163,7 +163,7 @@ export abstract class BaseService {
     if (!this.refreshPromise) {
       this.refreshPromise = (async () => {
         try {
-          return BaseService.normalizeRefreshResult(await this.onTokenRefresh!());
+          return normalizeTokenRefreshResult(await this.onTokenRefresh!());
         } catch {
           return { status: "transient_error" };
         } finally {

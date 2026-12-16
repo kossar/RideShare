@@ -13,7 +13,13 @@ import ProtectedRoute from "./components/ProtectedRoute";
 import ServerStatusBanner from "./components/ServerStatusBanner";
 import { EMPTY_AUTH, loadAuthState, saveAuthState } from "./helpers/authStorage";
 import { AccountService } from "./services/AccountService";
-import { BaseService, isTerminalRefreshFailure } from "./services/BaseService";
+import {
+  BaseService,
+  isTerminalRefreshFailure,
+  type TokenRefreshHandler,
+  type TokenRefreshResult,
+} from "./services/BaseService";
+import { RealtimeService } from "./services/RealtimeService";
 
 const HomeIndex = lazy(() => import("./containers/home/HomeIndex"));
 const Login = lazy(() => import("./containers/identity/Login"));
@@ -61,43 +67,76 @@ function App() {
   const getAuth = useCallback((): IAuth => authRef.current, []);
 
   useEffect(() => {
-    BaseService.setUnauthorizedHandler(() => {
+    const handleUnauthorized = () => {
       authRef.current = EMPTY_AUTH;
       setAuth(EMPTY_AUTH);
       saveAuthState(EMPTY_AUTH);
-    });
-    BaseService.setTokenRefreshHandler(async () => {
+    };
+
+    let inFlightRefresh: Promise<TokenRefreshResult> | null = null;
+    let inFlightRefreshToken: string | undefined;
+
+    const handleTokenRefresh: TokenRefreshHandler = async () => {
       const currentAuth = authRef.current;
       if (!currentAuth.token || !currentAuth.refreshToken) {
         return { status: "rejected" };
       }
-      const result = await AccountService.refreshToken(currentAuth.refreshToken);
-      const latestAuth = authRef.current;
-      if (!latestAuth.token || latestAuth.refreshToken !== currentAuth.refreshToken) {
-        return { status: "aborted" };
+      if (inFlightRefresh && inFlightRefreshToken === currentAuth.refreshToken) {
+        return inFlightRefresh;
       }
-      if (result.ok && result.data?.token) {
-        const nextAuth: IAuth = {
-          token: result.data.token,
-          refreshToken: result.data.refreshToken ?? currentAuth.refreshToken,
-          firstname: result.data.firstName ?? currentAuth.firstname,
-          lastname: result.data.lastName ?? currentAuth.lastname,
-        };
-        setState(nextAuth);
-        return { status: "refreshed", token: result.data.token };
-      }
-      if (isTerminalRefreshFailure(result.statusCode)) {
-        return { status: "rejected" };
-      }
-      return { status: "transient_error" };
-    });
+
+      const refreshTokenForFlight = currentAuth.refreshToken;
+      const refreshWork = (async (): Promise<TokenRefreshResult> => {
+        try {
+          const result = await AccountService.refreshToken(refreshTokenForFlight);
+          const latestAuth = authRef.current;
+          if (!latestAuth.token || latestAuth.refreshToken !== refreshTokenForFlight) {
+            return { status: "aborted" };
+          }
+          if (result.ok && result.data?.token) {
+            const nextAuth: IAuth = {
+              token: result.data.token,
+              refreshToken: result.data.refreshToken ?? refreshTokenForFlight,
+              firstname: result.data.firstName ?? currentAuth.firstname,
+              lastname: result.data.lastName ?? currentAuth.lastname,
+            };
+            setState(nextAuth);
+            return { status: "refreshed", token: result.data.token };
+          }
+          if (isTerminalRefreshFailure(result.statusCode)) {
+            return { status: "rejected" };
+          }
+          return { status: "transient_error" };
+        } catch {
+          return { status: "transient_error" };
+        }
+      })().finally(() => {
+        if (inFlightRefresh === refreshWork) {
+          inFlightRefresh = null;
+          inFlightRefreshToken = undefined;
+        }
+      });
+
+      inFlightRefresh = refreshWork;
+      inFlightRefreshToken = refreshTokenForFlight;
+      return refreshWork;
+    };
+
+    BaseService.setUnauthorizedHandler(handleUnauthorized);
+    BaseService.setTokenRefreshHandler(handleTokenRefresh);
     BaseService.setConnectivityHandler((unreachable) => {
       setServerUnreachable(unreachable);
     });
+    RealtimeService.setUnauthorizedHandler(handleUnauthorized);
+    RealtimeService.setTokenRefreshHandler(handleTokenRefresh);
     return () => {
+      inFlightRefresh = null;
+      inFlightRefreshToken = undefined;
       BaseService.setUnauthorizedHandler(undefined);
       BaseService.setTokenRefreshHandler(undefined);
       BaseService.setConnectivityHandler(undefined);
+      RealtimeService.setUnauthorizedHandler(undefined);
+      RealtimeService.setTokenRefreshHandler(undefined);
     };
   }, [setState]);
 

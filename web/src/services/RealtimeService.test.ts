@@ -1,4 +1,4 @@
-import { HubConnectionState } from "@microsoft/signalr";
+import { HttpError, HubConnectionState } from "@microsoft/signalr";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { HUB_EVENTS, RealtimeService } from "./RealtimeService";
 
@@ -631,5 +631,285 @@ describe("RealtimeService", () => {
     await vi.waitFor(() => {
       expect(mockHub.connection.stop).toHaveBeenCalledTimes(1);
     });
+  });
+
+  it("refreshes an expired JWT via single-flight handler during scheduleRetry and rejoins rides", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-16T08:00:00Z"));
+
+    const makeJwtWithExp = (userId: string, expOffsetSec: number, jti: string) => {
+      const exp = Math.floor(Date.now() / 1000) + expOffsetSec;
+      return `hdr.${window.btoa(JSON.stringify({ nameid: userId, exp, jti }))}.sig`;
+    };
+
+    const jwtInitial = makeJwtWithExp("u-1", 10, "initial");
+    const jwtFresh = makeJwtWithExp("u-1", 900, "fresh");
+    const refreshHandler = vi.fn().mockResolvedValue({ status: "refreshed", token: jwtFresh });
+    const unauthorizedHandler = vi.fn();
+
+    RealtimeService.setTokenRefreshHandler(refreshHandler);
+    RealtimeService.setUnauthorizedHandler(unauthorizedHandler);
+
+    const onReconnected = vi.fn();
+    const unsubReconnected = RealtimeService.onReconnected(onReconnected);
+    const unsubRide = RealtimeService.subscribeRideChat(jwtInitial, "tr-exp-retry", () => {});
+
+    await vi.waitFor(() => {
+      expect(mockHub.connection.start).toHaveBeenCalledTimes(1);
+      expect(mockHub.connection.invoke).toHaveBeenCalledWith("JoinRide", "tr-exp-retry");
+    });
+
+    mockHub.connection.invoke.mockClear();
+    onReconnected.mockClear();
+    mockHub.triggerClose();
+
+    // Advance past JWT expiry (10s) and trigger the 15s scheduleRetry timer
+    await vi.advanceTimersByTimeAsync(15_000);
+
+    await vi.waitFor(() => {
+      expect(refreshHandler).toHaveBeenCalledTimes(1);
+      expect(mockHub.connection.start).toHaveBeenCalledTimes(2);
+      expect(mockHub.connection.invoke).toHaveBeenCalledWith("JoinRide", "tr-exp-retry");
+      expect(onReconnected).toHaveBeenCalledTimes(1);
+    });
+
+    const urlOptions = mockHub.withUrl.mock.calls[mockHub.withUrl.mock.calls.length - 1]?.[1] as
+      { accessTokenFactory?: () => string | Promise<string> } | undefined;
+    expect(urlOptions?.accessTokenFactory?.()).toBe(jwtFresh);
+    expect(unauthorizedHandler).not.toHaveBeenCalled();
+
+    unsubRide();
+    unsubReconnected();
+  });
+
+  it("refreshes once after a negotiate 401 failure and recovers connection", async () => {
+    const makeJwtWithExp = (userId: string, expOffsetSec: number, jti: string) => {
+      const exp = Math.floor(Date.now() / 1000) + expOffsetSec;
+      return `hdr.${window.btoa(JSON.stringify({ nameid: userId, exp, jti }))}.sig`;
+    };
+
+    const jwtStale = makeJwtWithExp("u-1", 300, "skewed");
+    const jwtFresh = makeJwtWithExp("u-1", 900, "fresh");
+    const refreshHandler = vi.fn().mockResolvedValue({ status: "refreshed", token: jwtFresh });
+    const unauthorizedHandler = vi.fn();
+
+    RealtimeService.setTokenRefreshHandler(refreshHandler);
+    RealtimeService.setUnauthorizedHandler(unauthorizedHandler);
+
+    mockHub.connection.start.mockRejectedValueOnce(new HttpError("Unauthorized", 401));
+
+    const joinStates: boolean[] = [];
+    const unsubRide = RealtimeService.subscribeRideChat(
+      jwtStale,
+      "tr-401-recover",
+      () => {},
+      (joined) => joinStates.push(joined)
+    );
+
+    await vi.waitFor(() => {
+      expect(refreshHandler).toHaveBeenCalledTimes(1);
+      expect(mockHub.connection.start).toHaveBeenCalledTimes(2);
+      expect(mockHub.connection.invoke).toHaveBeenCalledWith("JoinRide", "tr-401-recover");
+    });
+
+    expect(RealtimeService.getStatus()).toBe("connected");
+    expect(joinStates[joinStates.length - 1]).toBe(true);
+    expect(unauthorizedHandler).not.toHaveBeenCalled();
+
+    unsubRide();
+  });
+
+  it("stops retrying and calls unauthorized handler when refresh returns terminal rejection", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-16T08:00:00Z"));
+
+    const makeJwtWithExp = (userId: string, expOffsetSec: number) => {
+      const exp = Math.floor(Date.now() / 1000) + expOffsetSec;
+      return `hdr.${window.btoa(JSON.stringify({ nameid: userId, exp }))}.sig`;
+    };
+
+    const jwtInitial = makeJwtWithExp("u-1", 5);
+    const refreshHandler = vi.fn().mockResolvedValue({ status: "rejected" });
+    const unauthorizedHandler = vi.fn();
+
+    RealtimeService.setTokenRefreshHandler(refreshHandler);
+    RealtimeService.setUnauthorizedHandler(unauthorizedHandler);
+
+    const unsubNotif = RealtimeService.subscribeNotifications(jwtInitial, () => {});
+    await vi.waitFor(() => {
+      expect(mockHub.connection.start).toHaveBeenCalledTimes(1);
+    });
+
+    mockHub.triggerClose();
+    await vi.advanceTimersByTimeAsync(15_000);
+
+    await vi.waitFor(() => {
+      expect(refreshHandler).toHaveBeenCalledTimes(1);
+      expect(unauthorizedHandler).toHaveBeenCalledTimes(1);
+    });
+
+    expect(RealtimeService.getStatus()).toBe("disconnected");
+    expect(mockHub.connection.start).toHaveBeenCalledTimes(1);
+
+    // Advance further to confirm no additional retry timers are scheduled after terminal rejection
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(refreshHandler).toHaveBeenCalledTimes(1);
+    expect(mockHub.connection.start).toHaveBeenCalledTimes(1);
+
+    unsubNotif();
+  });
+
+  it("preserves retry across transient refresh errors and recovers once refresh succeeds", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-16T08:00:00Z"));
+
+    const makeJwtWithExp = (userId: string, expOffsetSec: number, jti: string) => {
+      const exp = Math.floor(Date.now() / 1000) + expOffsetSec;
+      return `hdr.${window.btoa(JSON.stringify({ nameid: userId, exp, jti }))}.sig`;
+    };
+
+    const jwtExpired = makeJwtWithExp("u-1", -10, "expired");
+    const jwtFresh = makeJwtWithExp("u-1", 900, "fresh");
+    const refreshHandler = vi
+      .fn()
+      .mockResolvedValueOnce({ status: "transient_error" })
+      .mockResolvedValueOnce({ status: "refreshed", token: jwtFresh });
+    const unauthorizedHandler = vi.fn();
+
+    RealtimeService.setTokenRefreshHandler(refreshHandler);
+    RealtimeService.setUnauthorizedHandler(unauthorizedHandler);
+
+    const unsubNotif = RealtimeService.subscribeNotifications(jwtExpired, () => {});
+
+    await vi.waitFor(() => {
+      expect(refreshHandler).toHaveBeenCalledTimes(1);
+      expect(RealtimeService.getStatus()).toBe("disconnected");
+    });
+    expect(unauthorizedHandler).not.toHaveBeenCalled();
+    expect(mockHub.connection.start).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(15_000);
+
+    await vi.waitFor(() => {
+      expect(refreshHandler).toHaveBeenCalledTimes(2);
+      expect(mockHub.connection.start).toHaveBeenCalledTimes(1);
+    });
+    expect(RealtimeService.getStatus()).toBe("connected");
+    expect(unauthorizedHandler).not.toHaveBeenCalled();
+
+    unsubNotif();
+  });
+
+  it("discards in-flight refresh results if session clears or switches user before refresh resolves", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-16T08:00:00Z"));
+
+    const makeJwtWithExp = (userId: string, expOffsetSec: number, jti: string) => {
+      const exp = Math.floor(Date.now() / 1000) + expOffsetSec;
+      return `hdr.${window.btoa(JSON.stringify({ nameid: userId, exp, jti }))}.sig`;
+    };
+
+    const user1ExpiredJwt = makeJwtWithExp("u-1", -10, "u1-exp");
+    const user1FreshJwt = makeJwtWithExp("u-1", 900, "u1-fresh");
+    const user2ValidJwt = makeJwtWithExp("u-2", 900, "u2-valid");
+
+    let resolveFirstRefresh!: (value: { status: "refreshed"; token: string }) => void;
+    const refreshHandler = vi.fn().mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveFirstRefresh = resolve;
+        })
+    );
+    const unauthorizedHandler = vi.fn();
+
+    RealtimeService.setTokenRefreshHandler(refreshHandler);
+    RealtimeService.setUnauthorizedHandler(unauthorizedHandler);
+
+    const unsubNotif = RealtimeService.subscribeNotifications(user1ExpiredJwt, () => {});
+    await vi.waitFor(() => {
+      expect(refreshHandler).toHaveBeenCalledTimes(1);
+    });
+
+    // Logout clears session while refresh is in flight
+    await RealtimeService.ensureConnected("");
+    resolveFirstRefresh({ status: "refreshed", token: user1FreshJwt });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(mockHub.connection.start).not.toHaveBeenCalled();
+    expect(unauthorizedHandler).not.toHaveBeenCalled();
+
+    // User 1 refresh in flight when User 2 logs in: old rejection must not kill User 2 session
+    let resolveSecondRefresh!: (value: { status: "rejected" }) => void;
+    refreshHandler.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveSecondRefresh = resolve;
+        })
+    );
+
+    void RealtimeService.ensureConnected(user1ExpiredJwt);
+    await vi.waitFor(() => {
+      expect(refreshHandler).toHaveBeenCalledTimes(2);
+    });
+
+    const user2Connected = await RealtimeService.ensureConnected(user2ValidJwt);
+    expect(user2Connected).toBe(true);
+    expect(mockHub.connection.start).toHaveBeenCalledTimes(1);
+
+    resolveSecondRefresh({ status: "rejected" });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(RealtimeService.getStatus()).toBe("connected");
+    expect(unauthorizedHandler).not.toHaveBeenCalled();
+    const urlOptions = mockHub.withUrl.mock.calls[mockHub.withUrl.mock.calls.length - 1]?.[1] as
+      { accessTokenFactory?: () => string | Promise<string> } | undefined;
+    expect(urlOptions?.accessTokenFactory?.()).toBe(user2ValidJwt);
+
+    unsubNotif();
+  });
+
+  it("coalesces accessTokenFactory refreshes through single-flight handler when JWT is expired", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-16T08:00:00Z"));
+
+    const makeJwtWithExp = (userId: string, expOffsetSec: number, jti: string) => {
+      const exp = Math.floor(Date.now() / 1000) + expOffsetSec;
+      return `hdr.${window.btoa(JSON.stringify({ nameid: userId, exp, jti }))}.sig`;
+    };
+
+    const jwtInitial = makeJwtWithExp("u-1", 5, "initial");
+    const jwtFresh = makeJwtWithExp("u-1", 900, "fresh");
+    let resolveRefresh!: (value: { status: "refreshed"; token: string }) => void;
+    const refreshHandler = vi.fn(
+      () =>
+        new Promise<{ status: "refreshed"; token: string }>((resolve) => {
+          resolveRefresh = resolve;
+        })
+    );
+
+    RealtimeService.setTokenRefreshHandler(refreshHandler);
+    const unsubNotif = RealtimeService.subscribeNotifications(jwtInitial, () => {});
+
+    await vi.waitFor(() => {
+      expect(mockHub.connection.start).toHaveBeenCalledTimes(1);
+    });
+
+    const urlOptions = mockHub.withUrl.mock.calls[mockHub.withUrl.mock.calls.length - 1]?.[1] as
+      { accessTokenFactory?: () => string | Promise<string> } | undefined;
+
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    const tokenPromise1 = Promise.resolve(urlOptions?.accessTokenFactory?.());
+    const tokenPromise2 = Promise.resolve(urlOptions?.accessTokenFactory?.());
+    expect(refreshHandler).toHaveBeenCalledTimes(1);
+
+    resolveRefresh({ status: "refreshed", token: jwtFresh });
+    await expect(Promise.all([tokenPromise1, tokenPromise2])).resolves.toEqual([
+      jwtFresh,
+      jwtFresh,
+    ]);
+    expect(urlOptions?.accessTokenFactory?.()).toBe(jwtFresh);
+
+    unsubNotif();
   });
 });

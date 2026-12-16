@@ -1,4 +1,5 @@
 import {
+  HttpError,
   HubConnection,
   HubConnectionBuilder,
   HubConnectionState,
@@ -12,7 +13,12 @@ import type {
   RideLocationUpdatedEvent,
 } from "../api/types";
 import { RealtimeHubUrl } from "../configuration";
-import { getUserIdFromToken } from "../helpers/authStorage";
+import { getUserIdFromToken, isJwtExpired } from "../helpers/authStorage";
+import {
+  normalizeTokenRefreshResult,
+  type TokenRefreshHandler,
+  type TokenRefreshResult,
+} from "./BaseService";
 
 export type RealtimeConnectionStatus = "disconnected" | "connecting" | "connected" | "reconnecting";
 
@@ -29,6 +35,23 @@ export const HUB_EVENTS = {
 const RETRY_DELAY_MS = 15_000;
 const RECONNECT_DELAYS_MS = [0, 2000, 5000, 10_000, 30_000];
 
+function isUnauthorizedSignalRError(err: unknown): boolean {
+  if (!err) return false;
+  if (err instanceof HttpError && err.statusCode === 401) {
+    return true;
+  }
+  if (typeof err === "object") {
+    const record = err as { statusCode?: unknown; status?: unknown };
+    if (record.statusCode === 401 || record.status === 401) {
+      return true;
+    }
+  }
+  const message = err instanceof Error ? err.message : typeof err === "string" ? err : "";
+  return /status code ['"]?401['"]?|negotiate ['"]?401['"]?|\bhttp\s+401\b|\b401\s+unauthorized\b|\bunauthorized\b/i.test(
+    message
+  );
+}
+
 class RealtimeServiceImpl {
   private connection: HubConnection | null = null;
   private currentJwt: string | null = null;
@@ -38,6 +61,10 @@ class RealtimeServiceImpl {
   private stopPromise: Promise<void> | null = null;
   private retryTimer: number | null = null;
   private generation = 0;
+  private onTokenRefresh?: TokenRefreshHandler;
+  private onUnauthorized?: () => void;
+  private refreshPromise: Promise<TokenRefreshResult> | null = null;
+  private needsRefreshBeforeConnect = false;
 
   private readonly notificationHandlers = new Set<(notification: NotificationModel) => void>();
   private readonly matchStatusHandlers = new Set<(event: MatchStatusChangedEvent) => void>();
@@ -49,6 +76,15 @@ class RealtimeServiceImpl {
   private readonly rideJoinListeners = new Map<string, Set<(joined: boolean) => void>>();
   private readonly statusListeners = new Set<(status: RealtimeConnectionStatus) => void>();
   private readonly reconnectedListeners = new Set<() => void>();
+
+  setTokenRefreshHandler(handler?: TokenRefreshHandler): void {
+    this.onTokenRefresh = handler;
+    this.refreshPromise = null;
+  }
+
+  setUnauthorizedHandler(handler?: () => void): void {
+    this.onUnauthorized = handler;
+  }
 
   getStatus(): RealtimeConnectionStatus {
     return this.status;
@@ -181,17 +217,23 @@ class RealtimeServiceImpl {
 
   async ensureConnected(jwt: string): Promise<boolean> {
     if (!jwt) {
+      this.currentJwt = null;
+      this.currentUserId = null;
+      this.needsRefreshBeforeConnect = false;
       await this.stopConnection();
       return false;
     }
 
     const userId = getUserIdFromToken(jwt);
     const userChanged = this.currentUserId !== null && userId !== this.currentUserId;
+    if (jwt !== this.currentJwt) {
+      this.needsRefreshBeforeConnect = false;
+    }
     this.currentJwt = jwt;
     this.currentUserId = userId;
 
     let pendingStop: Promise<void> | null = null;
-    if (userChanged && (this.connection || this.stopPromise)) {
+    if (userChanged && (this.connection || this.stopPromise || this.startPromise)) {
       pendingStop = this.stopConnection();
     } else if (this.stopPromise) {
       pendingStop = this.stopPromise;
@@ -218,11 +260,7 @@ class RealtimeServiceImpl {
 
     this.clearRetryTimer();
     const activeGeneration = ++this.generation;
-    const connection = this.buildConnection();
-    this.connection = connection;
-    this.setStatus("connecting");
-
-    const promise = this.startConnection(connection, activeGeneration);
+    const promise = this.connectWithGeneration(activeGeneration);
     this.startPromise = promise;
     return promise.finally(() => {
       if (this.startPromise === promise) {
@@ -231,9 +269,48 @@ class RealtimeServiceImpl {
     });
   }
 
+  private async connectWithGeneration(activeGeneration: number): Promise<boolean> {
+    this.setStatus("connecting");
+
+    if (this.shouldRefreshBeforeConnect()) {
+      const refreshResult = await this.runSingleFlightRefresh();
+      if (
+        activeGeneration !== this.generation ||
+        !this.hasActiveSubscribers() ||
+        !this.currentJwt
+      ) {
+        return false;
+      }
+      if (refreshResult.status === "aborted") {
+        if (activeGeneration === this.generation && !this.connection) {
+          this.setStatus("disconnected");
+        }
+        return false;
+      }
+      if (refreshResult.status === "rejected") {
+        this.handleTerminalAuthRejection(activeGeneration);
+        return false;
+      }
+      if (refreshResult.status === "transient_error") {
+        this.setStatus("disconnected");
+        this.scheduleRetry(activeGeneration);
+        return false;
+      }
+    }
+
+    if (activeGeneration !== this.generation || !this.hasActiveSubscribers() || !this.currentJwt) {
+      return false;
+    }
+
+    const connection = this.buildConnection();
+    this.connection = connection;
+    return this.startConnection(connection, activeGeneration, true);
+  }
+
   private async startConnection(
     connection: HubConnection,
-    activeGeneration: number
+    activeGeneration: number,
+    allow401RefreshRetry = true
   ): Promise<boolean> {
     try {
       await connection.start();
@@ -241,16 +318,53 @@ class RealtimeServiceImpl {
         await connection.stop().catch(() => {});
         return false;
       }
+      this.needsRefreshBeforeConnect = false;
       this.setStatus("connected");
       return true;
-    } catch {
-      if (activeGeneration === this.generation) {
-        if (this.connection === connection) {
-          this.connection = null;
-        }
-        this.setStatus("disconnected");
-        this.scheduleRetry(activeGeneration);
+    } catch (err) {
+      if (activeGeneration !== this.generation) {
+        return false;
       }
+      if (this.connection === connection) {
+        this.connection = null;
+      }
+
+      if (isUnauthorizedSignalRError(err) && this.onTokenRefresh) {
+        this.needsRefreshBeforeConnect = true;
+        if (allow401RefreshRetry && this.hasActiveSubscribers() && this.currentJwt) {
+          const previousJwt = this.currentJwt;
+          const refreshResult = await this.runSingleFlightRefresh();
+          if (
+            activeGeneration !== this.generation ||
+            !this.hasActiveSubscribers() ||
+            !this.currentJwt
+          ) {
+            return false;
+          }
+          if (refreshResult.status === "aborted") {
+            if (activeGeneration === this.generation && !this.connection) {
+              this.setStatus("disconnected");
+            }
+            return false;
+          }
+          if (refreshResult.status === "rejected") {
+            this.handleTerminalAuthRejection(activeGeneration);
+            return false;
+          }
+          if (
+            refreshResult.status === "refreshed" &&
+            this.currentJwt &&
+            this.currentJwt !== previousJwt
+          ) {
+            const nextConnection = this.buildConnection();
+            this.connection = nextConnection;
+            return this.startConnection(nextConnection, activeGeneration, false);
+          }
+        }
+      }
+
+      this.setStatus("disconnected");
+      this.scheduleRetry(activeGeneration);
       return false;
     }
   }
@@ -266,6 +380,10 @@ class RealtimeServiceImpl {
     this.rideJoinListeners.clear();
     this.statusListeners.clear();
     this.reconnectedListeners.clear();
+    this.onTokenRefresh = undefined;
+    this.onUnauthorized = undefined;
+    this.refreshPromise = null;
+    this.needsRefreshBeforeConnect = false;
     this.currentJwt = null;
     this.currentUserId = null;
     await this.stopConnection();
@@ -325,7 +443,12 @@ class RealtimeServiceImpl {
   private buildConnection(): HubConnection {
     const connection = new HubConnectionBuilder()
       .withUrl(RealtimeHubUrl, {
-        accessTokenFactory: () => this.currentJwt ?? "",
+        accessTokenFactory: () => {
+          if (this.shouldRefreshBeforeConnect()) {
+            return this.resolveAccessTokenForFactory();
+          }
+          return this.currentJwt ?? "";
+        },
       })
       .withAutomaticReconnect(RECONNECT_DELAYS_MS)
       .configureLogging(LogLevel.None)
@@ -387,10 +510,13 @@ class RealtimeServiceImpl {
       });
     });
 
-    connection.onclose(() => {
+    connection.onclose((error) => {
       if (this.connection !== connection) return;
       this.connection = null;
       this.resetAllRideJoinStates();
+      if (isUnauthorizedSignalRError(error)) {
+        this.needsRefreshBeforeConnect = true;
+      }
       this.setStatus("disconnected");
       this.scheduleRetry(this.generation);
     });
@@ -444,6 +570,118 @@ class RealtimeServiceImpl {
     }
   }
 
+  private shouldRefreshBeforeConnect(): boolean {
+    return Boolean(
+      this.onTokenRefresh &&
+      this.currentJwt &&
+      (this.needsRefreshBeforeConnect || isJwtExpired(this.currentJwt))
+    );
+  }
+
+  private async runSingleFlightRefresh(): Promise<TokenRefreshResult> {
+    if (!this.onTokenRefresh) {
+      return { status: "rejected" };
+    }
+    if (!this.refreshPromise) {
+      const startGeneration = this.generation;
+      const startedForJwt = this.currentJwt;
+      const startedForUserId = this.currentUserId;
+      const promise = (async (): Promise<TokenRefreshResult> => {
+        try {
+          const normalized = normalizeTokenRefreshResult(await this.onTokenRefresh!());
+          if (
+            startGeneration !== this.generation ||
+            !this.currentJwt ||
+            !this.hasActiveSubscribers()
+          ) {
+            return { status: "aborted" };
+          }
+
+          const currentUserId = getUserIdFromToken(this.currentJwt);
+          if (startedForUserId !== null && currentUserId !== startedForUserId) {
+            return { status: "aborted" };
+          }
+
+          if (normalized.status === "refreshed") {
+            const refreshedUserId = getUserIdFromToken(normalized.token);
+            if (
+              startedForUserId !== null &&
+              refreshedUserId !== null &&
+              refreshedUserId !== startedForUserId
+            ) {
+              return { status: "aborted" };
+            }
+            if (
+              this.currentJwt === startedForJwt ||
+              isJwtExpired(this.currentJwt) ||
+              this.needsRefreshBeforeConnect
+            ) {
+              this.currentJwt = normalized.token;
+              this.currentUserId = refreshedUserId ?? currentUserId;
+              this.needsRefreshBeforeConnect = false;
+            }
+            return normalized;
+          }
+
+          if (
+            normalized.status === "rejected" &&
+            this.currentJwt !== startedForJwt &&
+            !isJwtExpired(this.currentJwt)
+          ) {
+            return { status: "aborted" };
+          }
+
+          return normalized;
+        } catch {
+          if (
+            startGeneration !== this.generation ||
+            !this.currentJwt ||
+            !this.hasActiveSubscribers()
+          ) {
+            return { status: "aborted" };
+          }
+          return { status: "transient_error" };
+        }
+      })().finally(() => {
+        if (this.refreshPromise === promise) {
+          this.refreshPromise = null;
+        }
+      });
+      this.refreshPromise = promise;
+    }
+    return this.refreshPromise;
+  }
+
+  private async resolveAccessTokenForFactory(): Promise<string> {
+    const activeGeneration = this.generation;
+    const result = await this.runSingleFlightRefresh();
+    if (activeGeneration !== this.generation || !this.hasActiveSubscribers()) {
+      return "";
+    }
+    if (result.status === "refreshed") {
+      return result.token;
+    }
+    if (result.status === "rejected") {
+      this.handleTerminalAuthRejection(activeGeneration);
+      return "";
+    }
+    if (result.status === "aborted") {
+      return "";
+    }
+    return this.currentJwt ?? "";
+  }
+
+  private handleTerminalAuthRejection(expectedGeneration: number): void {
+    if (expectedGeneration !== this.generation) {
+      return;
+    }
+    this.needsRefreshBeforeConnect = false;
+    this.currentJwt = null;
+    this.currentUserId = null;
+    void this.stopConnection();
+    this.onUnauthorized?.();
+  }
+
   private scheduleRetry(activeGeneration: number): void {
     if (
       typeof window === "undefined" ||
@@ -456,6 +694,17 @@ class RealtimeServiceImpl {
 
     this.retryTimer = window.setTimeout(() => {
       this.retryTimer = null;
+      void this.executeRetry(activeGeneration);
+    }, RETRY_DELAY_MS);
+  }
+
+  private async executeRetry(activeGeneration: number): Promise<void> {
+    if (activeGeneration !== this.generation || !this.hasActiveSubscribers() || !this.currentJwt) {
+      return;
+    }
+
+    if (this.shouldRefreshBeforeConnect()) {
+      const refreshResult = await this.runSingleFlightRefresh();
       if (
         activeGeneration !== this.generation ||
         !this.hasActiveSubscribers() ||
@@ -463,23 +712,35 @@ class RealtimeServiceImpl {
       ) {
         return;
       }
-      const connectPromise = this.ensureConnected(this.currentJwt);
-      const retryGeneration = this.generation;
-      void connectPromise.then(async (connected) => {
-        if (!connected || retryGeneration !== this.generation) {
-          return;
-        }
-        if (this.connection) {
-          await this.rejoinActiveRides(this.connection, retryGeneration);
-        }
-        if (retryGeneration !== this.generation) {
-          return;
-        }
-        for (const listener of Array.from(this.reconnectedListeners)) {
-          listener();
-        }
-      });
-    }, RETRY_DELAY_MS);
+      if (refreshResult.status === "aborted") {
+        return;
+      }
+      if (refreshResult.status === "rejected") {
+        this.handleTerminalAuthRejection(activeGeneration);
+        return;
+      }
+      if (refreshResult.status === "transient_error") {
+        this.setStatus("disconnected");
+        this.scheduleRetry(activeGeneration);
+        return;
+      }
+    }
+
+    const connectPromise = this.ensureConnected(this.currentJwt);
+    const retryGeneration = this.generation;
+    const connected = await connectPromise;
+    if (!connected || retryGeneration !== this.generation) {
+      return;
+    }
+    if (this.connection) {
+      await this.rejoinActiveRides(this.connection, retryGeneration);
+    }
+    if (retryGeneration !== this.generation) {
+      return;
+    }
+    for (const listener of Array.from(this.reconnectedListeners)) {
+      listener();
+    }
   }
 
   private async awaitStop(stopPromise: Promise<void>): Promise<boolean> {

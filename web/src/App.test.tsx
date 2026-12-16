@@ -7,6 +7,7 @@ import App from "./App";
 import { clearAuthState, EMPTY_AUTH, loadAuthState, saveAuthState } from "./helpers/authStorage";
 import { AccountService } from "./services/AccountService";
 import { BaseService } from "./services/BaseService";
+import { RealtimeService } from "./services/RealtimeService";
 
 vi.mock("./services/BaseService", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./services/BaseService")>();
@@ -55,7 +56,8 @@ beforeEach(() => {
   });
 });
 
-afterEach(() => {
+afterEach(async () => {
+  await RealtimeService.reset();
   clearAuthState();
   vi.restoreAllMocks();
 });
@@ -324,4 +326,102 @@ test("discards in-flight token refresh result when session is replaced by a new 
   });
 
   expect(loadAuthState()).toEqual(EMPTY_AUTH);
+});
+
+test("wires RealtimeService refresh and unauthorized handlers with single-flight recovery and clears auth on terminal rejection", async () => {
+  const expiredExp = Math.floor(Date.now() / 1000) - 60;
+  const validExp = Math.floor(Date.now() / 1000) + 900;
+  const expiredJwt = `hdr.${window.btoa(JSON.stringify({ nameid: "user-1", exp: expiredExp }))}.sig`;
+  const freshJwt = `hdr.${window.btoa(JSON.stringify({ nameid: "user-1", exp: validExp }))}.sig`;
+
+  saveAuthState(
+    {
+      token: expiredJwt,
+      refreshToken: "valid-rt",
+      firstname: "Mari",
+      lastname: "Tamm",
+    },
+    true
+  );
+
+  const setRtRefreshSpy = vi.spyOn(RealtimeService, "setTokenRefreshHandler");
+  const setRtUnauthorizedSpy = vi.spyOn(RealtimeService, "setUnauthorizedHandler");
+
+  let resolveRefresh!: (value: Awaited<ReturnType<typeof AccountService.refreshToken>>) => void;
+  const refreshSpy = vi.spyOn(AccountService, "refreshToken").mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        resolveRefresh = resolve;
+      })
+  );
+
+  const { unmount } = render(
+    <MemoryRouter>
+      <App />
+    </MemoryRouter>
+  );
+
+  expect(await screen.findByRole("main")).toBeInTheDocument();
+
+  const baseRefreshHandler =
+    mockedSetTokenRefreshHandler.mock.calls[
+      mockedSetTokenRefreshHandler.mock.calls.length - 1
+    ]?.[0];
+  const rtRefreshHandler = setRtRefreshSpy.mock.calls[setRtRefreshSpy.mock.calls.length - 1]?.[0];
+  const rtUnauthorizedHandler =
+    setRtUnauthorizedSpy.mock.calls[setRtUnauthorizedSpy.mock.calls.length - 1]?.[0];
+
+  expect(baseRefreshHandler).toBeDefined();
+  expect(rtRefreshHandler).toBeDefined();
+  expect(rtUnauthorizedHandler).toBeDefined();
+
+  // Concurrent BaseService and RealtimeService refresh attempts share one in-flight AccountService.refreshToken call
+  const pBase = baseRefreshHandler!();
+  const pRt = rtRefreshHandler!();
+  await waitFor(() => expect(refreshSpy).toHaveBeenCalledTimes(1));
+
+  await act(async () => {
+    resolveRefresh({
+      ok: true,
+      statusCode: 200,
+      data: {
+        token: freshJwt,
+        refreshToken: "rotated-rt",
+        expiresAt: "2026-12-16T12:00:00Z",
+        userId: "user-1",
+        firstName: "Mari",
+        lastName: "Tamm",
+        roles: [],
+      },
+    });
+    await expect(Promise.all([pBase, pRt])).resolves.toEqual([
+      { status: "refreshed", token: freshJwt },
+      { status: "refreshed", token: freshJwt },
+    ]);
+  });
+
+  expect(loadAuthState()).toMatchObject({
+    token: freshJwt,
+    refreshToken: "rotated-rt",
+  });
+
+  // Terminal rejection from RealtimeService refresh flow clears auth state via registered unauthorized handler
+  refreshSpy.mockResolvedValueOnce({
+    ok: false,
+    statusCode: 401,
+    messages: ["Invalid refresh token"],
+  });
+  await expect(rtRefreshHandler!()).resolves.toEqual({ status: "rejected" });
+
+  act(() => {
+    rtUnauthorizedHandler!();
+  });
+
+  expect(loadAuthState()).toEqual(EMPTY_AUTH);
+  expect(screen.queryByRole("button", { name: /Kasutaja menüü/i })).not.toBeInTheDocument();
+  expect(screen.getAllByRole("link", { name: /Logi sisse/i }).length).toBeGreaterThan(0);
+
+  unmount();
+  expect(setRtRefreshSpy).toHaveBeenLastCalledWith(undefined);
+  expect(setRtUnauthorizedSpy).toHaveBeenLastCalledWith(undefined);
 });
