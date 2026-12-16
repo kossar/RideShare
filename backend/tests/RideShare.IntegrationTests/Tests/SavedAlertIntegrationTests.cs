@@ -17,6 +17,7 @@ using RideShare.Application.Common;
 using RideShare.Application.DTOs.Ad;
 using RideShare.Application.DTOs.Alert;
 using RideShare.Application.DTOs.Common;
+using RideShare.Application.DTOs.Device;
 using RideShare.Application.DTOs.Identity;
 using RideShare.Application.DTOs.Location;
 using RideShare.Application.DTOs.Notification;
@@ -26,6 +27,7 @@ using RideShare.Application.DTOs.TransportOffer;
 using RideShare.Application.DTOs.Vehicle;
 using RideShare.Application.Interfaces;
 using RideShare.Domain.Entities;
+using RideShare.Domain.Enums;
 using RideShare.Domain.Identity;
 using RideShare.Infrastructure.Persistence;
 using RideShare.Infrastructure.Repositories;
@@ -49,6 +51,17 @@ public class SavedAlertIntegrationTests : IClassFixture<RideShareWebApplicationF
         public ConcurrentQueue<EmailMessage> Sent { get; } = new();
 
         public Task SendAsync(EmailMessage message, CancellationToken cancellationToken = default)
+        {
+            Sent.Enqueue(message);
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class RecordingPushNotificationSender : IPushNotificationSender
+    {
+        public ConcurrentQueue<PushNotificationMessage> Sent { get; } = new();
+
+        public Task SendAsync(PushNotificationMessage message, CancellationToken cancellationToken = default)
         {
             Sent.Enqueue(message);
             return Task.CompletedTask;
@@ -1372,6 +1385,196 @@ public class SavedAlertIntegrationTests : IClassFixture<RideShareWebApplicationF
         alertEmails.Where(e => e.ToEmail == overBudgetEmail).Should().BeEmpty();
         alertEmails.Where(e => e.ToEmail == reverseEmail).Should().BeEmpty();
         alertEmails.Where(e => e.ToEmail == outWindowEmail).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task CreatingMatchingRide_ExcludesAdminLockedSubscribers_UntilUnlocked_AndAllowsExpiredOrDisabledLockout()
+    {
+        var emailRecorder = new RecordingEmailSender();
+        var pushRecorder = new RecordingPushNotificationSender();
+        using var factory = _baseFactory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("test_database_name", Guid.NewGuid().ToString());
+            builder.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<IEmailSender>();
+                services.AddSingleton<IEmailSender>(emailRecorder);
+                services.RemoveAll<IPushNotificationSender>();
+                services.AddSingleton<IPushNotificationSender>(pushRecorder);
+            });
+        });
+
+        using var poster = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var adminClient = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var lockedSub = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var expiredLockSub = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var lockoutDisabledSub = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var activeSub = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        var posterEmail = $"lck-poster-{Guid.NewGuid():N}@rideshare.ee";
+        var adminEmail = $"lck-admin-{Guid.NewGuid():N}@rideshare.ee";
+        var lockedSubEmail = $"lck-sub-{Guid.NewGuid():N}@rideshare.ee";
+        var expiredSubEmail = $"lck-exp-{Guid.NewGuid():N}@rideshare.ee";
+        var disabledSubEmail = $"lck-dis-{Guid.NewGuid():N}@rideshare.ee";
+        var activeSubEmail = $"lck-act-{Guid.NewGuid():N}@rideshare.ee";
+
+        poster.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer", await RegisterAsync(factory, poster, posterEmail, "Poster", "Driver"));
+        await RegisterAsync(factory, adminClient, adminEmail, "Admin", "Mod");
+        lockedSub.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer", await RegisterAsync(factory, lockedSub, lockedSubEmail, "Locked", "Sub"));
+        expiredLockSub.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer", await RegisterAsync(factory, expiredLockSub, expiredSubEmail, "Expired", "Sub"));
+        lockoutDisabledSub.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer", await RegisterAsync(factory, lockoutDisabledSub, disabledSubEmail, "Disabled", "Sub"));
+        activeSub.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer", await RegisterAsync(factory, activeSub, activeSubEmail, "Active", "Sub"));
+
+        Guid lockedSubId, expiredSubId, disabledSubId, activeSubId;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<Role>>();
+            if (!await roleManager.RoleExistsAsync("Admin"))
+            {
+                await roleManager.CreateAsync(new Role { Name = "Admin", DisplayName = "Admin" });
+            }
+
+            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<User>>();
+            var adminUser = await userManager.FindByEmailAsync(adminEmail);
+            await userManager.AddToRoleAsync(adminUser!, "Admin");
+
+            lockedSubId = (await userManager.FindByEmailAsync(lockedSubEmail))!.Id;
+            expiredSubId = (await userManager.FindByEmailAsync(expiredSubEmail))!.Id;
+            disabledSubId = (await userManager.FindByEmailAsync(disabledSubEmail))!.Id;
+            activeSubId = (await userManager.FindByEmailAsync(activeSubEmail))!.Id;
+
+            var expiredUser = await userManager.FindByIdAsync(expiredSubId.ToString());
+            expiredUser!.LockoutEnabled = true;
+            expiredUser.LockoutEnd = DateTimeOffset.UtcNow.AddHours(-1);
+            await userManager.UpdateAsync(expiredUser);
+
+            var disabledUser = await userManager.FindByIdAsync(disabledSubId.ToString());
+            disabledUser!.LockoutEnabled = false;
+            disabledUser.LockoutEnd = DateTimeOffset.UtcNow.AddDays(1);
+            await userManager.UpdateAsync(disabledUser);
+        }
+
+        var adminJwt = await (await adminClient.PostAsJsonAsync("api/v1/Account/Login", new Login
+        {
+            Email = adminEmail,
+            Password = "Password1!"
+        })).Content.ReadFromJsonAsync<JwtResponse>();
+        adminClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", adminJwt!.Token);
+
+        var tag = Guid.NewGuid().ToString("N")[..6];
+        var origin = $"Tallinn-{tag}";
+        var dest = $"Tartu-{tag}";
+
+        foreach (var (client, idx) in new[] { (lockedSub, 1), (expiredLockSub, 2), (lockoutDisabledSub, 3), (activeSub, 4) })
+        {
+            (await client.PostAsJsonAsync("api/v1/Alerts", new CreateSavedAlertRequest
+            {
+                AdType = "Any",
+                OriginCity = origin,
+                DestinationCity = dest
+            })).StatusCode.Should().Be(HttpStatusCode.Created);
+
+            (await client.PostAsJsonAsync("api/v1/Devices", new RegisterDeviceRequest
+            {
+                Platform = "Android",
+                PushToken = $"alert-lock-token-{idx}-{tag}"
+            })).StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        // Admin locks lockedSub; their SavedAlert remains active in DB, but must not trigger notifications
+        (await adminClient.PostAsync($"api/v1/Admin/users/{lockedSubId}/lock", null))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var departure = DateTime.UtcNow.Date.AddDays(3).AddHours(10);
+        var offerResp = await poster.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = origin, Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = dest, Address = "Riia 1" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "101LCK" },
+            AvailableSeatCount = 3,
+            Price = 12m,
+            AcceptedPaymentMethods = ["Cash"],
+            IsAd = true,
+            StartAt = departure
+        });
+        offerResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var createdOffer = (await offerResp.Content.ReadFromJsonAsync<TransportOfferModel>())!;
+
+        var needResp = await poster.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = origin, Address = "Viru 2" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = dest, Address = "Riia 2" },
+            PersonCount = 1,
+            Price = 10m,
+            IsAd = true,
+            StartAt = departure.AddHours(2)
+        });
+        needResp.StatusCode.Should().Be(HttpStatusCode.Created);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var lockedNotifs = await db.Notifications.AsNoTracking()
+                .Where(n => n.UserId == lockedSubId && n.Type == ENotificationType.AlertMatched)
+                .ToListAsync();
+            lockedNotifs.Should().BeEmpty();
+
+            foreach (var eligibleId in new[] { expiredSubId, disabledSubId, activeSubId })
+            {
+                var notifs = await db.Notifications.AsNoTracking()
+                    .Where(n => n.UserId == eligibleId && n.Type == ENotificationType.AlertMatched)
+                    .ToListAsync();
+                notifs.Should().HaveCount(2);
+            }
+        }
+
+        var alertEmails = emailRecorder.Sent
+            .Where(e => !e.Body.Contains("/identity/confirm-email?", StringComparison.Ordinal))
+            .ToList();
+        alertEmails.Where(e => e.ToEmail == lockedSubEmail).Should().BeEmpty();
+        alertEmails.Where(e => e.ToEmail == expiredSubEmail).Should().HaveCount(2);
+        alertEmails.Where(e => e.ToEmail == disabledSubEmail).Should().HaveCount(2);
+        alertEmails.Where(e => e.ToEmail == activeSubEmail).Should().HaveCount(2);
+
+        pushRecorder.Sent.Where(p => p.UserId == lockedSubId).Should().BeEmpty();
+        pushRecorder.Sent.Where(p => p.UserId == activeSubId).Should().HaveCount(2);
+
+        // Unlocking restores eligibility for subsequent matching rides
+        (await adminClient.PostAsync($"api/v1/Admin/users/{lockedSubId}/unlock", null))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var secondOfferResp = await poster.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = origin, Address = "Viru 3" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = dest, Address = "Riia 3" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "202LCK" },
+            AvailableSeatCount = 2,
+            Price = 11m,
+            AcceptedPaymentMethods = ["Cash"],
+            IsAd = true,
+            StartAt = departure.AddDays(1)
+        });
+        secondOfferResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var secondOffer = (await secondOfferResp.Content.ReadFromJsonAsync<TransportOfferModel>())!;
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var lockedNotifsAfterUnlock = await db.Notifications.AsNoTracking()
+                .Where(n => n.UserId == lockedSubId && n.Type == ENotificationType.AlertMatched)
+                .ToListAsync();
+            lockedNotifsAfterUnlock.Should().ContainSingle(n =>
+                n.LinkUrl == $"/transportoffers/{secondOffer.Id}");
+        }
+
+        emailRecorder.Sent
+            .Where(e => e.ToEmail == lockedSubEmail && !e.Body.Contains("/identity/confirm-email?", StringComparison.Ordinal))
+            .Should().ContainSingle();
     }
 
     private sealed class AlertQueryTracker
