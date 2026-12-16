@@ -1,4 +1,6 @@
+using System.Reflection;
 using FluentAssertions;
+using RideShare.Application.Common;
 using RideShare.Application.DTOs.Ad;
 using RideShare.Application.DTOs.Identity;
 using RideShare.Application.DTOs.Location;
@@ -755,5 +757,81 @@ public class ValidatorTests
             DestLat = 58.3780,
             DestLng = 26.7290
         }).IsValid.Should().BeTrue();
+    }
+
+    [Fact]
+    public void AdFilterParams_AllPropertiesDeclareCamelCaseQueryParamName()
+    {
+        var props = typeof(AdFilterParams).GetProperties(BindingFlags.Public | BindingFlags.Instance);
+        props.Should().HaveCount(24);
+
+        foreach (var prop in props)
+        {
+            var attr = prop.GetCustomAttribute<QueryParamNameAttribute>();
+            attr.Should().NotBeNull($"{prop.Name} must declare [QueryParamName]");
+            var expectedCamelCase = char.ToLowerInvariant(prop.Name[0]) + prop.Name[1..];
+            attr!.Name.Should().Be(expectedCamelCase, $"{prop.Name} QueryParamName must be camelCase");
+        }
+    }
+
+    [Fact]
+    public void AdFilterParamsValidator_UsesCamelCasePropertyNamesForAllFieldErrors()
+    {
+        var validator = new AdFilterParamsValidator();
+
+        validator.Validate(new AdFilterParams { OriginCity = new string('a', 129) })
+            .Errors.Should().Contain(e => e.PropertyName == "originCity");
+
+        validator.Validate(new AdFilterParams { DestinationCity = new string('a', 129) })
+            .Errors.Should().Contain(e => e.PropertyName == "destinationCity");
+
+        validator.Validate(new AdFilterParams { MaxPrice = -1m })
+            .Errors.Should().Contain(e => e.PropertyName == "maxPrice");
+
+        validator.Validate(new AdFilterParams { MinSeats = 0 })
+            .Errors.Should().Contain(e => e.PropertyName == "minSeats");
+
+        ApiDateInput unspecifiedDate = new DateTime(2026, 12, 20, 10, 0, 0, DateTimeKind.Unspecified);
+        validator.Validate(new AdFilterParams { FromDate = unspecifiedDate })
+            .Errors.Should().Contain(e => e.PropertyName == "fromDate");
+
+        validator.Validate(new AdFilterParams { ToDate = unspecifiedDate })
+            .Errors.Should().Contain(e => e.PropertyName == "toDate");
+
+        validator.Validate(new AdFilterParams { OriginLat = 91.0, OriginLng = 24.0 })
+            .Errors.Should().Contain(e => e.PropertyName == "originLat");
+
+        validator.Validate(new AdFilterParams { OriginLat = 59.0, OriginLng = 181.0 })
+            .Errors.Should().Contain(e => e.PropertyName == "originLng");
+
+        validator.Validate(new AdFilterParams { DestLat = -91.0, DestLng = 26.0 })
+            .Errors.Should().Contain(e => e.PropertyName == "destLat");
+
+        validator.Validate(new AdFilterParams { DestLat = 58.0, DestLng = -181.0 })
+            .Errors.Should().Contain(e => e.PropertyName == "destLng");
+
+        validator.Validate(new AdFilterParams { MaxDetourKm = 0.5 })
+            .Errors.Should().Contain(e => e.PropertyName == "maxDetourKm");
+
+        validator.Validate(new AdFilterParams { SortBy = "invalid" })
+            .Errors.Should().Contain(e => e.PropertyName == "sortBy");
+
+        validator.Validate(new AdFilterParams { LuggageSize = "Invalid" })
+            .Errors.Should().Contain(e => e.PropertyName == "luggageSize");
+
+        validator.Validate(new AdFilterParams { PaymentMethod = "Crypto" })
+            .Errors.Should().Contain(e => e.PropertyName == "paymentMethod");
+
+        validator.Validate(new AdFilterParams { MinRating = 0.5 })
+            .Errors.Should().Contain(e => e.PropertyName == "minRating");
+
+        validator.Validate(new AdFilterParams { MinRating = double.NaN })
+            .Errors.Should().Contain(e => e.PropertyName == "minRating");
+
+        validator.Validate(new AdFilterParams { UtcOffsetMinutes = -721 })
+            .Errors.Should().Contain(e => e.PropertyName == "utcOffsetMinutes");
+
+        validator.Validate(new AdFilterParams { DepartureWindows = ["Midnight"] })
+            .Errors.Should().Contain(e => e.PropertyName == "departureWindows[0]");
     }
 }

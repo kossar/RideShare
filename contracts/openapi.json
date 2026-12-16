@@ -3784,21 +3784,21 @@
             }
           },
           {
-            "name": "OriginCity",
+            "name": "originCity",
             "in": "query",
             "schema": {
               "type": "string"
             }
           },
           {
-            "name": "DestinationCity",
+            "name": "destinationCity",
             "in": "query",
             "schema": {
               "type": "string"
             }
           },
           {
-            "name": "FromDate",
+            "name": "fromDate",
             "in": "query",
             "schema": {
               "type": "string",
@@ -3806,7 +3806,7 @@
             }
           },
           {
-            "name": "ToDate",
+            "name": "toDate",
             "in": "query",
             "schema": {
               "type": "string",
@@ -3814,7 +3814,7 @@
             }
           },
           {
-            "name": "MaxPrice",
+            "name": "maxPrice",
             "in": "query",
             "schema": {
               "type": "number",
@@ -3822,7 +3822,7 @@
             }
           },
           {
-            "name": "MinSeats",
+            "name": "minSeats",
             "in": "query",
             "schema": {
               "type": "integer",
@@ -3830,7 +3830,7 @@
             }
           },
           {
-            "name": "SortBy",
+            "name": "sortBy",
             "in": "query",
             "schema": {
               "enum": [
@@ -3843,7 +3843,7 @@
             }
           },
           {
-            "name": "OriginLat",
+            "name": "originLat",
             "in": "query",
             "schema": {
               "type": "number",
@@ -3851,7 +3851,7 @@
             }
           },
           {
-            "name": "OriginLng",
+            "name": "originLng",
             "in": "query",
             "schema": {
               "type": "number",
@@ -3859,7 +3859,7 @@
             }
           },
           {
-            "name": "DestLat",
+            "name": "destLat",
             "in": "query",
             "schema": {
               "type": "number",
@@ -3867,7 +3867,7 @@
             }
           },
           {
-            "name": "DestLng",
+            "name": "destLng",
             "in": "query",
             "schema": {
               "type": "number",
@@ -3875,7 +3875,7 @@
             }
           },
           {
-            "name": "MaxDetourKm",
+            "name": "maxDetourKm",
             "in": "query",
             "schema": {
               "type": "number",
@@ -3883,7 +3883,7 @@
             }
           },
           {
-            "name": "LuggageSize",
+            "name": "luggageSize",
             "in": "query",
             "schema": {
               "enum": [
@@ -3896,7 +3896,7 @@
             }
           },
           {
-            "name": "PaymentMethod",
+            "name": "paymentMethod",
             "in": "query",
             "schema": {
               "enum": [
@@ -3907,42 +3907,42 @@
             }
           },
           {
-            "name": "PetsAllowed",
+            "name": "petsAllowed",
             "in": "query",
             "schema": {
               "type": "boolean"
             }
           },
           {
-            "name": "SmokingAllowed",
+            "name": "smokingAllowed",
             "in": "query",
             "schema": {
               "type": "boolean"
             }
           },
           {
-            "name": "FlexiblePickup",
+            "name": "flexiblePickup",
             "in": "query",
             "schema": {
               "type": "boolean"
             }
           },
           {
-            "name": "InstantBookOnly",
+            "name": "instantBookOnly",
             "in": "query",
             "schema": {
               "type": "boolean"
             }
           },
           {
-            "name": "IncludeFull",
+            "name": "includeFull",
             "in": "query",
             "schema": {
               "type": "boolean"
             }
           },
           {
-            "name": "MinRating",
+            "name": "minRating",
             "in": "query",
             "schema": {
               "type": "number",
@@ -3950,21 +3950,21 @@
             }
           },
           {
-            "name": "VerifiedEmailOnly",
+            "name": "verifiedEmailOnly",
             "in": "query",
             "schema": {
               "type": "boolean"
             }
           },
           {
-            "name": "VerifiedOnly",
+            "name": "verifiedOnly",
             "in": "query",
             "schema": {
               "type": "boolean"
             }
           },
           {
-            "name": "DepartureWindows",
+            "name": "departureWindows",
             "in": "query",
             "schema": {
               "type": "array",
@@ -3980,7 +3980,7 @@
             }
           },
           {
-            "name": "UtcOffsetMinutes",
+            "name": "utcOffsetMinutes",
             "in": "query",
             "schema": {
               "type": "integer",
@@ -4658,21 +4658,21 @@
             }
           },
           {
-            "name": "OriginCity",
+            "name": "originCity",
             "in": "query",
             "schema": {
               "type": "string"
             }
           },
           {
-            "name": "DestinationCity",
+            "name": "destinationCity",
             "in": "query",
             "schema": {
               "type": "string"
             }
           },
           {
-            "name": "FromDate",
+            "name": "fromDate",
             "in": "query",
             "schema": {
               "type": "string",
@@ -4680,7 +4680,7 @@
             }
           },
           {
-            "name": "ToDate",
+            "name": "toDate",
             "in": "query",
             "schema": {
               "type": "string",
@@ -4688,7 +4688,7 @@
             }
           },
           {
-            "name": "MaxPrice",
+            "name": "maxPrice",
             "in": "query",
             "schema": {
               "type": "number",
@@ -4696,7 +4696,7 @@
             }
           },
           {
-            "name": "MinSeats",
+            "name": "minSeats",
             "in": "query",
             "schema": {
               "type": "integer",
@@ -4704,7 +4704,7 @@
             }
           },
           {
-            "name": "SortBy",
+            "name": "sortBy",
             "in": "query",
             "schema": {
               "enum": [
@@ -4717,7 +4717,7 @@
             }
           },
           {
-            "name": "OriginLat",
+            "name": "originLat",
             "in": "query",
             "schema": {
               "type": "number",
@@ -4725,7 +4725,7 @@
             }
           },
           {
-            "name": "OriginLng",
+            "name": "originLng",
             "in": "query",
             "schema": {
               "type": "number",
@@ -4733,7 +4733,7 @@
             }
           },
           {
-            "name": "DestLat",
+            "name": "destLat",
             "in": "query",
             "schema": {
               "type": "number",
@@ -4741,7 +4741,7 @@
             }
           },
           {
-            "name": "DestLng",
+            "name": "destLng",
             "in": "query",
             "schema": {
               "type": "number",
@@ -4749,7 +4749,7 @@
             }
           },
           {
-            "name": "MaxDetourKm",
+            "name": "maxDetourKm",
             "in": "query",
             "schema": {
               "type": "number",
@@ -4757,7 +4757,7 @@
             }
           },
           {
-            "name": "LuggageSize",
+            "name": "luggageSize",
             "in": "query",
             "schema": {
               "enum": [
@@ -4770,7 +4770,7 @@
             }
           },
           {
-            "name": "PaymentMethod",
+            "name": "paymentMethod",
             "in": "query",
             "schema": {
               "enum": [
@@ -4781,42 +4781,42 @@
             }
           },
           {
-            "name": "PetsAllowed",
+            "name": "petsAllowed",
             "in": "query",
             "schema": {
               "type": "boolean"
             }
           },
           {
-            "name": "SmokingAllowed",
+            "name": "smokingAllowed",
             "in": "query",
             "schema": {
               "type": "boolean"
             }
           },
           {
-            "name": "FlexiblePickup",
+            "name": "flexiblePickup",
             "in": "query",
             "schema": {
               "type": "boolean"
             }
           },
           {
-            "name": "InstantBookOnly",
+            "name": "instantBookOnly",
             "in": "query",
             "schema": {
               "type": "boolean"
             }
           },
           {
-            "name": "IncludeFull",
+            "name": "includeFull",
             "in": "query",
             "schema": {
               "type": "boolean"
             }
           },
           {
-            "name": "MinRating",
+            "name": "minRating",
             "in": "query",
             "schema": {
               "type": "number",
@@ -4824,21 +4824,21 @@
             }
           },
           {
-            "name": "VerifiedEmailOnly",
+            "name": "verifiedEmailOnly",
             "in": "query",
             "schema": {
               "type": "boolean"
             }
           },
           {
-            "name": "VerifiedOnly",
+            "name": "verifiedOnly",
             "in": "query",
             "schema": {
               "type": "boolean"
             }
           },
           {
-            "name": "DepartureWindows",
+            "name": "departureWindows",
             "in": "query",
             "schema": {
               "type": "array",
@@ -4854,7 +4854,7 @@
             }
           },
           {
-            "name": "UtcOffsetMinutes",
+            "name": "utcOffsetMinutes",
             "in": "query",
             "schema": {
               "type": "integer",

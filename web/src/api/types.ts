@@ -42,7 +42,7 @@ export type TransportOfferQueryParams = NonNullable<
   ApiPaths["/api/v1/TransportOffers"]["get"]["parameters"]["query"]
 >;
 export type DepartureTimeWindow = NonNullable<
-  TransportOfferQueryParams["DepartureWindows"]
+  TransportOfferQueryParams["departureWindows"]
 >[number];
 export type TransportNeedModel =
   ApiSchemas["RideShare.Application.DTOs.TransportNeed.TransportNeedModel"];

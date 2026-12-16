@@ -114,13 +114,13 @@ public class AdSearchFilterSortTests : IClassFixture<RideShareWebApplicationFact
         badOfferSortResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         badOfferSortResp.Content.Headers.ContentType?.MediaType.Should().Be("application/problem+json");
         var badOfferSortProblem = await badOfferSortResp.Content.ReadFromJsonAsync<Microsoft.AspNetCore.Mvc.ValidationProblemDetails>();
-        badOfferSortProblem!.Errors.Should().ContainKey("SortBy");
+        badOfferSortProblem!.Errors.Should().ContainKey("sortBy");
 
         var badNeedSortResp = await client.GetAsync("api/v1/TransportNeeds?sortBy=invalidSort");
         badNeedSortResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         badNeedSortResp.Content.Headers.ContentType?.MediaType.Should().Be("application/problem+json");
         var badNeedSortProblem = await badNeedSortResp.Content.ReadFromJsonAsync<Microsoft.AspNetCore.Mvc.ValidationProblemDetails>();
-        badNeedSortProblem!.Errors.Should().ContainKey("SortBy");
+        badNeedSortProblem!.Errors.Should().ContainKey("sortBy");
     }
 
     [Fact]
@@ -352,5 +352,54 @@ public class AdSearchFilterSortTests : IClassFixture<RideShareWebApplicationFact
             FlexiblePickup = flexiblePickup
         });
         resp.StatusCode.Should().Be(HttpStatusCode.Created);
+    }
+
+    [Fact]
+    public async Task TransportOffersAndNeeds_BindCamelCaseAndPascalCaseQueryParams_AndEmitCamelCaseValidationErrors()
+    {
+        using var client = CreateClient();
+        var token = await RegisterAsync(client, $"case-compat-{Guid.NewGuid():N}@rideshare.ee");
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+        var tag = Guid.NewGuid().ToString("N")[..6];
+        var originCity = $"Tallinn-{tag}";
+        var destCity = $"Tartu-{tag}";
+        var startAt = DateTime.UtcNow.Date.AddDays(3).AddHours(10);
+
+        await CreateOfferAsync(client, originCity, destCity, 12m, 2, startAt, luggageSize: "Medium", petsAllowed: true);
+        await CreateNeedAsync(client, originCity, destCity, 12m, 2, startAt, luggageSize: "Medium", petsAllowed: true);
+
+        // Both camelCase and legacy PascalCase query param names bind case-insensitively
+        var camelOffers = await client.GetFromJsonAsync<PagedResult<TransportAdListModel>>(
+            $"api/v1/TransportOffers?originCity={originCity}&destinationCity={destCity}&maxPrice=15&minSeats=2&luggageSize=Medium&petsAllowed=true&sortBy=priceAsc");
+        var pascalOffers = await client.GetFromJsonAsync<PagedResult<TransportAdListModel>>(
+            $"api/v1/TransportOffers?OriginCity={originCity}&DestinationCity={destCity}&MaxPrice=15&MinSeats=2&LuggageSize=Medium&PetsAllowed=true&SortBy=priceAsc");
+
+        camelOffers!.TotalCount.Should().Be(1);
+        pascalOffers!.TotalCount.Should().Be(1);
+        camelOffers.Items[0].Id.Should().Be(pascalOffers.Items[0].Id);
+
+        var camelNeeds = await client.GetFromJsonAsync<PagedResult<TransportAdListModel>>(
+            $"api/v1/TransportNeeds?originCity={originCity}&destinationCity={destCity}&maxPrice=15&minSeats=2&luggageSize=Medium&petsAllowed=true&sortBy=priceAsc");
+        var pascalNeeds = await client.GetFromJsonAsync<PagedResult<TransportAdListModel>>(
+            $"api/v1/TransportNeeds?OriginCity={originCity}&DestinationCity={destCity}&MaxPrice=15&MinSeats=2&LuggageSize=Medium&PetsAllowed=true&SortBy=priceAsc");
+
+        camelNeeds!.TotalCount.Should().Be(1);
+        pascalNeeds!.TotalCount.Should().Be(1);
+        camelNeeds.Items[0].Id.Should().Be(pascalNeeds.Items[0].Id);
+
+        // ValidationProblemDetails.Errors keys use camelCase query parameter names
+        var invalidResp = await client.GetAsync(
+            "api/v1/TransportOffers?maxPrice=-1&minSeats=0&sortBy=bogus&luggageSize=Huge&paymentMethod=Crypto&minRating=6&utcOffsetMinutes=999&departureWindows=Midnight");
+        invalidResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var problem = await invalidResp.Content.ReadFromJsonAsync<Microsoft.AspNetCore.Mvc.ValidationProblemDetails>();
+        problem!.Errors.Should().ContainKey("maxPrice");
+        problem.Errors.Should().ContainKey("minSeats");
+        problem.Errors.Should().ContainKey("sortBy");
+        problem.Errors.Should().ContainKey("luggageSize");
+        problem.Errors.Should().ContainKey("paymentMethod");
+        problem.Errors.Should().ContainKey("minRating");
+        problem.Errors.Should().ContainKey("utcOffsetMinutes");
+        problem.Errors.Should().ContainKey("departureWindows[0]");
     }
 }

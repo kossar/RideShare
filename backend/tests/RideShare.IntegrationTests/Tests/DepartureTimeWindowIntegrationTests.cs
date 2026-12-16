@@ -147,7 +147,7 @@ public class DepartureTimeWindowIntegrationTests : IClassFixture<RideShareWebApp
                 .EnumerateArray()
                 .ToList();
 
-            var windowsParam = parameters.Single(p => p.GetProperty("name").GetString() == "DepartureWindows");
+            var windowsParam = parameters.Single(p => p.GetProperty("name").GetString() == "departureWindows");
             var windowsSchema = windowsParam.GetProperty("schema");
             windowsSchema.GetProperty("type").GetString().Should().Be("array");
             var items = windowsSchema.GetProperty("items");
@@ -155,7 +155,7 @@ public class DepartureTimeWindowIntegrationTests : IClassFixture<RideShareWebApp
             items.GetProperty("enum").EnumerateArray().Select(e => e.GetString()).Should()
                 .BeEquivalentTo(["Night", "Morning", "Afternoon", "Evening"]);
 
-            var offsetParam = parameters.Single(p => p.GetProperty("name").GetString() == "UtcOffsetMinutes");
+            var offsetParam = parameters.Single(p => p.GetProperty("name").GetString() == "utcOffsetMinutes");
             var offsetSchema = offsetParam.GetProperty("schema");
             offsetSchema.GetProperty("type").GetString().Should().Be("integer");
             offsetSchema.GetProperty("default").GetInt32().Should().Be(0);
