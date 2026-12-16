@@ -213,6 +213,45 @@ public class ValidatorTests
         validOffer.Vehicle = null!;
         offerValidator.Validate(validOffer).IsValid.Should().BeFalse();
 
+        // ExistingOfferId mode validation
+        offerValidator.Validate(new OfferForNeedRequest
+        {
+            ExistingOfferId = Guid.NewGuid()
+        }).IsValid.Should().BeTrue();
+
+        offerValidator.Validate(new OfferForNeedRequest
+        {
+            ExistingOfferId = Guid.Empty
+        }).IsValid.Should().BeFalse();
+
+        offerValidator.Validate(new OfferForNeedRequest
+        {
+            ExistingOfferId = Guid.NewGuid(),
+            VehicleId = Guid.NewGuid()
+        }).IsValid.Should().BeFalse();
+
+        offerValidator.Validate(new OfferForNeedRequest
+        {
+            ExistingOfferId = Guid.NewGuid(),
+            Vehicle = new CreateUpdateVehicleModel { Make = "Audi", Model = "A4", Number = "123ABC" }
+        }).IsValid.Should().BeFalse();
+
+        var sameStopId = Guid.NewGuid();
+        offerValidator.Validate(new OfferForNeedRequest
+        {
+            ExistingOfferId = Guid.NewGuid(),
+            PickupStopId = sameStopId,
+            DropoffStopId = sameStopId
+        }).IsValid.Should().BeFalse();
+
+        offerValidator.Validate(new OfferForNeedRequest
+        {
+            VehicleId = Guid.NewGuid(),
+            AvailableSeatCount = 2,
+            Price = 10m,
+            PickupStopId = Guid.NewGuid()
+        }).IsValid.Should().BeFalse();
+
         var requestValidator = new RequestForOfferRequestValidator();
         requestValidator.Validate(new RequestForOfferRequest { PersonCount = 2, Price = 10m }).IsValid.Should().BeTrue();
         requestValidator.Validate(new RequestForOfferRequest { PersonCount = 0 }).IsValid.Should().BeFalse();

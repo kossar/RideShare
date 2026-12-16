@@ -1326,6 +1326,286 @@ public class TransportMatchingTests : IClassFixture<RideShareWebApplicationFacto
             .Should().Be(1);
     }
 
+    [Fact]
+    public async Task OfferForNeed_WithExistingOfferId_LinksOfferPreservesPaymentAndValidatesGuardrails()
+    {
+        using var driverClient = CreateClient();
+        using var otherDriverClient = CreateClient();
+        using var passengerClient = CreateClient();
+
+        var driverToken = await RegisterAsync(driverClient, $"drv-link-{Guid.NewGuid():N}@rideshare.ee", "+372 5500 0001", "Jaan", "Tamm");
+        var otherDriverToken = await RegisterAsync(otherDriverClient, $"odrv-link-{Guid.NewGuid():N}@rideshare.ee", "+372 5500 0002", "Mati", "Karu");
+        var passengerToken = await RegisterAsync(passengerClient, $"pax-link-{Guid.NewGuid():N}@rideshare.ee", "+372 5500 0003", "Kati", "Kask");
+
+        driverClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverToken);
+        otherDriverClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", otherDriverToken);
+        passengerClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", passengerToken);
+
+        var departure = DateTime.UtcNow.AddDays(4);
+
+        // Driver posts a public ride offer with payment methods & instructions
+        var offerResp = await driverClient.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Toyota", Model = "Corolla", Number = "555AAA" },
+            AvailableSeatCount = 3,
+            Price = 12m,
+            AcceptedPaymentMethods = ["Cash", "BankTransfer"],
+            PaymentInstructions = "IBAN EE1234567890",
+            IsAd = true,
+            StartAt = departure
+        });
+        offerResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var publicOffer = (await offerResp.Content.ReadFromJsonAsync<TransportOfferModel>())!;
+
+        // Other driver posts an offer to verify ownership check (403)
+        var otherOfferResp = await otherDriverClient.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 2" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 2" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Honda", Model = "Civic", Number = "666BBB" },
+            AvailableSeatCount = 3,
+            Price = 12m,
+            AcceptedPaymentMethods = ["Cash"],
+            IsAd = true,
+            StartAt = departure
+        });
+        otherOfferResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var otherOffer = (await otherOfferResp.Content.ReadFromJsonAsync<TransportOfferModel>())!;
+
+        // Driver posts a second offer and soft-deletes it to verify deleted check (404)
+        var deletedOfferResp = await driverClient.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 3" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 3" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Ford", Model = "Focus", Number = "777CCC" },
+            AvailableSeatCount = 3,
+            Price = 12m,
+            AcceptedPaymentMethods = ["Cash"],
+            IsAd = true,
+            StartAt = departure
+        });
+        deletedOfferResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var deletedOffer = (await deletedOfferResp.Content.ReadFromJsonAsync<TransportOfferModel>())!;
+        (await driverClient.DeleteAsync($"api/v1/TransportOffers/{deletedOffer.Id}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        // Passenger posts a ride need for 2 people
+        var needResp = await passengerClient.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1" },
+            PersonCount = 2,
+            Price = 15m,
+            IsAd = true,
+            StartAt = departure
+        });
+        needResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var need = (await needResp.Content.ReadFromJsonAsync<TransportNeedModel>())!;
+
+        // Mutually exclusive ExistingOfferId + Vehicle rejected (400)
+        var invalidBothResp = await driverClient.PostAsJsonAsync(
+            $"api/v1/Transports/offer-for-need/{need.Id}",
+            new OfferForNeedRequest
+            {
+                ExistingOfferId = publicOffer.Id,
+                Vehicle = new CreateUpdateVehicleModel { Make = "Audi", Model = "A4", Number = "111AAA" }
+            });
+        invalidBothResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        // Linking another driver's offer rejected (403)
+        var foreignOfferResp = await driverClient.PostAsJsonAsync(
+            $"api/v1/Transports/offer-for-need/{need.Id}",
+            new OfferForNeedRequest { ExistingOfferId = otherOffer.Id });
+        foreignOfferResp.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        // Linking a deleted offer rejected (404)
+        var deletedLinkResp = await driverClient.PostAsJsonAsync(
+            $"api/v1/Transports/offer-for-need/{need.Id}",
+            new OfferForNeedRequest { ExistingOfferId = deletedOffer.Id });
+        deletedLinkResp.StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+        // Linking a departed offer rejected (409)
+        var pastOfferResp = await driverClient.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 4" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 4" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "999EEE" },
+            AvailableSeatCount = 3,
+            Price = 12m,
+            AcceptedPaymentMethods = ["Cash"],
+            IsAd = true,
+            StartAt = departure
+        });
+        pastOfferResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var pastOffer = (await pastOfferResp.Content.ReadFromJsonAsync<TransportOfferModel>())!;
+        using (var scopePast = _factory.Services.CreateScope())
+        {
+            var dbPast = scopePast.ServiceProvider.GetRequiredService<AppDbContext>();
+            var entity = await dbPast.TransportOffer.FirstAsync(o => o.Id == pastOffer.Id);
+            entity.StartAt = DateTime.UtcNow.AddHours(-2);
+            await dbPast.SaveChangesAsync();
+        }
+        var pastLinkResp = await driverClient.PostAsJsonAsync(
+            $"api/v1/Transports/offer-for-need/{need.Id}",
+            new OfferForNeedRequest { ExistingOfferId = pastOffer.Id });
+        pastLinkResp.StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        // Linking driver's own active public offer succeeds (201) without creating a shadow offer
+        int offerCountBefore;
+        using (var scopeBefore = _factory.Services.CreateScope())
+        {
+            var dbBefore = scopeBefore.ServiceProvider.GetRequiredService<AppDbContext>();
+            offerCountBefore = await dbBefore.TransportOffer.CountAsync();
+        }
+
+        var linkResp = await driverClient.PostAsJsonAsync(
+            $"api/v1/Transports/offer-for-need/{need.Id}",
+            new OfferForNeedRequest { ExistingOfferId = publicOffer.Id });
+        linkResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var match = (await linkResp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+
+        match.TransportOfferId.Should().Be(publicOffer.Id);
+        match.TransportNeedId.Should().Be(need.Id);
+        match.Status.Should().Be("Submitted");
+        match.AcceptedPaymentMethods.Should().BeEquivalentTo(["Cash", "BankTransfer"]);
+        // Driver viewing their own match sees their payment instructions
+        match.PaymentInstructions.Should().Be("IBAN EE1234567890");
+
+        using (var scopeAfter = _factory.Services.CreateScope())
+        {
+            var dbAfter = scopeAfter.ServiceProvider.GetRequiredService<AppDbContext>();
+            (await dbAfter.TransportOffer.CountAsync()).Should().Be(offerCountBefore);
+        }
+
+        // Passenger sees payment methods while Submitted, instructions masked until Accepted
+        var passengerPending = await (await passengerClient.GetAsync($"api/v1/Transports/for-need/{need.Id}"))
+            .Content.ReadFromJsonAsync<PagedResult<TransportMatchModel>>();
+        passengerPending!.Items.Should().ContainSingle();
+        passengerPending.Items[0].AcceptedPaymentMethods.Should().BeEquivalentTo(["Cash", "BankTransfer"]);
+        passengerPending.Items[0].PaymentInstructions.Should().BeNull();
+
+        // Passenger accepts -> instructions unlocked and offer remaining seats decremented
+        var acceptResp = await passengerClient.PostAsync($"api/v1/Transports/{match.Id}/accept", null);
+        acceptResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var accepted = (await acceptResp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        accepted.Status.Should().Be("Accepted");
+        accepted.PaymentInstructions.Should().Be("IBAN EE1234567890");
+
+        var refreshedOffer = await (await driverClient.GetAsync($"api/v1/TransportOffers/{publicOffer.Id}"))
+            .Content.ReadFromJsonAsync<TransportOfferModel>();
+        refreshedOffer!.RemainingSeatCount.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task OfferForNeed_WithExistingOfferId_SupportsMultiPassengerAcceptanceWithoutScheduleConflictAndEnforcesRemainingSeats()
+    {
+        using var driverClient = CreateClient();
+        using var passenger1Client = CreateClient();
+        using var passenger2Client = CreateClient();
+        using var passenger3Client = CreateClient();
+
+        var driverToken = await RegisterAsync(driverClient, $"drv-multi-{Guid.NewGuid():N}@rideshare.ee", "+372 5600 0001", "Jaan", "Tamm");
+        var p1Token = await RegisterAsync(passenger1Client, $"p1-multi-{Guid.NewGuid():N}@rideshare.ee", "+372 5600 0002", "Kati", "Kask");
+        var p2Token = await RegisterAsync(passenger2Client, $"p2-multi-{Guid.NewGuid():N}@rideshare.ee", "+372 5600 0003", "Mari", "Mets");
+        var p3Token = await RegisterAsync(passenger3Client, $"p3-multi-{Guid.NewGuid():N}@rideshare.ee", "+372 5600 0004", "Peeter", "Paju");
+
+        driverClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverToken);
+        passenger1Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", p1Token);
+        passenger2Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", p2Token);
+        passenger3Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", p3Token);
+
+        var departure = DateTime.UtcNow.AddDays(5);
+
+        // Driver posts a 3-seat public offer
+        var offerResp = await driverClient.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Superb", Number = "888DDD" },
+            AvailableSeatCount = 3,
+            Price = 10m,
+            AcceptedPaymentMethods = ["Cash"],
+            IsAd = true,
+            StartAt = departure
+        });
+        offerResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var publicOffer = (await offerResp.Content.ReadFromJsonAsync<TransportOfferModel>())!;
+
+        // Passenger 1 books 1 seat directly via request-for-offer and driver accepts -> 2 seats remain
+        var p1ReqResp = await passenger1Client.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{publicOffer.Id}",
+            new RequestForOfferRequest { PersonCount = 1 });
+        p1ReqResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var p1Match = (await p1ReqResp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        (await driverClient.PostAsync($"api/v1/Transports/{p1Match.Id}/accept", null))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Passenger 2 and Passenger 3 both post 2-seat needs at the same departure time
+        var need2Resp = await passenger2Client.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1" },
+            PersonCount = 2,
+            Price = 10m,
+            IsAd = true,
+            StartAt = departure
+        });
+        need2Resp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var need2 = (await need2Resp.Content.ReadFromJsonAsync<TransportNeedModel>())!;
+
+        var need3Resp = await passenger3Client.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1" },
+            PersonCount = 2,
+            Price = 10m,
+            IsAd = true,
+            StartAt = departure
+        });
+        need3Resp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var need3 = (await need3Resp.Content.ReadFromJsonAsync<TransportNeedModel>())!;
+
+        // Driver links the SAME public offer to BOTH Need 2 and Need 3 (verifies IX_Transports_Active_Offer_User allows multiple distinct needs)
+        var link2Resp = await driverClient.PostAsJsonAsync(
+            $"api/v1/Transports/offer-for-need/{need2.Id}",
+            new OfferForNeedRequest { ExistingOfferId = publicOffer.Id });
+        link2Resp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var match2 = (await link2Resp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+
+        var link3Resp = await driverClient.PostAsJsonAsync(
+            $"api/v1/Transports/offer-for-need/{need3.Id}",
+            new OfferForNeedRequest { ExistingOfferId = publicOffer.Id });
+        link3Resp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var match3 = (await link3Resp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+
+        // Passenger 2 accepts -> succeeds without ScheduleConflict (driver already has Passenger 1 on same offer)
+        var accept2Resp = await passenger2Client.PostAsync($"api/v1/Transports/{match2.Id}/accept", null);
+        accept2Resp.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Passenger 3 tries to accept -> rejected (409) because 0 seats remain on the public offer
+        var accept3Resp = await passenger3Client.PostAsync($"api/v1/Transports/{match3.Id}/accept", null);
+        accept3Resp.StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        // Attempting to link the now-full offer to another new need is rejected (409) at submission time
+        var need4Resp = await passenger3Client.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1" },
+            PersonCount = 1,
+            Price = 10m,
+            IsAd = true,
+            StartAt = departure
+        });
+        need4Resp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var need4 = (await need4Resp.Content.ReadFromJsonAsync<TransportNeedModel>())!;
+
+        var fullLinkResp = await driverClient.PostAsJsonAsync(
+            $"api/v1/Transports/offer-for-need/{need4.Id}",
+            new OfferForNeedRequest { ExistingOfferId = publicOffer.Id });
+        fullLinkResp.StatusCode.Should().Be(HttpStatusCode.Conflict);
+    }
+
     private sealed class MutableTimeProvider : TimeProvider
     {
         private DateTimeOffset _utcNow = DateTimeOffset.UtcNow;

@@ -128,18 +128,10 @@ public class RideMatchingService : IRideMatchingService
                     return (Failure: blockFailure, CommitInfo: (SubmissionCommitInfo?)null);
                 }
 
-                if (need.StartAt <= _timeProvider.GetUtcNow().UtcDateTime)
+                if (need.StartAt <= utcNow)
                 {
                     return (
                         Failure: ServiceResult.Conflict<TransportMatchModel>("Cannot make an offer on a ride need that has already departed."),
-                        CommitInfo: (SubmissionCommitInfo?)null);
-                }
-
-                if (request.AvailableSeatCount < need.PersonCount)
-                {
-                    return (
-                        Failure: ServiceResult.BadRequest<TransportMatchModel>(
-                            $"Available seat count must be at least {need.PersonCount}."),
                         CommitInfo: (SubmissionCommitInfo?)null);
                 }
 
@@ -154,6 +146,136 @@ public class RideMatchingService : IRideMatchingService
                 {
                     return (
                         Failure: ServiceResult.Conflict<TransportMatchModel>("You already have an active offer for this ride need."),
+                        CommitInfo: (SubmissionCommitInfo?)null);
+                }
+
+                if (request.ExistingOfferId.HasValue)
+                {
+                    if (request.VehicleId.HasValue || request.Vehicle != null)
+                    {
+                        return (
+                            Failure: ServiceResult.BadRequest<TransportMatchModel>(
+                                "Cannot provide VehicleId or Vehicle details when ExistingOfferId is specified."),
+                            CommitInfo: (SubmissionCommitInfo?)null);
+                    }
+
+                    var existingOffer = await _unitOfWork.TransportOffers.GetActiveEntityForUpdateAsync(
+                        request.ExistingOfferId.Value,
+                        ct);
+                    if (existingOffer == null || !existingOffer.IsAd)
+                    {
+                        return (
+                            Failure: ServiceResult.NotFound<TransportMatchModel>("Selected ride offer was not found."),
+                            CommitInfo: (SubmissionCommitInfo?)null);
+                    }
+
+                    if (existingOffer.UserId != driverUserId)
+                    {
+                        return (
+                            Failure: ServiceResult.Forbidden<TransportMatchModel>("You can only link your own active ride offer."),
+                            CommitInfo: (SubmissionCommitInfo?)null);
+                    }
+
+                    await _unitOfWork.TransportOffers.LockForUpdateAsync(existingOffer, ct);
+
+                    if (existingOffer.IsDeleted || !existingOffer.IsAd)
+                    {
+                        return (
+                            Failure: ServiceResult.NotFound<TransportMatchModel>("Selected ride offer was not found."),
+                            CommitInfo: (SubmissionCommitInfo?)null);
+                    }
+
+                    if (existingOffer.UserId != driverUserId)
+                    {
+                        return (
+                            Failure: ServiceResult.Forbidden<TransportMatchModel>("You can only link your own active ride offer."),
+                            CommitInfo: (SubmissionCommitInfo?)null);
+                    }
+
+                    if (existingOffer.StartAt <= utcNow)
+                    {
+                        return (
+                            Failure: ServiceResult.Conflict<TransportMatchModel>("Cannot link a ride offer that has already departed."),
+                            CommitInfo: (SubmissionCommitInfo?)null);
+                    }
+
+                    var routeData = await _unitOfWork.TransportOffers.GetRouteDataForBookingAsync(existingOffer.Id, ct);
+                    var stops = routeData?.Stops ?? [];
+                    var (boardIndex, _, segmentError) = MultiStopRouteHelper.ResolveSegmentBounds(
+                        stops,
+                        request.PickupStopId,
+                        request.DropoffStopId);
+                    if (segmentError != SegmentResolutionError.None)
+                    {
+                        var message = segmentError switch
+                        {
+                            SegmentResolutionError.PickupStopNotFound => "Selected pickup stop was not found on this ride offer.",
+                            SegmentResolutionError.DropoffStopNotFound => "Selected drop-off stop was not found on this ride offer.",
+                            _ => "Drop-off stop must come after the pickup stop along the route."
+                        };
+                        return (
+                            Failure: ServiceResult.BadRequest<TransportMatchModel>(message),
+                            CommitInfo: (SubmissionCommitInfo?)null);
+                    }
+
+                    var (segmentRemaining, _) = await RideMatchHelper.EvaluatePersistedOfferSegmentAsync(
+                        _unitOfWork,
+                        existingOffer,
+                        request.PickupStopId,
+                        request.DropoffStopId,
+                        ct);
+                    if (segmentRemaining < need.PersonCount)
+                    {
+                        return (
+                            Failure: ServiceResult.Conflict<TransportMatchModel>(
+                                "Not enough available seats on the selected ride offer."),
+                            CommitInfo: (SubmissionCommitInfo?)null);
+                    }
+
+                    var estimatedPickupAt = MultiStopRouteHelper.ComputeEstimatedPickupAt(
+                        existingOffer.StartAt,
+                        stops,
+                        boardIndex);
+
+                    var linkedTransport = new Transport
+                    {
+                        UserId = driverUserId,
+                        TransportNeedId = need.Id,
+                        TransportOfferId = existingOffer.Id,
+                        PickupStopId = request.PickupStopId,
+                        DropoffStopId = request.DropoffStopId,
+                        EstimatedPickupAt = estimatedPickupAt
+                    };
+
+                    _unitOfWork.Transports.Add(linkedTransport);
+                    await _unitOfWork.SaveChangesAsync(ct);
+
+                    return (
+                        Failure: (ServiceResult<TransportMatchModel>?)null,
+                        CommitInfo: new SubmissionCommitInfo(
+                            need.UserId,
+                            ENotificationType.OfferReceived,
+                            new NotificationTemplate(NotificationContentKey.OfferReceived, new Dictionary<string, string>()),
+                            $"/transportneeds/{need.Id}",
+                            linkedTransport.Id,
+                            need.Id,
+                            existingOffer.Id,
+                            need.UserId,
+                            driverUserId));
+                }
+
+                if (!request.AvailableSeatCount.HasValue || request.AvailableSeatCount.Value < need.PersonCount)
+                {
+                    return (
+                        Failure: ServiceResult.BadRequest<TransportMatchModel>(
+                            $"Available seat count must be at least {need.PersonCount}."),
+                        CommitInfo: (SubmissionCommitInfo?)null);
+                }
+
+                if (!request.Price.HasValue)
+                {
+                    return (
+                        Failure: ServiceResult.BadRequest<TransportMatchModel>("Price is required."),
                         CommitInfo: (SubmissionCommitInfo?)null);
                 }
 
@@ -202,8 +324,8 @@ public class RideMatchingService : IRideMatchingService
                     DestinationLocationId = need.DestinationLocationId,
                     VehicleId = vehicleId,
                     Vehicle = inlineVehicle,
-                    AvailableSeatCount = request.AvailableSeatCount,
-                    Price = request.Price,
+                    AvailableSeatCount = request.AvailableSeatCount.Value,
+                    Price = request.Price.Value,
                     IsAd = false,
                     Description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim(),
                     StartAt = need.StartAt

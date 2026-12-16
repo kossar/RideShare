@@ -122,6 +122,24 @@ export abstract class TransportService {
     );
   }
 
+  static async getMyActiveOffers(
+    jwt: string,
+    page = 1,
+    pageSize = 50,
+    signal?: AbortSignal
+  ): Promise<IFetchResponse<IPagedResult<TransportAdListModel>>> {
+    const params = new URLSearchParams({
+      status: "active",
+      page: String(page),
+      pageSize: String(pageSize),
+    });
+    return BaseService.getPaged<TransportAdListModel>(
+      `${CTransportOffers}/mine?${params.toString()}`,
+      jwt,
+      signal
+    );
+  }
+
   static async offerForNeed(
     needId: string,
     payload: OfferForNeedRequest,

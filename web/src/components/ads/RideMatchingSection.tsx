@@ -18,6 +18,7 @@ import type {
   BroadcastOfferMessageResponse,
   MaskedLocationModel,
   StopLocationModel,
+  TransportAdListModel,
   TransportMatchModel,
   VehicleModel,
 } from "../../api/types";
@@ -161,6 +162,8 @@ const RideMatchingSection = ({
   const [editingMatchId, setEditingMatchId] = useState<string | null>(null);
   const [savedVehicles, setSavedVehicles] = useState<VehicleModel[]>([]);
   const [selectedVehicleId, setSelectedVehicleId] = useState("");
+  const [activeOffers, setActiveOffers] = useState<TransportAdListModel[]>([]);
+  const [selectedExistingOfferId, setSelectedExistingOfferId] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
   const [cancelTargetId, setCancelTargetId] = useState<string | null>(null);
   const [noShowTargetId, setNoShowTargetId] = useState<string | null>(null);
@@ -338,32 +341,61 @@ const RideMatchingSection = ({
     if (!isNeed || isOwner || !hasToken || !token) {
       setSavedVehicles([]);
       setSelectedVehicleId("");
+      setActiveOffers([]);
+      setSelectedExistingOfferId("");
       return;
     }
     const controller = new AbortController();
-    const loadSavedVehicles = async () => {
-      const res = await BaseService.getPaged<VehicleModel>(
-        `${CVehicles}?page=1&pageSize=50`,
-        token,
-        controller.signal
-      );
-      if (controller.signal.aborted || res.aborted) {
+    const minRequiredSeats = Math.max(1, defaultCount);
+    const loadDriverOptions = async () => {
+      const [vehiclesRes, offersRes] = await Promise.all([
+        BaseService.getPaged<VehicleModel>(
+          `${CVehicles}?page=1&pageSize=50`,
+          token,
+          controller.signal
+        ),
+        TransportService.getMyActiveOffers(token, 1, 50, controller.signal),
+      ]);
+      if (controller.signal.aborted) {
         return;
       }
-      if (res.ok && res.data && res.data.items.length > 0) {
-        setSavedVehicles(res.data.items);
-        const firstId = res.data.items[0].id ?? "";
+      if (
+        !vehiclesRes.aborted &&
+        vehiclesRes.ok &&
+        vehiclesRes.data &&
+        vehiclesRes.data.items.length > 0
+      ) {
+        setSavedVehicles(vehiclesRes.data.items);
+        const firstId = vehiclesRes.data.items[0].id ?? "";
         setSelectedVehicleId((prev) => prev || firstId);
-      } else {
+      } else if (!vehiclesRes.aborted) {
         setSavedVehicles([]);
         setSelectedVehicleId("");
       }
+
+      if (!offersRes.aborted && offersRes.ok && offersRes.data && offersRes.data.items.length > 0) {
+        const items = offersRes.data.items;
+        setActiveOffers(items);
+        const firstEligible = items.find(
+          (o) =>
+            Boolean(o.id) && (o.remainingSeatCount ?? o.personSeatCount ?? 0) >= minRequiredSeats
+        );
+        setSelectedExistingOfferId((prev) => {
+          if (prev && items.some((o) => o.id === prev)) {
+            return prev;
+          }
+          return firstEligible?.id ?? "";
+        });
+      } else if (!offersRes.aborted) {
+        setActiveOffers([]);
+        setSelectedExistingOfferId("");
+      }
     };
-    void loadSavedVehicles();
+    void loadDriverOptions();
     return () => {
       controller.abort();
     };
-  }, [currentUserId, hasToken, isNeed, isOwner]);
+  }, [currentUserId, defaultCount, hasToken, isNeed, isOwner]);
 
   const activeUserMatch = useMemo(
     () =>
@@ -619,26 +651,27 @@ const RideMatchingSection = ({
     setActionErrors([]);
     setEmailVerificationRequired(false);
     setActionMessage(null);
-    const res = await TransportService.offerForNeed(
-      adId,
-      {
-        ...(selectedVehicleId
-          ? { vehicleId: selectedVehicleId }
-          : {
-              vehicle: {
-                make: values.vehicleMake?.trim() || null,
-                model: values.vehicleModel?.trim() || null,
-                color: values.vehicleColor?.trim() || null,
-                number: (values.vehicleNumber ?? "").trim(),
-              },
-              saveVehicleToProfile: Boolean(values.saveVehicleToProfile),
-            }),
-        availableSeatCount: values.availableSeatCount,
-        price: values.price,
-        description: values.description?.trim() || null,
-      },
-      token
-    );
+    const payload = selectedExistingOfferId
+      ? {
+          existingOfferId: selectedExistingOfferId,
+        }
+      : {
+          ...(selectedVehicleId
+            ? { vehicleId: selectedVehicleId }
+            : {
+                vehicle: {
+                  make: values.vehicleMake?.trim() || null,
+                  model: values.vehicleModel?.trim() || null,
+                  color: values.vehicleColor?.trim() || null,
+                  number: (values.vehicleNumber ?? "").trim(),
+                },
+                saveVehicleToProfile: Boolean(values.saveVehicleToProfile),
+              }),
+          availableSeatCount: values.availableSeatCount,
+          price: values.price,
+          description: values.description?.trim() || null,
+        };
+    const res = await TransportService.offerForNeed(adId, payload, token);
     if (res.ok) {
       setShowSubmitForm(false);
       setActionMessage(t("matching.offerSubmitted"));
@@ -1238,6 +1271,9 @@ const RideMatchingSection = ({
                     savedVehicles={savedVehicles}
                     selectedVehicleId={selectedVehicleId}
                     onSelectVehicle={setSelectedVehicleId}
+                    activeOffers={activeOffers}
+                    selectedExistingOfferId={selectedExistingOfferId}
+                    onSelectExistingOffer={setSelectedExistingOfferId}
                     onSubmit={handleSubmitOffer}
                     onCancel={() => setShowSubmitForm(false)}
                   />
@@ -1294,6 +1330,9 @@ const RideMatchingSection = ({
           savedVehicles={savedVehicles}
           selectedVehicleId={selectedVehicleId}
           onSelectVehicle={setSelectedVehicleId}
+          activeOffers={activeOffers}
+          selectedExistingOfferId={selectedExistingOfferId}
+          onSelectExistingOffer={setSelectedExistingOfferId}
           onSubmit={handleSubmitOffer}
           onCancel={() => setShowSubmitForm(false)}
         />

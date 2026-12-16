@@ -2606,13 +2606,19 @@ export interface components {
         };
         "RideShare.Application.DTOs.Transport.OfferForNeedRequest": {
             /** Format: uuid */
+            existingOfferId?: string | null;
+            /** Format: uuid */
+            pickupStopId?: string | null;
+            /** Format: uuid */
+            dropoffStopId?: string | null;
+            /** Format: uuid */
             vehicleId?: string | null;
             vehicle?: components["schemas"]["RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel"] | null;
             saveVehicleToProfile?: boolean | null;
             /** Format: int32 */
-            availableSeatCount: number;
+            availableSeatCount?: number | null;
             /** Format: double */
-            price: number;
+            price?: number | null;
             description?: string | null;
         };
         "RideShare.Application.DTOs.Transport.PublicTripShareModel": {

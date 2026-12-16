@@ -117,22 +117,36 @@ public class RideLifecycleService : IRideLifecycleService
                 }
 
                 var utcNow = _timeProvider.GetUtcNow().UtcDateTime;
-                if (RideMatchHelper.ResolveStartAt(transport) <= utcNow)
+                if (RideMatchHelper.ResolveStartAt(transport) <= utcNow
+                    || (transport.TransportOffer!.IsAd && transport.TransportOffer.StartAt <= utcNow))
                 {
                     return ServiceResult.Conflict<TransportMatchModel>(
                         "Cannot accept a match after the scheduled departure time.");
                 }
 
-                if (transport.UserId == transport.TransportOffer!.UserId)
+                if (transport.UserId == transport.TransportOffer.UserId)
                 {
-                    if (transport.TransportOffer.AvailableSeatCount < transport.TransportNeed!.PersonCount)
-                    {
-                        return ServiceResult.Conflict<TransportMatchModel>("Offered seats no longer cover the requested person count.");
-                    }
-
                     if (await _unitOfWork.Transports.HasAcceptedMatchForNeedAsync(transport.TransportNeedId, ct))
                     {
                         return ServiceResult.Conflict<TransportMatchModel>("This ride need already has an accepted offer.");
+                    }
+
+                    if (transport.TransportOffer.IsAd)
+                    {
+                        var (segmentRemaining, _) = await RideMatchHelper.EvaluatePersistedOfferSegmentAsync(
+                            _unitOfWork,
+                            transport.TransportOffer,
+                            transport.PickupStopId,
+                            transport.DropoffStopId,
+                            ct);
+                        if (transport.TransportNeed!.PersonCount > segmentRemaining)
+                        {
+                            return ServiceResult.Conflict<TransportMatchModel>("Not enough available seats to accept this offer.");
+                        }
+                    }
+                    else if (transport.TransportOffer.AvailableSeatCount < transport.TransportNeed!.PersonCount)
+                    {
+                        return ServiceResult.Conflict<TransportMatchModel>("Offered seats no longer cover the requested person count.");
                     }
                 }
                 else

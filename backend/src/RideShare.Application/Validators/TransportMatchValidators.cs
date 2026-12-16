@@ -7,26 +7,77 @@ public class OfferForNeedRequestValidator : AbstractValidator<OfferForNeedReques
 {
     public OfferForNeedRequestValidator()
     {
+        RuleFor(x => x.ExistingOfferId)
+            .NotEqual(Guid.Empty)
+            .When(x => x.ExistingOfferId.HasValue);
+
+        RuleFor(x => x.VehicleId)
+            .Null()
+            .WithMessage("VehicleId cannot be provided when ExistingOfferId is specified.")
+            .When(x => x.ExistingOfferId.HasValue);
+
+        RuleFor(x => x.Vehicle)
+            .Null()
+            .WithMessage("Vehicle details cannot be provided when ExistingOfferId is specified.")
+            .When(x => x.ExistingOfferId.HasValue);
+
+        RuleFor(x => x.PickupStopId)
+            .NotEqual(Guid.Empty)
+            .When(x => x.PickupStopId.HasValue);
+
+        RuleFor(x => x.DropoffStopId)
+            .NotEqual(Guid.Empty)
+            .When(x => x.DropoffStopId.HasValue);
+
+        RuleFor(x => x.PickupStopId)
+            .Null()
+            .WithMessage("PickupStopId can only be specified when ExistingOfferId is provided.")
+            .When(x => !x.ExistingOfferId.HasValue);
+
+        RuleFor(x => x.DropoffStopId)
+            .Null()
+            .WithMessage("DropoffStopId can only be specified when ExistingOfferId is provided.")
+            .When(x => !x.ExistingOfferId.HasValue);
+
+        RuleFor(x => x)
+            .Must(x => x.PickupStopId!.Value != x.DropoffStopId!.Value)
+            .WithMessage("PickupStopId and DropoffStopId cannot be the same stop.")
+            .When(x => x.PickupStopId.HasValue && x.DropoffStopId.HasValue);
+
         RuleFor(x => x.VehicleId)
             .NotEqual(Guid.Empty)
-            .When(x => x.VehicleId.HasValue);
+            .When(x => !x.ExistingOfferId.HasValue && x.VehicleId.HasValue);
 
         RuleFor(x => x.Vehicle)
             .NotNull()
             .WithMessage("Either VehicleId or Vehicle details must be provided.")
-            .When(x => !x.VehicleId.HasValue);
+            .When(x => !x.ExistingOfferId.HasValue && !x.VehicleId.HasValue);
 
         RuleFor(x => x.Vehicle!)
             .SetValidator(new CreateUpdateVehicleModelValidator())
-            .When(x => x.Vehicle != null);
+            .When(x => !x.ExistingOfferId.HasValue && x.Vehicle != null);
+
+        RuleFor(x => x.AvailableSeatCount)
+            .NotNull()
+            .GreaterThan(0)
+            .LessThanOrEqualTo(50)
+            .When(x => !x.ExistingOfferId.HasValue);
 
         RuleFor(x => x.AvailableSeatCount)
             .GreaterThan(0)
-            .LessThanOrEqualTo(50);
+            .LessThanOrEqualTo(50)
+            .When(x => x.ExistingOfferId.HasValue && x.AvailableSeatCount.HasValue);
+
+        RuleFor(x => x.Price)
+            .NotNull()
+            .GreaterThanOrEqualTo(0)
+            .LessThanOrEqualTo(9_999_999.99m)
+            .When(x => !x.ExistingOfferId.HasValue);
 
         RuleFor(x => x.Price)
             .GreaterThanOrEqualTo(0)
-            .LessThanOrEqualTo(9_999_999.99m);
+            .LessThanOrEqualTo(9_999_999.99m)
+            .When(x => x.ExistingOfferId.HasValue && x.Price.HasValue);
 
         RuleFor(x => x.Description)
             .MaximumLength(512)

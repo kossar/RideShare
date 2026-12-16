@@ -298,12 +298,6 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                     b.Property<bool>("IsSnapshot")
                         .HasColumnType("boolean");
 
-                    b.Property<double?>("Latitude")
-                        .HasColumnType("double precision");
-
-                    b.Property<double?>("Longitude")
-                        .HasColumnType("double precision");
-
                     b.Property<DateTime?>("ModifiedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -317,9 +311,6 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("UserId", "IsDeleted", "CreatedAt");
-
-                    b.HasIndex(new[] { "Latitude", "Longitude" }, "IX_Location_Coordinates")
-                        .HasFilter("\"Latitude\" IS NOT NULL AND \"Longitude\" IS NOT NULL");
 
                     b.HasIndex(new[] { "UserId", "IsDeleted", "IsSnapshot", "CreatedAt" }, "IX_Location_UserId_IsDeleted_IsSnapshot_CreatedAt");
 
@@ -892,7 +883,7 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                         .IsUnique()
                         .HasFilter("\"IsDeleted\" = false AND \"Status\" IN (10, 20)");
 
-                    b.HasIndex(new[] { "TransportOfferId", "UserId" }, "IX_Transports_Active_Offer_User")
+                    b.HasIndex(new[] { "TransportOfferId", "TransportNeedId", "UserId" }, "IX_Transports_Active_Offer_User")
                         .IsUnique()
                         .HasFilter("\"IsDeleted\" = false AND \"Status\" IN (10, 20)");
 
@@ -1156,12 +1147,6 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("boolean");
 
-                    b.Property<double?>("Latitude")
-                        .HasColumnType("double precision");
-
-                    b.Property<double?>("Longitude")
-                        .HasColumnType("double precision");
-
                     b.Property<DateTime?>("ModifiedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -1176,9 +1161,6 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid");
 
                     b.HasKey("Id");
-
-                    b.HasIndex(new[] { "Latitude", "Longitude" }, "IX_TransportOfferStops_Coordinates")
-                        .HasFilter("\"Latitude\" IS NOT NULL AND \"Longitude\" IS NOT NULL");
 
                     b.HasIndex(new[] { "TransportOfferId", "IsDeleted", "OrderIndex" }, "IX_TransportOfferStops_Offer_IsDeleted_OrderIndex");
 
@@ -1689,6 +1671,32 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.OwnsOne("RideShare.Domain.ValueObjects.GeoPoint", "Coordinates", b1 =>
+                        {
+                            b1.Property<Guid>("LocationId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<double>("Latitude")
+                                .HasColumnType("double precision")
+                                .HasColumnName("Latitude");
+
+                            b1.Property<double>("Longitude")
+                                .HasColumnType("double precision")
+                                .HasColumnName("Longitude");
+
+                            b1.HasKey("LocationId");
+
+                            b1.HasIndex(new[] { "Latitude", "Longitude" }, "IX_Location_Coordinates")
+                                .HasFilter("\"Latitude\" IS NOT NULL AND \"Longitude\" IS NOT NULL");
+
+                            b1.ToTable("Location");
+
+                            b1.WithOwner()
+                                .HasForeignKey("LocationId");
+                        });
+
+                    b.Navigation("Coordinates");
+
                     b.Navigation("User");
                 });
 
@@ -1938,6 +1946,32 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                         .HasForeignKey("TransportOfferId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.OwnsOne("RideShare.Domain.ValueObjects.GeoPoint", "Coordinates", b1 =>
+                        {
+                            b1.Property<Guid>("TransportOfferStopId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<double>("Latitude")
+                                .HasColumnType("double precision")
+                                .HasColumnName("Latitude");
+
+                            b1.Property<double>("Longitude")
+                                .HasColumnType("double precision")
+                                .HasColumnName("Longitude");
+
+                            b1.HasKey("TransportOfferStopId");
+
+                            b1.HasIndex(new[] { "Latitude", "Longitude" }, "IX_TransportOfferStops_Coordinates")
+                                .HasFilter("\"Latitude\" IS NOT NULL AND \"Longitude\" IS NOT NULL");
+
+                            b1.ToTable("TransportOfferStops");
+
+                            b1.WithOwner()
+                                .HasForeignKey("TransportOfferStopId");
+                        });
+
+                    b.Navigation("Coordinates");
 
                     b.Navigation("TransportOffer");
                 });
