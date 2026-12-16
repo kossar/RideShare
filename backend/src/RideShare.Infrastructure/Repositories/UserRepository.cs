@@ -95,6 +95,8 @@ public class UserRepository : IUserRepository
         DateTime? cooldownUntilUtc,
         CancellationToken cancellationToken = default)
     {
+        await LockUsersForUpdateAsync([userId], cancellationToken);
+
         var user = await _dbContext.Users
             .FirstOrDefaultAsync(u => u.Id == userId && !u.IsDeleted, cancellationToken);
         if (user == null)
@@ -104,6 +106,7 @@ public class UserRepository : IUserRepository
 
         user.NoShowCooldownUntilUtc = cooldownUntilUtc;
         user.ModifiedAt = _timeProvider.GetUtcNow().UtcDateTime;
+        user.ConcurrencyStamp = Guid.NewGuid().ToString();
         await _dbContext.SaveChangesAsync(cancellationToken);
     }
 
@@ -127,6 +130,13 @@ public class UserRepository : IUserRepository
             await _dbContext.Database.ExecuteSqlInterpolatedAsync(
                 $"SELECT 1 FROM \"User\" WHERE \"Id\" = {userId} FOR UPDATE",
                 cancellationToken);
+
+            var trackedEntry = _dbContext.ChangeTracker.Entries<User>()
+                .FirstOrDefault(e => e.Entity.Id == userId && e.State != EntityState.Added);
+            if (trackedEntry != null)
+            {
+                await trackedEntry.ReloadAsync(cancellationToken);
+            }
         }
     }
 }

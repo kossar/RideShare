@@ -144,6 +144,7 @@ public class ThinControllerRefactorUnitTests
     {
         var adminId = Guid.NewGuid();
         var targetId = Guid.NewGuid();
+        var callOrder = new List<string>();
         var gateway = new FakeIdentityAdminGateway(new AdminUserModel
         {
             Id = targetId,
@@ -151,8 +152,8 @@ public class ThinControllerRefactorUnitTests
             LastName = "Tamm",
             Email = "mari@rideshare.ee",
             NoShowCooldownUntilUtc = DateTime.UtcNow.AddDays(2)
-        });
-        var uow = new StubModerationUnitOfWork();
+        }, callOrder);
+        var uow = new StubModerationUnitOfWork(callOrder);
         var lifecycle = new MatchLifecycleService(uow, new StubNotificationService());
         var service = new ModerationService(uow, lifecycle, identityAdminGateway: gateway);
 
@@ -168,9 +169,12 @@ public class ThinControllerRefactorUnitTests
         clearResult.Data.FirstName.Should().Be("Mari");
         clearResult.Data.NoShowCooldownUntilUtc.Should().BeNull();
         uow.UserRepo.LastClearedUserId.Should().Be(targetId);
+        uow.TransactionCount.Should().Be(1);
+        uow.UserRepo.LockedUserIds.Should().ContainSingle().Which.Should().Be(targetId);
+        uow.CallOrder.Should().ContainInOrder("tx-begin", "lock-user", "get-admin-user", "set-cooldown", "tx-end");
     }
 
-    private sealed class FakeIdentityAdminGateway(AdminUserModel model) : IIdentityAdminGateway
+    private sealed class FakeIdentityAdminGateway(AdminUserModel model, List<string>? callOrder = null) : IIdentityAdminGateway
     {
         public Task<ServiceResult<AdminUserModel>> LockUserAsync(Guid targetUserId, CancellationToken cancellationToken = default) =>
             Task.FromResult(ServiceResult.Ok(model));
@@ -178,10 +182,13 @@ public class ThinControllerRefactorUnitTests
         public Task<ServiceResult<AdminUserModel>> UnlockUserAsync(Guid targetUserId, CancellationToken cancellationToken = default) =>
             Task.FromResult(ServiceResult.Ok(model));
 
-        public Task<ServiceResult<AdminUserModel>> GetAdminUserAsync(Guid targetUserId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(targetUserId == model.Id
+        public Task<ServiceResult<AdminUserModel>> GetAdminUserAsync(Guid targetUserId, CancellationToken cancellationToken = default)
+        {
+            callOrder?.Add("get-admin-user");
+            return Task.FromResult(targetUserId == model.Id
                 ? ServiceResult.Ok(model)
                 : ServiceResult.NotFound<AdminUserModel>("User not found."));
+        }
     }
 
     private sealed class StubChatAccessTransportRepository(TransportChatAccessInfo accessInfo) : ITransportRepository
@@ -286,9 +293,11 @@ public class ThinControllerRefactorUnitTests
         public Task<ServiceResult<T>> ExecuteInTransactionAsync<T>(Func<CancellationToken, Task<ServiceResult<T>>> action, CancellationToken cancellationToken = default) where T : notnull => action(cancellationToken);
     }
 
-    private sealed class StubModerationUnitOfWork : IUnitOfWork
+    private sealed class StubModerationUnitOfWork(List<string>? callOrder = null) : IUnitOfWork
     {
-        public RecordingUserRepository UserRepo { get; } = new();
+        public List<string> CallOrder { get; } = callOrder ?? [];
+        public int TransactionCount { get; private set; }
+        public RecordingUserRepository UserRepo { get; } = new(callOrder);
         public IUserRepository Users => UserRepo;
         public ILocationRepository Locations => throw new NotSupportedException();
         public IVehicleRepository Vehicles => throw new NotSupportedException();
@@ -311,14 +320,32 @@ public class ThinControllerRefactorUnitTests
         public void Detach(object entity) { }
         public void ClearChangeTracker() { }
         public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) => Task.FromResult(1);
-        public Task<T> ExecuteInTransactionAsync<T>(Func<CancellationToken, Task<T>> action, CancellationToken cancellationToken = default) => action(cancellationToken);
-        public Task<ServiceResult> ExecuteInTransactionAsync(Func<CancellationToken, Task<ServiceResult>> action, CancellationToken cancellationToken = default) => action(cancellationToken);
-        public Task<ServiceResult<T>> ExecuteInTransactionAsync<T>(Func<CancellationToken, Task<ServiceResult<T>>> action, CancellationToken cancellationToken = default) where T : notnull => action(cancellationToken);
+        public Task<T> ExecuteInTransactionAsync<T>(Func<CancellationToken, Task<T>> action, CancellationToken cancellationToken = default)
+        {
+            TransactionCount++;
+            return action(cancellationToken);
+        }
+
+        public Task<ServiceResult> ExecuteInTransactionAsync(Func<CancellationToken, Task<ServiceResult>> action, CancellationToken cancellationToken = default)
+        {
+            TransactionCount++;
+            return action(cancellationToken);
+        }
+
+        public async Task<ServiceResult<T>> ExecuteInTransactionAsync<T>(Func<CancellationToken, Task<ServiceResult<T>>> action, CancellationToken cancellationToken = default) where T : notnull
+        {
+            TransactionCount++;
+            CallOrder.Add("tx-begin");
+            var result = await action(cancellationToken);
+            CallOrder.Add("tx-end");
+            return result;
+        }
     }
 
-    private sealed class RecordingUserRepository : IUserRepository
+    private sealed class RecordingUserRepository(List<string>? callOrder = null) : IUserRepository
     {
         public Guid? LastClearedUserId { get; private set; }
+        public List<Guid> LockedUserIds { get; } = [];
         public Task<PublicUserBasicInfo?> GetPublicProfileInfoAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<bool> IsActiveAsync(Guid userId, CancellationToken cancellationToken = default) => Task.FromResult(true);
         public Task<bool> IsEmailConfirmedAsync(Guid userId, CancellationToken cancellationToken = default) => Task.FromResult(true);
@@ -326,7 +353,15 @@ public class ThinControllerRefactorUnitTests
 
         public Task SetNoShowCooldownUntilAsync(Guid userId, DateTime? cooldownUntilUtc, CancellationToken cancellationToken = default)
         {
+            callOrder?.Add("set-cooldown");
             LastClearedUserId = userId;
+            return Task.CompletedTask;
+        }
+
+        public Task LockUsersForUpdateAsync(IReadOnlyCollection<Guid> userIds, CancellationToken cancellationToken = default)
+        {
+            callOrder?.Add("lock-user");
+            LockedUserIds.AddRange(userIds);
             return Task.CompletedTask;
         }
     }

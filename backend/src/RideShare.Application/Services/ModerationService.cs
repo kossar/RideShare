@@ -321,6 +321,7 @@ public class ModerationService : IModerationService
 
                     if (accusedUserId.HasValue)
                     {
+                        await _unitOfWork.Users.LockUsersForUpdateAsync([accusedUserId.Value], ct);
                         await NoShowPolicyHelper.ClearCooldownIfBelowThresholdsAsync(
                             _unitOfWork.Transports,
                             _unitOfWork.Users,
@@ -344,25 +345,23 @@ public class ModerationService : IModerationService
                         && accusedUserId.HasValue
                         && (transport == null || transport.Status == ETransportStatus.NoShow))
                     {
+                        await _unitOfWork.Users.LockUsersForUpdateAsync([accusedUserId.Value], ct);
                         var confirmedCount = await _unitOfWork.Transports.GetConfirmedNoShowCountInWindowAsync(
                             accusedUserId.Value,
                             utcNow - NoShowPolicyHelper.RollingWindow,
                             ct);
                         if (confirmedCount >= NoShowPolicyHelper.CooldownThreshold)
                         {
-                            var existingCooldown = await _unitOfWork.Users.GetNoShowCooldownUntilAsync(accusedUserId.Value, ct);
-                            var cooldownUntil = utcNow + NoShowPolicyHelper.CooldownDuration;
-                            await _unitOfWork.Users.SetNoShowCooldownUntilAsync(accusedUserId.Value, cooldownUntil, ct);
-                            if (!NoShowPolicyHelper.IsCooldownActive(existingCooldown, utcNow))
+                            cooldownTemplate = await NoShowPolicyHelper.ApplyCooldownAsync(
+                                _unitOfWork.Users,
+                                accusedUserId.Value,
+                                utcNow,
+                                NotificationContentKey.NoShowCooldownWarning,
+                                ct);
+                            if (cooldownTemplate != null)
                             {
                                 cooldownUserId = accusedUserId.Value;
                                 relatedTransportId = report.TransportId.Value;
-                                cooldownTemplate = new NotificationTemplate(
-                                    NotificationContentKey.NoShowCooldownWarning,
-                                    new Dictionary<string, string>
-                                    {
-                                        ["untilUtc"] = $"{cooldownUntil:yyyy-MM-dd HH:mm} UTC"
-                                    });
                             }
                         }
                     }
@@ -492,15 +491,26 @@ public class ModerationService : IModerationService
         var gateway = _identityAdminGateway
             ?? throw new InvalidOperationException("IIdentityAdminGateway is required for user moderation operations.");
 
-        var userResult = await gateway.GetAdminUserAsync(targetUserId, cancellationToken);
-        if (!userResult.IsSuccess)
+        var txResult = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
-            return userResult;
-        }
+            await _unitOfWork.Users.LockUsersForUpdateAsync([targetUserId], ct);
 
-        await _unitOfWork.Users.SetNoShowCooldownUntilAsync(targetUserId, null, cancellationToken);
-        var model = userResult.Data!;
-        model.NoShowCooldownUntilUtc = null;
+            var userResult = await gateway.GetAdminUserAsync(targetUserId, ct);
+            if (!userResult.IsSuccess)
+            {
+                return userResult;
+            }
+
+            await _unitOfWork.Users.SetNoShowCooldownUntilAsync(targetUserId, null, ct);
+            var model = userResult.Data!;
+            model.NoShowCooldownUntilUtc = null;
+            return ServiceResult.Ok(model);
+        }, cancellationToken);
+
+        if (!txResult.IsSuccess)
+        {
+            return txResult;
+        }
 
         if (actingAdminUserId.HasValue)
         {
@@ -510,7 +520,7 @@ public class ModerationService : IModerationService
                 targetUserId);
         }
 
-        return ServiceResult.Ok(model);
+        return txResult;
     }
 
     public Task<ServiceResult> HideAdAsync(

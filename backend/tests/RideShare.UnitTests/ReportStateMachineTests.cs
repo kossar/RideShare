@@ -351,7 +351,7 @@ public class ReportStateMachineTests
             Guid.NewGuid());
 
         result.Outcome.Should().Be(ServiceOutcome.Success);
-        lockOrder.Should().Equal("transport", "report");
+        lockOrder.Should().Equal("transport", "report", "user", "count-noshow", "set-cooldown");
         uow.UserRepo.SetCooldownCalls.Should().Be(1);
         uow.UserRepo.CooldownUntilUtc.Should().Be(resolveAt.UtcDateTime.AddDays(7));
         notifications.TemplatedCalls.Should().ContainSingle(c =>
@@ -420,7 +420,7 @@ public class ReportStateMachineTests
             Guid.NewGuid());
 
         result.Outcome.Should().Be(ServiceOutcome.Success);
-        lockOrder.Should().Equal("transport", "report");
+        lockOrder.Should().Equal("transport", "report", "user", "count-noshow", "count-late-cancel", "set-cooldown");
         transport.Status.Should().Be(ETransportStatus.Completed);
         uow.UserRepo.CooldownUntilUtc.Should().BeNull();
         notifications.TemplatedCalls.Should().ContainSingle(c =>
@@ -564,7 +564,7 @@ public class ReportStateMachineTests
         {
             ReportRepo = new StubReportRepository(report, lockOrder);
             TransportRepo = new StubTransportRepository(transport, lockOrder);
-            UserRepo = new StubUserRepository();
+            UserRepo = new StubUserRepository(lockOrder);
         }
 
         public int SaveChangesCount { get; private set; }
@@ -686,12 +686,14 @@ public class ReportStateMachineTests
 
         public Task<int> GetConfirmedNoShowCountInWindowAsync(Guid userId, DateTime windowStartUtc, CancellationToken cancellationToken = default)
         {
+            lockOrder?.Add("count-noshow");
             LastNoShowWindowStartUtc = windowStartUtc;
             return Task.FromResult(ConfirmedNoShowCount);
         }
 
         public Task<int> GetLateCancellationCountInWindowAsync(Guid userId, DateTime windowStartUtc, CancellationToken cancellationToken = default)
         {
+            lockOrder?.Add("count-late-cancel");
             LastLateCancelWindowStartUtc = windowStartUtc;
             return Task.FromResult(LateCancellationCount);
         }
@@ -741,10 +743,12 @@ public class ReportStateMachineTests
         public Transport Add(Transport added) => added;
     }
 
-    private sealed class StubUserRepository : IUserRepository
+    private sealed class StubUserRepository(List<string>? lockOrder = null) : IUserRepository
     {
         public DateTime? CooldownUntilUtc { get; set; }
         public int SetCooldownCalls { get; private set; }
+        public int LockUsersCalls { get; private set; }
+        public IReadOnlyCollection<Guid>? LastLockedUserIds { get; private set; }
 
         public Task<PublicUserBasicInfo?> GetPublicProfileInfoAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<bool> IsActiveAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
@@ -753,8 +757,17 @@ public class ReportStateMachineTests
 
         public Task SetNoShowCooldownUntilAsync(Guid userId, DateTime? cooldownUntilUtc, CancellationToken cancellationToken = default)
         {
+            lockOrder?.Add("set-cooldown");
             SetCooldownCalls++;
             CooldownUntilUtc = cooldownUntilUtc;
+            return Task.CompletedTask;
+        }
+
+        public Task LockUsersForUpdateAsync(IReadOnlyCollection<Guid> userIds, CancellationToken cancellationToken = default)
+        {
+            LockUsersCalls++;
+            LastLockedUserIds = userIds;
+            lockOrder?.Add("user");
             return Task.CompletedTask;
         }
     }
