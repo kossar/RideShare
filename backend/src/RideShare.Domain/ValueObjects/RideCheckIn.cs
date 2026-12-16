@@ -9,6 +9,7 @@ public sealed record RideCheckIn
 {
     public const int MinDelayMinutes = 5;
     public const int MaxDelayMinutes = 60;
+    public static readonly TimeSpan ConfirmationBeforeDepartureWindow = TimeSpan.FromHours(24);
     public static readonly TimeSpan BeforeDepartureWindow = TimeSpan.FromHours(2);
     public static readonly TimeSpan AfterDepartureGraceWindow = TimeSpan.FromHours(6);
 
@@ -83,4 +84,21 @@ public sealed record RideCheckIn
         return normalizedNow >= normalizedStart - BeforeDepartureWindow
                && normalizedNow <= normalizedStart + AfterDepartureGraceWindow;
     }
+
+    public static bool IsWithinConfirmationWindow(DateTime startAtUtc, DateTime utcNow)
+    {
+        var normalizedStart = DateTime.SpecifyKind(startAtUtc, DateTimeKind.Utc);
+        var normalizedNow = DateTime.SpecifyKind(utcNow, DateTimeKind.Utc);
+        return normalizedNow >= normalizedStart - ConfirmationBeforeDepartureWindow
+               && normalizedNow <= normalizedStart + AfterDepartureGraceWindow;
+    }
+
+    public static bool IsWithinWindowForStatus(ECheckInStatus status, DateTime startAtUtc, DateTime utcNow) =>
+        status switch
+        {
+            ECheckInStatus.Confirmed => IsWithinConfirmationWindow(startAtUtc, utcNow),
+            ECheckInStatus.OnTheWay or ECheckInStatus.ArrivedAtPickup or ECheckInStatus.RunningLate =>
+                IsWithinWindow(startAtUtc, utcNow),
+            _ => false
+        };
 }

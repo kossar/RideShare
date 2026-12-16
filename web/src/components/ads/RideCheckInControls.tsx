@@ -1,4 +1,6 @@
+import CheckCircleOutlineIcon from "@mui/icons-material/CheckCircleOutline";
 import DirectionsCarIcon from "@mui/icons-material/DirectionsCarOutlined";
+import HourglassEmptyIcon from "@mui/icons-material/HourglassEmpty";
 import LocationOnIcon from "@mui/icons-material/LocationOnRounded";
 import ScheduleIcon from "@mui/icons-material/ScheduleOutlined";
 import { Chip, Stack, Typography } from "@mui/material";
@@ -16,6 +18,8 @@ const DELAY_MINUTE_PRESETS = [5, 10, 15, 30, 45, 60] as const;
 
 export function formatCheckInStatusText(checkIn: RideCheckInModel, t: TFunction): string | null {
   switch (checkIn.status) {
+    case "Confirmed":
+      return t("matching.checkIn.statusConfirmed");
     case "OnTheWay":
       return t("matching.checkIn.statusOnTheWay");
     case "ArrivedAtPickup":
@@ -33,6 +37,8 @@ export function getCheckInChipColor(
   status: RideCheckInModel["status"]
 ): "info" | "success" | "warning" | "default" {
   switch (status) {
+    case "Confirmed":
+      return "success";
     case "OnTheWay":
       return "info";
     case "ArrivedAtPickup":
@@ -46,6 +52,8 @@ export function getCheckInChipColor(
 
 function getCheckInIcon(status: RideCheckInModel["status"]) {
   switch (status) {
+    case "Confirmed":
+      return <CheckCircleOutlineIcon fontSize="small" />;
     case "OnTheWay":
       return <DirectionsCarIcon fontSize="small" />;
     case "ArrivedAtPickup":
@@ -82,6 +90,7 @@ export function applyRideCheckInEvent<
 export interface RideCheckInControlsProps {
   transportId?: string;
   status?: string | null;
+  canConfirmAttendance?: boolean;
   canCheckIn?: boolean;
   ownCheckIn?: RideCheckInModel | null;
   counterpartCheckIn?: RideCheckInModel | null;
@@ -107,6 +116,7 @@ const ACTION_OPTIONS: Array<{
 export const RideCheckInControls = ({
   transportId,
   status,
+  canConfirmAttendance = false,
   canCheckIn = false,
   ownCheckIn,
   counterpartCheckIn,
@@ -122,9 +132,25 @@ export const RideCheckInControls = ({
   const ownStatusText =
     ownCheckIn && !isTerminalHidden ? formatCheckInStatusText(ownCheckIn, t) : null;
 
-  const canAct = Boolean(status === "Accepted" && canCheckIn && transportId && onCheckIn);
+  const canActCheckIn = Boolean(status === "Accepted" && canCheckIn && transportId && onCheckIn);
+  const canActConfirm = Boolean(
+    status === "Accepted" && canConfirmAttendance && transportId && onCheckIn
+  );
+  const isConfirmationActive = Boolean(
+    status === "Accepted" && (canConfirmAttendance || canCheckIn)
+  );
+  const showCounterpartAwaiting = isConfirmationActive && !counterpartStatusText;
+  const showOwnAwaiting = canActConfirm && !canActCheckIn && !ownStatusText;
+  const showOwnConfirmedInCheckInWindow = canActCheckIn && ownCheckIn?.status === "Confirmed";
+  const showReadOnlyOwn = !canActCheckIn && !canActConfirm && Boolean(ownStatusText && ownCheckIn);
 
-  if (!canAct && !counterpartStatusText && !ownStatusText) {
+  if (
+    !canActCheckIn &&
+    !canActConfirm &&
+    !counterpartStatusText &&
+    !ownStatusText &&
+    !showCounterpartAwaiting
+  ) {
     return null;
   }
 
@@ -133,9 +159,17 @@ export const RideCheckInControls = ({
       ? t("matching.checkIn.roleDriver")
       : t("matching.checkIn.rolePassenger");
 
+  const hasStatusPills = Boolean(
+    counterpartStatusText ||
+    showCounterpartAwaiting ||
+    showReadOnlyOwn ||
+    showOwnAwaiting ||
+    showOwnConfirmedInCheckInWindow
+  );
+
   return (
     <Stack spacing={0.75} sx={{ mt: 1 }}>
-      {counterpartStatusText || (!canAct && ownStatusText) ? (
+      {hasStatusPills ? (
         <Stack direction="row" spacing={0.75} alignItems="center" flexWrap="wrap" useFlexGap>
           {counterpartStatusText && counterpartCheckIn ? (
             <Chip
@@ -147,8 +181,31 @@ export const RideCheckInControls = ({
                 status: counterpartStatusText,
               })}
             />
+          ) : showCounterpartAwaiting ? (
+            <Chip
+              size="small"
+              variant="outlined"
+              color="default"
+              icon={<HourglassEmptyIcon fontSize="small" />}
+              label={t("matching.checkIn.pillLabel", {
+                role: counterpartRoleLabel,
+                status: t("matching.checkIn.statusAwaitingConfirmation"),
+              })}
+            />
           ) : null}
-          {!canAct && ownStatusText && ownCheckIn ? (
+          {showOwnAwaiting ? (
+            <Chip
+              size="small"
+              variant="outlined"
+              color="default"
+              icon={<HourglassEmptyIcon fontSize="small" />}
+              label={t("matching.checkIn.pillLabel", {
+                role: t("matching.checkIn.roleSelf"),
+                status: t("matching.checkIn.statusAwaitingConfirmation"),
+              })}
+            />
+          ) : null}
+          {(showReadOnlyOwn || showOwnConfirmedInCheckInWindow) && ownStatusText && ownCheckIn ? (
             <Chip
               size="small"
               variant="outlined"
@@ -163,7 +220,30 @@ export const RideCheckInControls = ({
         </Stack>
       ) : null}
 
-      {canAct && transportId && onCheckIn ? (
+      {canActConfirm && !canActCheckIn && transportId && onCheckIn ? (
+        <Stack direction="row" spacing={0.75} alignItems="center" flexWrap="wrap" useFlexGap>
+          <Typography variant="caption" color="text.secondary">
+            {t("matching.checkIn.confirmLabel")}
+          </Typography>
+          <Chip
+            size="small"
+            clickable
+            disabled={disabled}
+            color={ownCheckIn?.status === "Confirmed" ? "success" : "primary"}
+            variant={ownCheckIn?.status === "Confirmed" ? "filled" : "outlined"}
+            icon={<CheckCircleOutlineIcon fontSize="small" />}
+            label={
+              ownCheckIn?.status === "Confirmed"
+                ? t("matching.checkIn.confirmedSelf")
+                : t("matching.checkIn.confirmAttendance")
+            }
+            aria-pressed={ownCheckIn?.status === "Confirmed"}
+            onClick={() => void onCheckIn(transportId, "Confirmed", null)}
+          />
+        </Stack>
+      ) : null}
+
+      {canActCheckIn && transportId && onCheckIn ? (
         <Stack spacing={0.75}>
           <Stack direction="row" spacing={0.75} alignItems="center" flexWrap="wrap" useFlexGap>
             <Typography variant="caption" color="text.secondary">

@@ -101,6 +101,7 @@ const sampleSchedule: ScheduleItemModel[] = [
     canReportNoShow: false,
     canDisputeNoShow: false,
     hasDisputedNoShow: false,
+    canConfirmAttendance: false,
     canCheckIn: false,
     canShareLiveLocation: false,
   },
@@ -127,6 +128,7 @@ const sampleSchedule: ScheduleItemModel[] = [
     canReportNoShow: false,
     canDisputeNoShow: false,
     hasDisputedNoShow: false,
+    canConfirmAttendance: false,
     canCheckIn: false,
     canShareLiveLocation: false,
   },
@@ -319,6 +321,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       canReportNoShow: false,
       canDisputeNoShow: false,
       hasDisputedNoShow: false,
+      canConfirmAttendance: false,
       canCheckIn: false,
       canShareLiveLocation: false,
     };
@@ -442,6 +445,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       canReportNoShow: false,
       canDisputeNoShow: false,
       hasDisputedNoShow: false,
+      canConfirmAttendance: false,
       canCheckIn: false,
       canShareLiveLocation: false,
     });
@@ -531,6 +535,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       canReportNoShow: false,
       canDisputeNoShow: false,
       hasDisputedNoShow: false,
+      canConfirmAttendance: false,
       canCheckIn: false,
       canShareLiveLocation: false,
     };
@@ -584,6 +589,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
         hasDisputedNoShow: false,
         canReview: false,
         hasReviewed: false,
+        canConfirmAttendance: false,
         canCheckIn: false,
         unreadMessageCount: 0,
         instantBookFallback: false,
@@ -649,6 +655,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       canReportNoShow: true,
       canDisputeNoShow: false,
       hasDisputedNoShow: false,
+      canConfirmAttendance: false,
       canCheckIn: false,
       canShareLiveLocation: false,
     };
@@ -676,6 +683,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       canReportNoShow: false,
       canDisputeNoShow: false,
       hasDisputedNoShow: false,
+      canConfirmAttendance: false,
       canCheckIn: false,
       canShareLiveLocation: false,
     };
@@ -703,6 +711,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       canReportNoShow: false,
       canDisputeNoShow: false,
       hasDisputedNoShow: false,
+      canConfirmAttendance: false,
       canCheckIn: false,
       canShareLiveLocation: false,
     };
@@ -791,6 +800,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
         hasDisputedNoShow: false,
         canReview: false,
         hasReviewed: false,
+        canConfirmAttendance: false,
         canCheckIn: false,
         unreadMessageCount: 0,
         instantBookFallback: false,
@@ -820,6 +830,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
         hasDisputedNoShow: false,
         canReview: false,
         hasReviewed: false,
+        canConfirmAttendance: false,
         canCheckIn: false,
         unreadMessageCount: 0,
         instantBookFallback: false,
@@ -898,6 +909,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       canReportNoShow: false,
       canDisputeNoShow: false,
       hasDisputedNoShow: false,
+      canConfirmAttendance: false,
       canCheckIn: false,
       canShareLiveLocation: false,
     };
@@ -926,6 +938,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       canReportNoShow: false,
       canDisputeNoShow: false,
       hasDisputedNoShow: false,
+      canConfirmAttendance: false,
       canCheckIn: false,
       canShareLiveLocation: false,
     };
@@ -953,6 +966,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       canReportNoShow: false,
       canDisputeNoShow: false,
       hasDisputedNoShow: false,
+      canConfirmAttendance: false,
       canCheckIn: false,
       canShareLiveLocation: false,
     };
@@ -1072,6 +1086,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       canReportNoShow: false,
       canDisputeNoShow: false,
       hasDisputedNoShow: false,
+      canConfirmAttendance: false,
       canCheckIn: false,
       canShareLiveLocation: false,
     };
@@ -1148,6 +1163,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
         hasDisputedNoShow: false,
         canReview: false,
         hasReviewed: false,
+        canConfirmAttendance: false,
         canCheckIn: false,
         unreadMessageCount: 1,
         instantBookFallback: false,
@@ -1336,6 +1352,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       canReportNoShow: false,
       canDisputeNoShow: true,
       hasDisputedNoShow: false,
+      canConfirmAttendance: false,
       canCheckIn: false,
       canShareLiveLocation: false,
     };
@@ -1381,6 +1398,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
         hasDisputedNoShow: true,
         canReview: false,
         hasReviewed: false,
+        canConfirmAttendance: false,
         canCheckIn: false,
         unreadMessageCount: 0,
         instantBookFallback: false,
@@ -1450,6 +1468,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       canReportNoShow: false,
       canDisputeNoShow: false,
       hasDisputedNoShow: false,
+      canConfirmAttendance: true,
       canCheckIn: true,
       canShareLiveLocation: false,
       driverCheckIn: { status: "None", delayMinutes: null, updatedAtUtc: null },
@@ -1460,6 +1479,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       ...acceptedCheckInItem,
       id: "match-sched-canc-1",
       status: "Cancelled",
+      canConfirmAttendance: false,
       canCheckIn: false,
       canShareLiveLocation: false,
       passengerCheckIn: {
@@ -1505,6 +1525,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
         hasDisputedNoShow: false,
         canReview: false,
         hasReviewed: false,
+        canConfirmAttendance: true,
         canCheckIn: true,
         driverCheckIn: {
           status: "OnTheWay",
@@ -1578,6 +1599,213 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
     });
   });
 
+  it("displays 24h attendance confirmation controls, awaiting badges, live SignalR Confirmed updates, and transitions to ride-day check-in", async () => {
+    const user = userEvent.setup();
+    const confirmWindowItem: ScheduleItemModel = {
+      acceptedPaymentMethods: ["Cash"],
+      id: "match-sched-confirm-1",
+      targetAdId: "offer-sched-confirm-1",
+      targetAdType: "Offer",
+      role: "Driver",
+      status: "Accepted",
+      originCity: "Tallinn",
+      originAddress: "Viru 1",
+      destinationCity: "Tartu",
+      destinationAddress: "Raekoja 1",
+      startAt: "2026-12-14T10:00:00Z",
+      price: 15,
+      seatCount: 1,
+      counterpartUserId: "user-pas",
+      counterpartName: "Kati Kask",
+      unreadMessageCount: 0,
+      canDecide: false,
+      canReview: false,
+      hasReviewed: false,
+      canComplete: false,
+      canReportNoShow: false,
+      canDisputeNoShow: false,
+      hasDisputedNoShow: false,
+      canConfirmAttendance: true,
+      canCheckIn: false,
+      canShareLiveLocation: false,
+      driverCheckIn: { status: "None", delayMinutes: null, updatedAtUtc: null },
+      passengerCheckIn: { status: "None", delayMinutes: null, updatedAtUtc: null },
+    };
+
+    const rideDayConfirmedItem: ScheduleItemModel = {
+      ...confirmWindowItem,
+      id: "match-sched-confirm-2",
+      targetAdId: "offer-sched-confirm-2",
+      originCity: "Pärnu",
+      destinationCity: "Tallinn",
+      canConfirmAttendance: true,
+      canCheckIn: true,
+      driverCheckIn: {
+        status: "Confirmed",
+        delayMinutes: null,
+        updatedAtUtc: "2026-12-13T18:00:00Z",
+      },
+      passengerCheckIn: {
+        status: "Confirmed",
+        delayMinutes: null,
+        updatedAtUtc: "2026-12-13T18:05:00Z",
+      },
+    };
+
+    vi.spyOn(TransportService, "getSchedulePaged").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        items: [confirmWindowItem, rideDayConfirmedItem],
+        page: 1,
+        pageSize: 50,
+        totalCount: 2,
+        totalPages: 1,
+      },
+    });
+
+    const checkInSpy = vi
+      .spyOn(TransportService, "checkIn")
+      .mockResolvedValueOnce({
+        ok: true,
+        statusCode: 200,
+        data: {
+          acceptedPaymentMethods: ["Cash"],
+          id: "match-sched-confirm-1",
+          transportNeedId: "need-cnf-1",
+          transportOfferId: "offer-sched-confirm-1",
+          submitterUserId: "user-pas",
+          status: "Accepted",
+          createdAt: "2026-12-12T10:00:00Z",
+          personCount: 1,
+          availableSeatCount: 3,
+          price: 15,
+          priorCompletedRidesWithViewer: 0,
+          contactUnlocked: true,
+          canDecide: false,
+          canCancel: true,
+          canComplete: false,
+          canReportNoShow: false,
+          canDisputeNoShow: false,
+          hasDisputedNoShow: false,
+          canReview: false,
+          hasReviewed: false,
+          canConfirmAttendance: true,
+          canCheckIn: false,
+          driverCheckIn: {
+            status: "Confirmed",
+            delayMinutes: null,
+            updatedAtUtc: "2026-12-13T20:00:00Z",
+          },
+          passengerCheckIn: { status: "None", delayMinutes: null, updatedAtUtc: null },
+          unreadMessageCount: 0,
+          instantBookFallback: false,
+        },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        statusCode: 200,
+        data: {
+          acceptedPaymentMethods: ["Cash"],
+          id: "match-sched-confirm-2",
+          transportNeedId: "need-cnf-2",
+          transportOfferId: "offer-sched-confirm-2",
+          submitterUserId: "user-pas",
+          status: "Accepted",
+          createdAt: "2026-12-12T10:00:00Z",
+          personCount: 1,
+          availableSeatCount: 3,
+          price: 15,
+          priorCompletedRidesWithViewer: 0,
+          contactUnlocked: true,
+          canDecide: false,
+          canCancel: true,
+          canComplete: false,
+          canReportNoShow: false,
+          canDisputeNoShow: false,
+          hasDisputedNoShow: false,
+          canReview: false,
+          hasReviewed: false,
+          canConfirmAttendance: true,
+          canCheckIn: true,
+          driverCheckIn: {
+            status: "OnTheWay",
+            delayMinutes: null,
+            updatedAtUtc: "2026-12-14T08:30:00Z",
+          },
+          passengerCheckIn: {
+            status: "Confirmed",
+            delayMinutes: null,
+            updatedAtUtc: "2026-12-13T18:05:00Z",
+          },
+          unreadMessageCount: 0,
+          instantBookFallback: false,
+        },
+      });
+
+    render(
+      <MemoryRouter initialEntries={["/my-schedule"]}>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-123", firstname: "Jaan", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <MySchedule />
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    // 24h window item shows awaiting confirmation pills and "Osalen sõidul" action button
+    expect(await screen.findAllByText(/Reisija: Ootab kinnitust/i)).not.toHaveLength(0);
+    expect(screen.getAllByText(/Sina: Ootab kinnitust/i)).not.toHaveLength(0);
+
+    const confirmButtons = screen.getAllByRole("button", { name: /^Osalen sõidul$/i });
+    expect(confirmButtons).toHaveLength(2); // desktop + mobile
+
+    await user.click(confirmButtons[0]);
+    await waitFor(() => {
+      expect(checkInSpy).toHaveBeenNthCalledWith(
+        1,
+        "match-sched-confirm-1",
+        { status: "Confirmed", delayMinutes: null },
+        "jwt-123"
+      );
+    });
+
+    // SignalR RideCheckInUpdated from passenger updates counterpart pill from awaiting to Confirmed
+    act(() => {
+      mockScheduleRealtime.emitRideCheckIn({
+        transportId: "match-sched-confirm-1",
+        transportNeedId: "need-cnf-1",
+        transportOfferId: "offer-sched-confirm-1",
+        participantRole: "Passenger",
+        actorUserId: "user-pas",
+        status: "Confirmed",
+        delayMinutes: null,
+        updatedAtUtc: "2026-12-13T20:05:00Z",
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByText(/Reisija: Ootab kinnitust/i)).not.toBeInTheDocument();
+    });
+    expect(screen.getAllByText(/Reisija: Kinnitatud/i).length).toBeGreaterThanOrEqual(2);
+
+    // Ride in 2h check-in window shows Confirmed pill AND allows transitioning to OnTheWay
+    expect(screen.getAllByText(/Sina: Kinnitatud/i)).not.toHaveLength(0);
+    const onTheWayButtons = screen.getAllByRole("button", { name: /^Olen teel$/i });
+    await user.click(onTheWayButtons[0]);
+    await waitFor(() => {
+      expect(checkInSpy).toHaveBeenNthCalledWith(
+        2,
+        "match-sched-confirm-2",
+        { status: "OnTheWay", delayMinutes: null },
+        "jwt-123"
+      );
+    });
+  });
+
   it("announces immediate double-blind reveal when second review publishes both", async () => {
     const completedItem: ScheduleItemModel = {
       acceptedPaymentMethods: ["Cash"],
@@ -1602,6 +1830,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       canReportNoShow: false,
       canDisputeNoShow: false,
       hasDisputedNoShow: false,
+      canConfirmAttendance: false,
       canCheckIn: false,
       canShareLiveLocation: false,
     };
@@ -1684,6 +1913,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       canReportNoShow: false,
       canDisputeNoShow: false,
       hasDisputedNoShow: false,
+      canConfirmAttendance: false,
       canCheckIn: false,
       canShareLiveLocation: false,
     };
@@ -1753,6 +1983,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       canReportNoShow: false,
       canDisputeNoShow: false,
       hasDisputedNoShow: false,
+      canConfirmAttendance: false,
       canCheckIn: false,
       canShareLiveLocation: false,
     };
@@ -1819,6 +2050,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       canReportNoShow: false,
       canDisputeNoShow: false,
       hasDisputedNoShow: false,
+      canConfirmAttendance: true,
       canCheckIn: true,
       canShareLiveLocation: true,
     };

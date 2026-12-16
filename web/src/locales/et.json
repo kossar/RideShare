@@ -768,6 +768,9 @@
     "confirmedSeatsSummary": "{{confirmed}} / {{total}} kohta kinnitatud",
     "checkIn": {
       "label": "Sõidupäeva olek:",
+      "confirmLabel": "Osalemine:",
+      "confirmAttendance": "Osalen sõidul",
+      "confirmedSelf": "Kinnitatud",
       "onTheWay": "Olen teel",
       "arrivedAtPickup": "Pealevõtmiskohas",
       "runningLate": "Hilinen",
@@ -778,6 +781,8 @@
       "roleDriver": "Juht",
       "rolePassenger": "Reisija",
       "roleSelf": "Sina",
+      "statusConfirmed": "Kinnitatud",
+      "statusAwaitingConfirmation": "Ootab kinnitust",
       "statusOnTheWay": "Teel",
       "statusArrivedAtPickup": "Pealevõtmiskohas",
       "statusRunningLate": "Hilineb",

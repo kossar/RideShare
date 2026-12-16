@@ -29,6 +29,7 @@ const baseItem: ScheduleItemModel = {
   canReportNoShow: false,
   canDisputeNoShow: false,
   hasDisputedNoShow: false,
+  canConfirmAttendance: false,
   canCheckIn: false,
   canShareLiveLocation: false,
 };

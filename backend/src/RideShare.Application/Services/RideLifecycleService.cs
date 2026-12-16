@@ -963,7 +963,7 @@ public class RideLifecycleService : IRideLifecycleService
         if (request == null || !CheckInTransportRequestValidator.TryParseActionStatus(request.Status, out var status))
         {
             return ServiceResult.BadRequest<TransportMatchModel>(
-                "Status must be 'OnTheWay', 'ArrivedAtPickup', or 'RunningLate'.");
+                "Status must be 'Confirmed', 'OnTheWay', 'ArrivedAtPickup', or 'RunningLate'.");
         }
 
         if (status != ECheckInStatus.RunningLate && request.DelayMinutes.HasValue)
@@ -996,11 +996,22 @@ public class RideLifecycleService : IRideLifecycleService
 
                 var utcNow = _timeProvider.GetUtcNow().UtcDateTime;
                 var startAtUtc = DateTime.SpecifyKind(RideMatchHelper.ResolveStartAt(transport), DateTimeKind.Utc);
-                if (!RideCheckIn.IsWithinWindow(startAtUtc, utcNow))
+                if (!RideCheckIn.IsWithinWindowForStatus(status, startAtUtc, utcNow))
                 {
-                    var windowMessage = utcNow < startAtUtc - RideCheckIn.BeforeDepartureWindow
-                        ? "Ride-day check-in opens 2 hours before the scheduled departure time."
-                        : "The ride-day check-in window has closed.";
+                    string windowMessage;
+                    if (status == ECheckInStatus.Confirmed)
+                    {
+                        windowMessage = utcNow < startAtUtc - RideCheckIn.ConfirmationBeforeDepartureWindow
+                            ? "Attendance confirmation opens 24 hours before the scheduled departure time."
+                            : "The attendance confirmation window has closed.";
+                    }
+                    else
+                    {
+                        windowMessage = utcNow < startAtUtc - RideCheckIn.BeforeDepartureWindow
+                            ? "Ride-day check-in opens 2 hours before the scheduled departure time."
+                            : "The ride-day check-in window has closed.";
+                    }
+
                     return (
                         Failure: ServiceResult.Conflict<TransportMatchModel>(windowMessage),
                         CommitInfo: null);

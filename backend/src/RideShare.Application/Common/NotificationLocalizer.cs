@@ -581,21 +581,32 @@ public static class NotificationLocalizer
         var formattedDate = FormatDisplayDateTime(p.GetValueOrDefault("startAtUtc"), isEstonian);
 
         var leadLabel = FormatLeadTime(leadMinutes, isEstonian);
+        var isAttendanceConfirmationPrompt = leadMinutes == 1440;
 
         if (isEstonian)
         {
-            var title = $"Meeldetuletus ({leadLabel}): {routeLabel}";
+            var title = isAttendanceConfirmationPrompt
+                ? $"Kinnita osalemine ({leadLabel}): {routeLabel}"
+                : $"Meeldetuletus ({leadLabel}): {routeLabel}";
             var timePart = string.IsNullOrEmpty(formattedDate) ? string.Empty : $" ({formattedDate})";
             var withPart = string.IsNullOrWhiteSpace(counterpart) ? string.Empty : $" Sõidukaaslane: {counterpart}.";
-            var body = $"Sinu sõit ({routeLabel}) väljub {leadLabel} pärast{timePart}.{withPart}";
+            var actionPart = isAttendanceConfirmationPrompt
+                ? " Kinnita oma osalemine või tühista varakult lehel Minu graafik."
+                : string.Empty;
+            var body = $"Sinu sõit ({routeLabel}) väljub {leadLabel} pärast{timePart}.{withPart}{actionPart}";
             return (title, body);
         }
         else
         {
-            var title = $"Upcoming ride in {leadLabel}: {routeLabel}";
+            var title = isAttendanceConfirmationPrompt
+                ? $"Confirm your ride ({leadLabel}): {routeLabel}"
+                : $"Upcoming ride in {leadLabel}: {routeLabel}";
             var timePart = string.IsNullOrEmpty(formattedDate) ? string.Empty : $" ({formattedDate})";
             var withPart = string.IsNullOrWhiteSpace(counterpart) ? string.Empty : $" Ride companion: {counterpart}.";
-            var body = $"Your ride ({routeLabel}) departs in {leadLabel}{timePart}.{withPart}";
+            var actionPart = isAttendanceConfirmationPrompt
+                ? " Please confirm your attendance or cancel early in My Schedule."
+                : string.Empty;
+            var body = $"Your ride ({routeLabel}) departs in {leadLabel}{timePart}.{withPart}{actionPart}";
             return (title, body);
         }
     }
@@ -765,6 +776,9 @@ public static class NotificationLocalizer
 
             return status switch
             {
+                "Confirmed" => (
+                    $"{roleLabel} kinnitas osalemise{routeSuffix}",
+                    $"{actorDisplay} kinnitas, et osaleb{routeInBody}."),
                 "OnTheWay" => (
                     $"{roleLabel} on teel{routeSuffix}",
                     $"{actorDisplay} on teel{routeInBody}."),
@@ -790,6 +804,9 @@ public static class NotificationLocalizer
 
             return status switch
             {
+                "Confirmed" => (
+                    $"{roleLabel} confirmed attendance{routeSuffix}",
+                    $"{actorDisplay} confirmed they are still going{routeInBody}."),
                 "OnTheWay" => (
                     $"{roleLabel} is on the way{routeSuffix}",
                     $"{actorDisplay} is on the way{routeInBody}."),

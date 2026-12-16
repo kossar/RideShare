@@ -1095,6 +1095,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
         var noShowCutoff = utcNow.AddHours(-24);
         var disputeCutoff = utcNow.AddHours(-48);
         var reviewCutoff = utcNow.AddDays(-14);
+        var confirmLatestStartAt = utcNow.Add(RideCheckIn.ConfirmationBeforeDepartureWindow);
         var checkInLatestStartAt = utcNow.Add(RideCheckIn.BeforeDepartureWindow);
         var checkInEarliestStartAt = utcNow.Subtract(RideCheckIn.AfterDepartureGraceWindow);
         var liveLocLatestStartAt = utcNow.Add(LiveDriverLocation.BeforeDepartureWindow);
@@ -1205,6 +1206,11 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                                     && r.Category == EReportCategory.NoShow
                                     && r.Status == EReportStatus.Open
                                     && r.DisputedAt != null),
+            CanConfirmAttendance = t.Status == ETransportStatus.Accepted
+                                   && !t.TransportNeed.IsDeleted
+                                   && !t.TransportOffer!.IsDeleted
+                                   && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) <= confirmLatestStartAt
+                                   && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) >= checkInEarliestStartAt,
             CanCheckIn = t.Status == ETransportStatus.Accepted
                          && !t.TransportNeed.IsDeleted
                          && !t.TransportOffer!.IsDeleted
@@ -2448,6 +2454,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
         var noShowCutoff = utcNow.AddHours(-24);
         var disputeCutoff = utcNow.AddHours(-48);
         var reviewCutoff = utcNow.AddDays(-14);
+        var confirmLatestStartAt = utcNow.Add(RideCheckIn.ConfirmationBeforeDepartureWindow);
         var checkInLatestStartAt = utcNow.Add(RideCheckIn.BeforeDepartureWindow);
         var checkInEarliestStartAt = utcNow.Subtract(RideCheckIn.AfterDepartureGraceWindow);
         var liveLocLatestStartAt = utcNow.Add(LiveDriverLocation.BeforeDepartureWindow);
@@ -2594,6 +2601,18 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                 )
                 && !t.Reviews!.Any(r => (!r.IsDeleted || r.IsModerated) && r.ReviewerId == viewerUserId),
             UnreadMessageCount = t.ChatMessages!.Count(m => !m.IsDeleted && m.SenderId != viewerUserId && m.ReadAt == null),
+            CanConfirmAttendance = t.Status == ETransportStatus.Accepted
+                && t.TransportNeed != null
+                && !t.TransportNeed.IsDeleted
+                && t.TransportOffer != null
+                && !t.TransportOffer.IsDeleted
+                && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) <= confirmLatestStartAt
+                && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) >= checkInEarliestStartAt
+                && (
+                    t.UserId == viewerUserId
+                    || t.TransportNeed.UserId == viewerUserId
+                    || t.TransportOffer.UserId == viewerUserId
+                ),
             CanCheckIn = t.Status == ETransportStatus.Accepted
                 && t.TransportNeed != null
                 && !t.TransportNeed.IsDeleted

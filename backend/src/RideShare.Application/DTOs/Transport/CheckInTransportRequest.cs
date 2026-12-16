@@ -6,6 +6,7 @@ namespace RideShare.Application.DTOs.Transport;
 public class CheckInTransportRequest
 {
     [OpenApiStringEnum(
+        nameof(ECheckInStatus.Confirmed),
         nameof(ECheckInStatus.OnTheWay),
         nameof(ECheckInStatus.ArrivedAtPickup),
         nameof(ECheckInStatus.RunningLate))]

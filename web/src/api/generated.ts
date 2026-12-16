@@ -2499,7 +2499,7 @@ export interface components {
         };
         "RideShare.Application.DTOs.Transport.CheckInTransportRequest": {
             /** @enum {string} */
-            status: "OnTheWay" | "ArrivedAtPickup" | "RunningLate";
+            status: "Confirmed" | "OnTheWay" | "ArrivedAtPickup" | "RunningLate";
             /** Format: int32 */
             delayMinutes?: number | null;
         };
@@ -2658,7 +2658,7 @@ export interface components {
         };
         "RideShare.Application.DTOs.Transport.RideCheckInModel": {
             /** @enum {string} */
-            status: "None" | "OnTheWay" | "ArrivedAtPickup" | "RunningLate";
+            status: "None" | "OnTheWay" | "ArrivedAtPickup" | "RunningLate" | "Confirmed";
             /** Format: int32 */
             delayMinutes?: number | null;
             /** Format: date-time */
@@ -2676,7 +2676,7 @@ export interface components {
             /** Format: uuid */
             actorUserId: string;
             /** @enum {string} */
-            status: "None" | "OnTheWay" | "ArrivedAtPickup" | "RunningLate";
+            status: "None" | "OnTheWay" | "ArrivedAtPickup" | "RunningLate" | "Confirmed";
             /** Format: int32 */
             delayMinutes?: number | null;
             /** Format: date-time */
@@ -2750,6 +2750,7 @@ export interface components {
             canReportNoShow: boolean;
             canDisputeNoShow: boolean;
             hasDisputedNoShow: boolean;
+            canConfirmAttendance: boolean;
             canCheckIn: boolean;
             driverCheckIn?: components["schemas"]["RideShare.Application.DTOs.Transport.RideCheckInModel"] | null;
             passengerCheckIn?: components["schemas"]["RideShare.Application.DTOs.Transport.RideCheckInModel"] | null;
@@ -2810,6 +2811,7 @@ export interface components {
             hasDisputedNoShow: boolean;
             canReview: boolean;
             hasReviewed: boolean;
+            canConfirmAttendance: boolean;
             canCheckIn: boolean;
             driverCheckIn?: components["schemas"]["RideShare.Application.DTOs.Transport.RideCheckInModel"] | null;
             passengerCheckIn?: components["schemas"]["RideShare.Application.DTOs.Transport.RideCheckInModel"] | null;

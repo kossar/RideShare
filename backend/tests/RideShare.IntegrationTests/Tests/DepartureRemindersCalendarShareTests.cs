@@ -269,6 +269,15 @@ public class DepartureRemindersCalendarShareTests : IClassFixture<RideShareWebAp
             .ToList();
         driverReminders.Should().HaveCount(3);
         driverReminders.Select(n => n.RelatedTransportId).Should().BeEquivalentTo([match24hId, match1hId, matchLockedId]);
+
+        // 24-hour reminder links to /my-schedule and prompts attendance confirmation
+        var driver24hReminder = driverReminders.Single(n => n.RelatedTransportId == match24hId);
+        driver24hReminder.LinkUrl.Should().Be("/my-schedule");
+        driver24hReminder.Body.Should().Contain("confirm your attendance");
+
+        // 1-hour reminder keeps ad detail link
+        var driver1hReminder = driverReminders.Single(n => n.RelatedTransportId == match1hId);
+        driver1hReminder.LinkUrl.Should().StartWith("/transportoffers/");
     }
 
     [Fact]

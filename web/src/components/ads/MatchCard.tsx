@@ -364,6 +364,7 @@ export const MatchCard = ({
           <RideCheckInControls
             transportId={match.id}
             status={match.status}
+            canConfirmAttendance={match.canConfirmAttendance}
             canCheckIn={match.canCheckIn}
             ownCheckIn={isNeed ? match.passengerCheckIn : match.driverCheckIn}
             counterpartCheckIn={isNeed ? match.driverCheckIn : match.passengerCheckIn}
@@ -695,6 +696,7 @@ export const ActiveUserMatchCard = ({
           <RideCheckInControls
             transportId={match.id}
             status={match.status}
+            canConfirmAttendance={match.canConfirmAttendance}
             canCheckIn={match.canCheckIn}
             ownCheckIn={isNeed ? match.driverCheckIn : match.passengerCheckIn}
             counterpartCheckIn={isNeed ? match.passengerCheckIn : match.driverCheckIn}

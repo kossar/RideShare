@@ -319,6 +319,7 @@ describe("Accepted payment methods and PII-gated transfer instructions", () => {
       hasDisputedNoShow: false,
       canReview: false,
       hasReviewed: false,
+      canConfirmAttendance: false,
       canCheckIn: false,
       unreadMessageCount: 0,
       instantBookFallback: false,
@@ -389,6 +390,7 @@ describe("Accepted payment methods and PII-gated transfer instructions", () => {
       canReportNoShow: false,
       canDisputeNoShow: false,
       hasDisputedNoShow: false,
+      canConfirmAttendance: false,
       canCheckIn: false,
       canShareLiveLocation: false,
     };
