@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using RideShare.Application.Common;
 using RideShare.Application.DTOs.Ad;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Identity;
@@ -18,11 +19,14 @@ using RideShare.Application.DTOs.Notification;
 using RideShare.Application.DTOs.Transport;
 using RideShare.Application.DTOs.TransportOffer;
 using RideShare.Application.DTOs.Vehicle;
+using RideShare.Application.Helpers;
 using RideShare.Application.Interfaces;
 using RideShare.Domain.Entities;
 using RideShare.Domain.Enums;
 using RideShare.Domain.Identity;
+using RideShare.Domain.ValueObjects;
 using RideShare.Infrastructure.Persistence;
+using RideShare.Infrastructure.Repositories;
 using RideShare.IntegrationTests.Factories;
 using Xunit;
 
@@ -1278,6 +1282,296 @@ public class InstantBookingIntegrationTests : IClassFixture<RideShareWebApplicat
             .Content.ReadFromJsonAsync<TransportMatchModel>())!;
         optOutMatch.Status.Should().Be("Accepted");
         optOutMatch.InstantBookFallback.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task InstantBook_LateCancellationGuardrail_Uses90DayWindowWithoutReliabilityMetricsFanOut()
+    {
+        var tracker = new ReliabilityCallTracker();
+        var email = new RecordingEmailSender();
+        var push = new RecordingPushSender();
+        var realtime = new RecordingRealtimeNotifier();
+
+        using var factory = _baseFactory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("test_database_name", Guid.NewGuid().ToString());
+            builder.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<IEmailSender>();
+                services.AddSingleton<IEmailSender>(email);
+                services.RemoveAll<IPushNotificationSender>();
+                services.AddSingleton<IPushNotificationSender>(push);
+                services.RemoveAll<IRealtimeNotifier>();
+                services.AddSingleton<IRealtimeNotifier>(realtime);
+                services.AddSingleton(tracker);
+                services.RemoveAll<IUnitOfWork>();
+                services.AddScoped<IUnitOfWork>(sp =>
+                    new ReliabilityTrackingUnitOfWork(ActivatorUtilities.CreateInstance<UnitOfWork>(sp), tracker));
+            });
+        });
+
+        var (driverClient, driverId, _) = await CreateRegisteredClientAsync(factory, "Jaan", "Driver", emailConfirmed: true);
+        var (blockedRiderClient, blockedRiderId, _) = await CreateRegisteredClientAsync(factory, "Blocked", "Canceller", emailConfirmed: true);
+        var (borderlineRiderClient, borderlineRiderId, _) = await CreateRegisteredClientAsync(factory, "Borderline", "Rider", emailConfirmed: true);
+        using var _dc = driverClient;
+        using var _bc = blockedRiderClient;
+        using var _rc = borderlineRiderClient;
+
+        await SeedCompletedReviewForUserAsync(factory, driverId, blockedRiderId, rating: 5);
+        await SeedCompletedReviewForUserAsync(factory, driverId, borderlineRiderId, rating: 5);
+
+        // 2 late cancellations within 90 days -> triggers guardrail
+        await SeedPastLateCancellationAsync(factory, driverId, blockedRiderId, DateTime.UtcNow.AddDays(-20));
+        await SeedPastLateCancellationAsync(factory, driverId, blockedRiderId, DateTime.UtcNow.AddDays(-10));
+
+        // 1 late cancellation within 90 days + 2 older than 90 days -> below threshold, remains eligible
+        await SeedPastLateCancellationAsync(factory, driverId, borderlineRiderId, DateTime.UtcNow.AddDays(-5));
+        await SeedPastLateCancellationAsync(factory, driverId, borderlineRiderId, DateTime.UtcNow.AddDays(-95));
+        await SeedPastLateCancellationAsync(factory, driverId, borderlineRiderId, DateTime.UtcNow.AddDays(-110));
+
+        var offer = (await (await driverClient.PostAsJsonAsync(
+            "api/v1/TransportOffers",
+            BuildOfferRequest(seats: 4, instantBookEnabled: true, instantBookVerifiedOnly: true, instantBookMinRating: 4.5m)))
+            .Content.ReadFromJsonAsync<TransportOfferModel>())!;
+        offer.InstantBookExcludeRecentNoShows.Should().BeTrue();
+
+        tracker.Reset();
+        var blockedView = await blockedRiderClient.GetFromJsonAsync<TransportOfferModel>($"api/v1/TransportOffers/{offer.Id}");
+        blockedView!.InstantBookEligible.Should().BeFalse();
+        blockedView.InstantBookIneligibleReason.Should().Be(InstantBookEligibilityHelper.ReliabilityGuardrailNotMetReason);
+        tracker.GetConfirmedNoShowCountCalls.Should().Be(1);
+        tracker.GetLateCancellationCountCalls.Should().Be(1);
+        tracker.GetReliabilityMetricsCalls.Should().Be(0);
+
+        tracker.Reset();
+        var borderlineView = await borderlineRiderClient.GetFromJsonAsync<TransportOfferModel>($"api/v1/TransportOffers/{offer.Id}");
+        borderlineView!.InstantBookEligible.Should().BeTrue();
+        borderlineView.InstantBookIneligibleReason.Should().BeNull();
+        tracker.GetConfirmedNoShowCountCalls.Should().Be(1);
+        tracker.GetLateCancellationCountCalls.Should().Be(1);
+        tracker.GetReliabilityMetricsCalls.Should().Be(0);
+
+        tracker.Reset();
+        var blockedReqResp = await blockedRiderClient.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offer.Id}",
+            new RequestForOfferRequest { PersonCount = 1, Price = 15m });
+        blockedReqResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var blockedMatch = (await blockedReqResp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        blockedMatch.Status.Should().Be("Submitted");
+        blockedMatch.InstantBookFallback.Should().BeTrue();
+        blockedMatch.InstantBookFallbackReason.Should().Be(InstantBookEligibilityHelper.ReliabilityGuardrailNotMetReason);
+        tracker.GetConfirmedNoShowCountCalls.Should().Be(1);
+        tracker.GetLateCancellationCountCalls.Should().Be(1);
+        tracker.GetReliabilityMetricsCalls.Should().Be(0);
+
+        tracker.Reset();
+        var borderlineReqResp = await borderlineRiderClient.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offer.Id}",
+            new RequestForOfferRequest { PersonCount = 1, Price = 15m });
+        borderlineReqResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var borderlineMatch = (await borderlineReqResp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        borderlineMatch.Status.Should().Be("Accepted");
+        borderlineMatch.InstantBookFallback.Should().BeFalse();
+        borderlineMatch.InstantBookFallbackReason.Should().BeNull();
+        tracker.GetConfirmedNoShowCountCalls.Should().Be(1);
+        tracker.GetLateCancellationCountCalls.Should().Be(1);
+        tracker.GetReliabilityMetricsCalls.Should().Be(0);
+    }
+
+    private sealed class ReliabilityCallTracker
+    {
+        public int GetConfirmedNoShowCountCalls;
+        public int GetLateCancellationCountCalls;
+        public int GetReliabilityMetricsCalls;
+
+        public void Reset()
+        {
+            Interlocked.Exchange(ref GetConfirmedNoShowCountCalls, 0);
+            Interlocked.Exchange(ref GetLateCancellationCountCalls, 0);
+            Interlocked.Exchange(ref GetReliabilityMetricsCalls, 0);
+        }
+    }
+
+    private sealed class ReliabilityTrackingUnitOfWork(IUnitOfWork inner, ReliabilityCallTracker tracker) : IUnitOfWork
+    {
+        public ILocationRepository Locations => inner.Locations;
+        public IVehicleRepository Vehicles => inner.Vehicles;
+        public ITransportNeedRepository TransportNeeds => inner.TransportNeeds;
+        public ITransportOfferRepository TransportOffers => inner.TransportOffers;
+        public IOfferWaitlistRepository OfferWaitlists => inner.OfferWaitlists;
+        public ITransportRepository Transports { get; } = new TrackingTransportRepository(inner.Transports, tracker);
+        public IChatMessageRepository ChatMessages => inner.ChatMessages;
+        public INotificationRepository Notifications => inner.Notifications;
+        public INotificationPreferenceRepository NotificationPreferences => inner.NotificationPreferences;
+        public IDepartureReminderLogRepository DepartureReminderLogs => inner.DepartureReminderLogs;
+        public ITripShareRepository TripShares => inner.TripShares;
+        public IUserDeviceRepository UserDevices => inner.UserDevices;
+        public IReviewRepository Reviews => inner.Reviews;
+        public IReportRepository Reports => inner.Reports;
+        public IFaqRepository Faqs => inner.Faqs;
+        public ISavedAlertRepository SavedAlerts => inner.SavedAlerts;
+        public IUserBlockRepository UserBlocks => inner.UserBlocks;
+        public IRefreshTokenRepository RefreshTokens => inner.RefreshTokens;
+        public IUserRepository Users => inner.Users;
+
+        public Schedule AddSchedule(Schedule schedule) => inner.AddSchedule(schedule);
+        public void Detach(object entity) => inner.Detach(entity);
+        public void ClearChangeTracker() => inner.ClearChangeTracker();
+        public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) => inner.SaveChangesAsync(cancellationToken);
+        public Task<T> ExecuteInTransactionAsync<T>(Func<CancellationToken, Task<T>> action, CancellationToken cancellationToken = default) =>
+            inner.ExecuteInTransactionAsync(action, cancellationToken);
+        public Task<ServiceResult> ExecuteInTransactionAsync(Func<CancellationToken, Task<ServiceResult>> action, CancellationToken cancellationToken = default) =>
+            inner.ExecuteInTransactionAsync(action, cancellationToken);
+        public Task<ServiceResult<T>> ExecuteInTransactionAsync<T>(Func<CancellationToken, Task<ServiceResult<T>>> action, CancellationToken cancellationToken = default) where T : notnull =>
+            inner.ExecuteInTransactionAsync(action, cancellationToken);
+
+        private sealed class TrackingTransportRepository(ITransportRepository innerRepo, ReliabilityCallTracker tracker) : ITransportRepository
+        {
+            public Task<PagedResult<TransportMatchModel>> GetMatchesForNeedAsync(Guid needId, Guid? onlySubmitterUserId, Guid viewerUserId, int page = PaginationParams.DefaultPage, int pageSize = PaginationParams.DefaultPageSize, ETransportStatus? status = null, CancellationToken cancellationToken = default) =>
+                innerRepo.GetMatchesForNeedAsync(needId, onlySubmitterUserId, viewerUserId, page, pageSize, status, cancellationToken);
+            public Task<PagedResult<TransportMatchModel>> GetMatchesForOfferAsync(Guid offerId, Guid? onlySubmitterUserId, Guid viewerUserId, int page = PaginationParams.DefaultPage, int pageSize = PaginationParams.DefaultPageSize, ETransportStatus? status = null, CancellationToken cancellationToken = default) =>
+                innerRepo.GetMatchesForOfferAsync(offerId, onlySubmitterUserId, viewerUserId, page, pageSize, status, cancellationToken);
+            public Task<TransportMatchModel?> GetMatchDtoByIdAsync(Guid id, Guid viewerUserId, CancellationToken cancellationToken = default) =>
+                innerRepo.GetMatchDtoByIdAsync(id, viewerUserId, cancellationToken);
+            public Task<Transport?> GetByIdForDecisionAsync(Guid id, CancellationToken cancellationToken = default) =>
+                innerRepo.GetByIdForDecisionAsync(id, cancellationToken);
+            public Task LockParentListingForDecisionAsync(Transport transport, CancellationToken cancellationToken = default) =>
+                innerRepo.LockParentListingForDecisionAsync(transport, cancellationToken);
+            public Task<bool> TryTransitionDecisionStatusAsync(Transport transport, ETransportStatus expectedStatus, ETransportStatus newStatus, string? cancellationReason = null, DateTime? respondedAtUtc = null, Guid? cancelledByUserId = null, DateTime? cancelledAtUtc = null, bool? isLateCancellation = null, bool? wasAccepted = null, CancellationToken cancellationToken = default) =>
+                innerRepo.TryTransitionDecisionStatusAsync(transport, expectedStatus, newStatus, cancellationReason, respondedAtUtc, cancelledByUserId, cancelledAtUtc, isLateCancellation, wasAccepted, cancellationToken);
+            public Task<bool> TryCompleteAndClaimReviewRemindersAsync(Transport transport, DateTime completedAtUtc, DateTime reviewRemindersClaimedUntilUtc, CancellationToken cancellationToken = default) =>
+                innerRepo.TryCompleteAndClaimReviewRemindersAsync(transport, completedAtUtc, reviewRemindersClaimedUntilUtc, cancellationToken);
+            public Task<TransportChatAccessInfo?> GetChatAccessInfoAsync(Guid id, CancellationToken cancellationToken = default) =>
+                innerRepo.GetChatAccessInfoAsync(id, cancellationToken);
+            public Task<TransportReviewAccessInfo?> GetReviewAccessInfoAsync(Guid id, CancellationToken cancellationToken = default) =>
+                innerRepo.GetReviewAccessInfoAsync(id, cancellationToken);
+            public Task LockForReviewSubmissionAsync(Guid transportId, CancellationToken cancellationToken = default) =>
+                innerRepo.LockForReviewSubmissionAsync(transportId, cancellationToken);
+            public Task LockForShareLinkAsync(Guid transportId, CancellationToken cancellationToken = default) =>
+                innerRepo.LockForShareLinkAsync(transportId, cancellationToken);
+            public Task<bool> HasActiveSubmissionForNeedAsync(Guid needId, Guid userId, CancellationToken cancellationToken = default) =>
+                innerRepo.HasActiveSubmissionForNeedAsync(needId, userId, cancellationToken);
+            public Task<bool> HasActiveSubmissionForOfferAsync(Guid offerId, Guid userId, CancellationToken cancellationToken = default) =>
+                innerRepo.HasActiveSubmissionForOfferAsync(offerId, userId, cancellationToken);
+            public Task<bool> HasOverlappingAcceptedMatchAsync(Guid userId, DateTime startAtUtc, TimeSpan conflictWindow, Guid? excludeOfferIdForDriver = null, CancellationToken cancellationToken = default) =>
+                innerRepo.HasOverlappingAcceptedMatchAsync(userId, startAtUtc, conflictWindow, excludeOfferIdForDriver, cancellationToken);
+            public Task<bool> HasAcceptedMatchForNeedAsync(Guid needId, CancellationToken cancellationToken = default) =>
+                innerRepo.HasAcceptedMatchForNeedAsync(needId, cancellationToken);
+            public Task<int?> GetAcceptedOfferSeatCountForNeedAsync(Guid needId, CancellationToken cancellationToken = default) =>
+                innerRepo.GetAcceptedOfferSeatCountForNeedAsync(needId, cancellationToken);
+            public Task<int> GetAcceptedSeatCountForOfferAsync(Guid offerId, CancellationToken cancellationToken = default) =>
+                innerRepo.GetAcceptedSeatCountForOfferAsync(offerId, cancellationToken);
+            public Task<IReadOnlyList<BookedSegmentInfo>> GetAcceptedBookedSegmentsForOfferAsync(Guid offerId, CancellationToken cancellationToken = default) =>
+                innerRepo.GetAcceptedBookedSegmentsForOfferAsync(offerId, cancellationToken);
+            public Task<IReadOnlyList<BookedSegmentInfo>> GetActiveBookedSegmentsForOfferAsync(Guid offerId, CancellationToken cancellationToken = default) =>
+                innerRepo.GetActiveBookedSegmentsForOfferAsync(offerId, cancellationToken);
+            public Task UpdateOfferActiveEstimatedPickupsAsync(Guid offerId, DateTime offerStartAtUtc, IReadOnlyList<RouteStopInfo> activeStops, CancellationToken cancellationToken = default) =>
+                innerRepo.UpdateOfferActiveEstimatedPickupsAsync(offerId, offerStartAtUtc, activeStops, cancellationToken);
+            public Task<PagedResult<ScheduleItemModel>> GetSchedulePagedAsync(Guid userId, int page, int pageSize, bool includePast = false, ScheduleTimeframeFilter? timeframe = null, ScheduleStatusFilter? status = null, bool needsReview = false, CancellationToken cancellationToken = default) =>
+                innerRepo.GetSchedulePagedAsync(userId, page, pageSize, includePast, timeframe, status, needsReview, cancellationToken);
+            public Task<PagedResult<ScheduleItemModel>> GetSchedulePagedAsync(Guid userId, int page, int pageSize, bool includePast, ScheduleTimeframeFilter? timeframe, ScheduleStatusFilter? status, bool needsReview, ScheduleRoleFilter? role, CancellationToken cancellationToken = default) =>
+                innerRepo.GetSchedulePagedAsync(userId, page, pageSize, includePast, timeframe, status, needsReview, role, cancellationToken);
+            public Task<PagedResult<ScheduleItemModel>> GetSchedulePagedAsync(Guid userId, int page, int pageSize, bool includePast, ScheduleTimeframeFilter? timeframe, ScheduleStatusFilter? status, bool needsReview, ScheduleRoleFilter? role, bool needsAction, CancellationToken cancellationToken = default) =>
+                innerRepo.GetSchedulePagedAsync(userId, page, pageSize, includePast, timeframe, status, needsReview, role, needsAction, cancellationToken);
+            public Task<int> GetScheduleNeedsActionCountAsync(Guid userId, ScheduleRoleFilter? role = null, CancellationToken cancellationToken = default) =>
+                innerRepo.GetScheduleNeedsActionCountAsync(userId, role, cancellationToken);
+            public Task<ConversationsResponse> GetConversationsPagedAsync(Guid userId, int page = PaginationParams.DefaultPage, int pageSize = PaginationParams.DefaultPageSize, CancellationToken cancellationToken = default) =>
+                innerRepo.GetConversationsPagedAsync(userId, page, pageSize, cancellationToken);
+            public Task<OfferBroadcastInfo?> GetOfferBroadcastInfoAsync(Guid offerId, CancellationToken cancellationToken = default) =>
+                innerRepo.GetOfferBroadcastInfoAsync(offerId, cancellationToken);
+            public Task<IReadOnlyList<OfferAcceptedMatchBroadcastTarget>> GetAcceptedMatchesForOfferBroadcastAsync(Guid offerId, CancellationToken cancellationToken = default) =>
+                innerRepo.GetAcceptedMatchesForOfferBroadcastAsync(offerId, cancellationToken);
+            public Task<IReadOnlyList<DueRideCompletionInfo>> GetDueForCompletionAsync(DateTime cutoffUtc, int batchSize, CancellationToken cancellationToken = default) =>
+                innerRepo.GetDueForCompletionAsync(cutoffUtc, batchSize, cancellationToken);
+            public Task<bool> TryMarkAsCompletedAsync(Guid transportId, DateTime completedAtUtc, CancellationToken cancellationToken = default) =>
+                innerRepo.TryMarkAsCompletedAsync(transportId, completedAtUtc, cancellationToken);
+            public Task<bool> TryMarkAsCompletedAsync(Guid transportId, DateTime completedAtUtc, DateTime? reviewRemindersClaimedUntilUtc, CancellationToken cancellationToken = default) =>
+                innerRepo.TryMarkAsCompletedAsync(transportId, completedAtUtc, reviewRemindersClaimedUntilUtc, cancellationToken);
+            public Task<DueRideCompletionInfo?> GetDueCompletionInfoByIdAsync(Guid transportId, CancellationToken cancellationToken = default) =>
+                innerRepo.GetDueCompletionInfoByIdAsync(transportId, cancellationToken);
+            public Task<IReadOnlyList<DueRideCompletionInfo>> GetPendingReviewRemindersAsync(int batchSize, CancellationToken cancellationToken = default) =>
+                innerRepo.GetPendingReviewRemindersAsync(batchSize, cancellationToken);
+            public Task<IReadOnlyList<DueRideCompletionInfo>> GetPendingReviewRemindersAsync(DateTime utcNow, int batchSize, CancellationToken cancellationToken = default) =>
+                innerRepo.GetPendingReviewRemindersAsync(utcNow, batchSize, cancellationToken);
+            public Task<bool> TryClaimReviewRemindersAsync(Guid transportId, DateTime utcNow, DateTime leaseUntilUtc, CancellationToken cancellationToken = default) =>
+                innerRepo.TryClaimReviewRemindersAsync(transportId, utcNow, leaseUntilUtc, cancellationToken);
+            public Task ReleaseReviewRemindersClaimAsync(Guid transportId, CancellationToken cancellationToken = default) =>
+                innerRepo.ReleaseReviewRemindersClaimAsync(transportId, cancellationToken);
+            public Task MarkReviewRemindersProcessedAsync(Guid transportId, DateTime processedAtUtc, CancellationToken cancellationToken = default) =>
+                innerRepo.MarkReviewRemindersProcessedAsync(transportId, processedAtUtc, cancellationToken);
+            public Task<bool> TryReportNoShowAsync(Transport transport, ETransportStatus expectedStatus, Guid reportedByUserId, DateTime reportedAtUtc, string? reason, CancellationToken cancellationToken = default) =>
+                innerRepo.TryReportNoShowAsync(transport, expectedStatus, reportedByUserId, reportedAtUtc, reason, cancellationToken);
+            public Task<IReadOnlyList<OverdueSubmittedMatchInfo>> GetOverdueSubmittedAsync(DateTime utcNow, int batchSize, CancellationToken cancellationToken = default) =>
+                innerRepo.GetOverdueSubmittedAsync(utcNow, batchSize, cancellationToken);
+            public Task<bool> TryMarkAsExpiredAsync(Guid transportId, DateTime expiredAtUtc, CancellationToken cancellationToken = default) =>
+                innerRepo.TryMarkAsExpiredAsync(transportId, expiredAtUtc, cancellationToken);
+            public Task<int> GetCompletedRidesCountForUserAsync(Guid userId, CancellationToken cancellationToken = default) =>
+                innerRepo.GetCompletedRidesCountForUserAsync(userId, cancellationToken);
+            public Task<int> GetPriorCompletedRidesCountAsync(Guid viewerUserId, Guid counterpartUserId, CancellationToken cancellationToken = default) =>
+                innerRepo.GetPriorCompletedRidesCountAsync(viewerUserId, counterpartUserId, cancellationToken);
+            public Task<IReadOnlyList<FrequentRouteModel>> GetFrequentRoutesAsync(Guid userId, int maxCount = 3, CancellationToken cancellationToken = default) =>
+                innerRepo.GetFrequentRoutesAsync(userId, maxCount, cancellationToken);
+            public Task<int> GetNoShowCountForUserAsync(Guid userId, CancellationToken cancellationToken = default) =>
+                innerRepo.GetNoShowCountForUserAsync(userId, cancellationToken);
+            public Task<int> GetConfirmedNoShowCountInWindowAsync(Guid userId, DateTime windowStartUtc, CancellationToken cancellationToken = default)
+            {
+                Interlocked.Increment(ref tracker.GetConfirmedNoShowCountCalls);
+                return innerRepo.GetConfirmedNoShowCountInWindowAsync(userId, windowStartUtc, cancellationToken);
+            }
+            public Task<int> GetLateCancellationCountInWindowAsync(Guid userId, DateTime windowStartUtc, CancellationToken cancellationToken = default)
+            {
+                Interlocked.Increment(ref tracker.GetLateCancellationCountCalls);
+                return innerRepo.GetLateCancellationCountInWindowAsync(userId, windowStartUtc, cancellationToken);
+            }
+            public Task<bool> TryRestoreCompletedFromNoShowAsync(Transport transport, DateTime restoredAtUtc, CancellationToken cancellationToken = default) =>
+                innerRepo.TryRestoreCompletedFromNoShowAsync(transport, restoredAtUtc, cancellationToken);
+            public Task<bool> TryUpdateCheckInAsync(Transport transport, bool isDriver, RideCheckIn checkIn, DateTime modifiedAtUtc, CancellationToken cancellationToken = default) =>
+                innerRepo.TryUpdateCheckInAsync(transport, isDriver, checkIn, modifiedAtUtc, cancellationToken);
+            public Task<UserReliabilityMetrics> GetReliabilityMetricsForUserAsync(Guid userId, CancellationToken cancellationToken = default)
+            {
+                Interlocked.Increment(ref tracker.GetReliabilityMetricsCalls);
+                return innerRepo.GetReliabilityMetricsForUserAsync(userId, cancellationToken);
+            }
+            public Task<int> GetActiveUpcomingMatchCountForUserAsync(Guid userId, DateTime utcNow, CancellationToken cancellationToken = default) =>
+                innerRepo.GetActiveUpcomingMatchCountForUserAsync(userId, utcNow, cancellationToken);
+            public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetActiveMatchInfosForOfferAsync(Guid offerId, CancellationToken cancellationToken = default) =>
+                innerRepo.GetActiveMatchInfosForOfferAsync(offerId, cancellationToken);
+            public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetActiveMatchInfosForOffersAsync(IReadOnlyCollection<Guid> offerIds, CancellationToken cancellationToken = default) =>
+                innerRepo.GetActiveMatchInfosForOffersAsync(offerIds, cancellationToken);
+            public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetActiveMatchInfosForNeedAsync(Guid needId, CancellationToken cancellationToken = default) =>
+                innerRepo.GetActiveMatchInfosForNeedAsync(needId, cancellationToken);
+            public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetActiveMatchInfosForNeedsAsync(IReadOnlyCollection<Guid> needIds, CancellationToken cancellationToken = default) =>
+                innerRepo.GetActiveMatchInfosForNeedsAsync(needIds, cancellationToken);
+            public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetUpcomingActiveMatchInfosForUserAsync(Guid userId, DateTime utcNow, CancellationToken cancellationToken = default) =>
+                innerRepo.GetUpcomingActiveMatchInfosForUserAsync(userId, utcNow, cancellationToken);
+            public Task<bool> HasHistoricalOrPastAcceptedMatchForOfferAsync(Guid offerId, DateTime utcNow, CancellationToken cancellationToken = default) =>
+                innerRepo.HasHistoricalOrPastAcceptedMatchForOfferAsync(offerId, utcNow, cancellationToken);
+            public Task<bool> HasHistoricalOrPastAcceptedMatchForNeedAsync(Guid needId, DateTime utcNow, CancellationToken cancellationToken = default) =>
+                innerRepo.HasHistoricalOrPastAcceptedMatchForNeedAsync(needId, utcNow, cancellationToken);
+            public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetCancellableMatchInfosForOfferAsync(Guid offerId, DateTime utcNow, CancellationToken cancellationToken = default) =>
+                innerRepo.GetCancellableMatchInfosForOfferAsync(offerId, utcNow, cancellationToken);
+            public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetCancellableMatchInfosForNeedAsync(Guid needId, DateTime utcNow, CancellationToken cancellationToken = default) =>
+                innerRepo.GetCancellableMatchInfosForNeedAsync(needId, utcNow, cancellationToken);
+            public Task<IReadOnlySet<Guid>> CancelMatchesAsync(IReadOnlyCollection<Guid> transportIds, IReadOnlyCollection<ETransportStatus> allowedStatuses, string cancellationReason, CancellationToken cancellationToken = default) =>
+                innerRepo.CancelMatchesAsync(transportIds, allowedStatuses, cancellationReason, cancellationToken);
+            public Task<IReadOnlySet<Guid>> CancelMatchesAsync(IReadOnlyCollection<Guid> transportIds, IReadOnlyCollection<ETransportStatus> allowedStatuses, string cancellationReason, Guid? cancelledByUserId, DateTime? cancelledAtUtc, IReadOnlyCollection<Guid>? lateCancellationTransportIds = null, CancellationToken cancellationToken = default) =>
+                innerRepo.CancelMatchesAsync(transportIds, allowedStatuses, cancellationReason, cancelledByUserId, cancelledAtUtc, lateCancellationTransportIds, cancellationToken);
+            public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetSubmittedMatchInfosBetweenUsersAsync(Guid userAId, Guid userBId, CancellationToken cancellationToken = default) =>
+                innerRepo.GetSubmittedMatchInfosBetweenUsersAsync(userAId, userBId, cancellationToken);
+            public Task<bool> HasUpcomingAcceptedMatchBetweenUsersAsync(Guid userAId, Guid userBId, DateTime utcNow, CancellationToken cancellationToken = default) =>
+                innerRepo.HasUpcomingAcceptedMatchBetweenUsersAsync(userAId, userBId, utcNow, cancellationToken);
+            public Task<TransportCalendarExportInfo?> GetCalendarExportInfoAsync(Guid transportId, CancellationToken cancellationToken = default) =>
+                innerRepo.GetCalendarExportInfoAsync(transportId, cancellationToken);
+            public Task<TransportShareAccessInfo?> GetShareAccessInfoAsync(Guid transportId, CancellationToken cancellationToken = default) =>
+                innerRepo.GetShareAccessInfoAsync(transportId, cancellationToken);
+            public Task<IReadOnlyList<DueDepartureReminderCandidate>> GetAcceptedRidesForDepartureRemindersAsync(DateTime minStartAtUtc, DateTime maxStartAtUtc, int batchSize, DateTime? afterStartAtUtc = null, Guid? afterTransportId = null, CancellationToken cancellationToken = default) =>
+                innerRepo.GetAcceptedRidesForDepartureRemindersAsync(minStartAtUtc, maxStartAtUtc, batchSize, afterStartAtUtc, afterTransportId, cancellationToken);
+            public Task<IReadOnlyList<PendingMatchTriageCandidate>> GetPendingMatchesForTriageRemindersAsync(DateTime minStartAtUtc, DateTime maxStartAtUtc, int batchSize, DateTime? afterStartAtUtc = null, Guid? afterTransportId = null, CancellationToken cancellationToken = default) =>
+                innerRepo.GetPendingMatchesForTriageRemindersAsync(minStartAtUtc, maxStartAtUtc, batchSize, afterStartAtUtc, afterTransportId, cancellationToken);
+            public Task<IReadOnlyList<AcceptedOfferMatchInfo>> GetAcceptedOfferMatchesAsync(Guid offerId, CancellationToken cancellationToken = default) =>
+                innerRepo.GetAcceptedOfferMatchesAsync(offerId, cancellationToken);
+            public Transport Add(Transport transport) => innerRepo.Add(transport);
+        }
     }
 
     private static async Task SeedPastNoShowAsync(
