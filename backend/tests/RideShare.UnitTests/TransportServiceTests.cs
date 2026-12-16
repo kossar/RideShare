@@ -1074,6 +1074,77 @@ public class TransportServiceTests
     }
 
     [Fact]
+    public async Task RequestForOfferAsync_InstantBookWhenDriverHasOverlappingAcceptedMatchOnDifferentOffer_FallsBackToSubmittedWithScheduleConflict()
+    {
+        var fixedNow = new DateTimeOffset(2026, 12, 12, 10, 0, 0, TimeSpan.Zero);
+        var timeProvider = new MutableTimeProvider(fixedNow);
+        var harness = CreateMatchHarness(
+            ETransportStatus.Submitted,
+            startAt: fixedNow.UtcDateTime.AddHours(6),
+            isNeedAd: false,
+            timeProvider: timeProvider);
+        var offer = harness.Transport.TransportOffer!;
+        offer.InstantBookEnabled = true;
+        offer.InstantBookVerifiedOnly = false;
+        offer.Price = 15m;
+        harness.UnitOfWork.TransportOfferRepo.OfferForUpdate = offer;
+        harness.UnitOfWork.TransportRepo.OverlappingUserIds.Add(harness.DriverId);
+
+        var customService = new TransportService(
+            harness.UnitOfWork,
+            harness.Notifications,
+            harness.Realtime,
+            timeProvider: timeProvider,
+            scheduleConflictOptions: new ScheduleConflictOptions { DepartureWindow = TimeSpan.FromMinutes(90) });
+
+        var result = await customService.RequestForOfferAsync(
+            offer.Id,
+            new RequestForOfferRequest { PersonCount = 1, Price = 15m },
+            harness.PassengerId);
+
+        result.Outcome.Should().Be(ServiceOutcome.Success);
+        result.Data!.Status.Should().Be("Submitted");
+        result.Data.InstantBookFallback.Should().BeTrue();
+        result.Data.InstantBookFallbackReason.Should().Be("ScheduleConflict");
+        harness.UnitOfWork.TransportRepo.OverlapChecks.Should().ContainSingle(c =>
+            c.UserId == harness.DriverId
+            && c.StartAtUtc == offer.StartAt
+            && c.ConflictWindow == TimeSpan.FromMinutes(90)
+            && c.ExcludeOfferIdForDriver == offer.Id);
+    }
+
+    [Fact]
+    public async Task RequestForOfferAsync_InstantBookWhenDriverHasSiblingAcceptedMatchOnSameOffer_SucceedsWithOfferExemption()
+    {
+        var fixedNow = new DateTimeOffset(2026, 12, 12, 10, 0, 0, TimeSpan.Zero);
+        var timeProvider = new MutableTimeProvider(fixedNow);
+        var harness = CreateMatchHarness(
+            ETransportStatus.Submitted,
+            startAt: fixedNow.UtcDateTime.AddHours(6),
+            isNeedAd: false,
+            timeProvider: timeProvider);
+        var offer = harness.Transport.TransportOffer!;
+        offer.InstantBookEnabled = true;
+        offer.InstantBookVerifiedOnly = false;
+        offer.Price = 15m;
+        harness.UnitOfWork.TransportOfferRepo.OfferForUpdate = offer;
+        harness.UnitOfWork.TransportRepo.ExcludedDriverOffers.Add((harness.DriverId, offer.Id));
+
+        var result = await harness.Service.RequestForOfferAsync(
+            offer.Id,
+            new RequestForOfferRequest { PersonCount = 1, Price = 15m },
+            harness.PassengerId);
+
+        result.Outcome.Should().Be(ServiceOutcome.Success);
+        result.Data!.Status.Should().Be("Accepted");
+        result.Data.InstantBookFallback.Should().BeFalse();
+        result.Data.InstantBookFallbackReason.Should().BeNull();
+        harness.UnitOfWork.TransportRepo.OverlapChecks.Should().ContainSingle(c =>
+            c.UserId == harness.DriverId
+            && c.ExcludeOfferIdForDriver == offer.Id);
+    }
+
+    [Fact]
     public async Task AcceptAsync_LocksParticipantsInSortedGuidOrderAfterParentListingLock_BeforeOverlapChecks()
     {
         var harness = CreateOfferMatchHarness(ETransportStatus.Submitted);
@@ -1095,7 +1166,7 @@ public class TransportServiceTests
     }
 
     [Fact]
-    public async Task RequestForOfferAsync_InstantBookLocksPassengerAfterOfferLock_BeforeOverlapCheck()
+    public async Task RequestForOfferAsync_InstantBookLocksParticipantsInSortedGuidOrderAfterOfferLock_BeforeOverlapChecks()
     {
         var fixedNow = new DateTimeOffset(2026, 12, 12, 10, 0, 0, TimeSpan.Zero);
         var timeProvider = new MutableTimeProvider(fixedNow);
@@ -1122,10 +1193,16 @@ public class TransportServiceTests
 
         result.Outcome.Should().Be(ServiceOutcome.Success);
         result.Data!.Status.Should().Be("Accepted");
+        var sortedParticipants = new[] { harness.DriverId, harness.PassengerId }.OrderBy(id => id).ToArray();
         events.Should().Equal(
             "OfferLock",
-            $"UserLock:{harness.PassengerId}",
-            $"OverlapCheck:{harness.PassengerId}");
+            $"UserLock:{sortedParticipants[0]},{sortedParticipants[1]}",
+            $"OverlapCheck:{harness.PassengerId}",
+            $"OverlapCheck:{harness.DriverId}");
+        harness.UnitOfWork.TransportRepo.OverlapChecks.Should().ContainSingle(c =>
+            c.UserId == harness.PassengerId && c.ExcludeOfferIdForDriver == null);
+        harness.UnitOfWork.TransportRepo.OverlapChecks.Should().ContainSingle(c =>
+            c.UserId == harness.DriverId && c.ExcludeOfferIdForDriver == offer.Id);
     }
 
     [Theory]

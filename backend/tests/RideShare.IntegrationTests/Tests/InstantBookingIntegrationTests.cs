@@ -861,6 +861,225 @@ public class InstantBookingIntegrationTests : IClassFixture<RideShareWebApplicat
     }
 
     [Fact]
+    public async Task InstantBook_WhenDriverHasOverlappingAcceptedMatch_FallsBackToSubmittedWithScheduleConflict()
+    {
+        var (factory, emailRecorder, _, realtimeRecorder) = CreateFactoryWithRecorders();
+        using var _f = factory;
+
+        var (driverClient, _, driverEmail) = await CreateRegisteredClientAsync(factory, "Driver", "Schedule", emailConfirmed: true);
+        var (passenger1Client, _, _) = await CreateRegisteredClientAsync(factory, "Rider", "First", emailConfirmed: true);
+        var (passenger2Client, _, _) = await CreateRegisteredClientAsync(factory, "Rider", "Second", emailConfirmed: true);
+        var (passenger3Client, _, _) = await CreateRegisteredClientAsync(factory, "Rider", "Third", emailConfirmed: true);
+        using var _dc = driverClient;
+        using var _p1 = passenger1Client;
+        using var _p2 = passenger2Client;
+        using var _p3 = passenger3Client;
+
+        var baseStartAt = DateTime.UtcNow.AddDays(11);
+
+        var offer1Req = BuildOfferRequest(seats: 2, instantBookEnabled: true);
+        offer1Req.StartAt = baseStartAt;
+        var offer1 = (await (await driverClient.PostAsJsonAsync("api/v1/TransportOffers", offer1Req))
+            .Content.ReadFromJsonAsync<TransportOfferModel>())!;
+
+        var offer2Req = BuildOfferRequest(originCity: "Tallinn", destCity: "Pärnu", seats: 2, instantBookEnabled: true);
+        offer2Req.StartAt = baseStartAt.AddHours(1);
+        var offer2 = (await (await driverClient.PostAsJsonAsync("api/v1/TransportOffers", offer2Req))
+            .Content.ReadFromJsonAsync<TransportOfferModel>())!;
+
+        var offer3Req = BuildOfferRequest(originCity: "Pärnu", destCity: "Tallinn", seats: 2, instantBookEnabled: true);
+        offer3Req.StartAt = baseStartAt.AddHours(3);
+        var offer3 = (await (await driverClient.PostAsJsonAsync("api/v1/TransportOffers", offer3Req))
+            .Content.ReadFromJsonAsync<TransportOfferModel>())!;
+
+        // 1. Passenger 1 Instant Books Offer 1 -> Accepted
+        var firstResp = await passenger1Client.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offer1.Id}",
+            new RequestForOfferRequest { PersonCount = 1 });
+        firstResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var firstMatch = (await firstResp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        firstMatch.Status.Should().Be("Accepted");
+        firstMatch.InstantBookFallback.Should().BeFalse();
+
+        // 2. Passenger 2 Instant Books another seat on the SAME Offer 1 -> Accepted (same-offer exemption)
+        var secondSeatResp = await passenger2Client.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offer1.Id}",
+            new RequestForOfferRequest { PersonCount = 1 });
+        secondSeatResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var secondSeatMatch = (await secondSeatResp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        secondSeatMatch.Status.Should().Be("Accepted");
+        secondSeatMatch.InstantBookFallback.Should().BeFalse();
+
+        // 3. Passenger 3 Instant Books driver's overlapping Offer 2 (+1h) -> falls back to Submitted with ScheduleConflict
+        var overlapResp = await passenger3Client.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offer2.Id}",
+            new RequestForOfferRequest { PersonCount = 1 });
+        overlapResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var overlapMatch = (await overlapResp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        overlapMatch.Status.Should().Be("Submitted");
+        overlapMatch.ContactUnlocked.Should().BeFalse();
+        overlapMatch.InstantBookFallback.Should().BeTrue();
+        overlapMatch.InstantBookFallbackReason.Should().Be("ScheduleConflict");
+
+        var offer2View = await passenger3Client.GetFromJsonAsync<TransportOfferModel>($"api/v1/TransportOffers/{offer2.Id}");
+        offer2View!.RemainingSeatCount.Should().Be(2);
+        offer2View.ContactUnlocked.Should().BeFalse();
+        offer2View.Poster!.Email.Should().BeNull();
+        offer2View.Poster.PhoneNumber.Should().BeNull();
+
+        emailRecorder.Sent.Should().Contain(e => e.ToEmail == driverEmail && e.Subject.Contains("New seat request received"));
+        realtimeRecorder.MatchEvents.Should().Contain(e => e.Event.TransportId == overlapMatch.Id && e.Event.Status == "Submitted");
+
+        // 4. Passenger 3 Instant Books driver's non-overlapping Offer 3 (+3h) -> Accepted
+        var nonOverlapResp = await passenger3Client.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offer3.Id}",
+            new RequestForOfferRequest { PersonCount = 1 });
+        nonOverlapResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var nonOverlapMatch = (await nonOverlapResp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        nonOverlapMatch.Status.Should().Be("Accepted");
+        nonOverlapMatch.ContactUnlocked.Should().BeTrue();
+        nonOverlapMatch.InstantBookFallback.Should().BeFalse();
+        nonOverlapMatch.InstantBookFallbackReason.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task InstantBook_ConcurrentOverlappingRequestsForSameDriver_AutoAcceptsOnlyOneAndFallsBackOther()
+    {
+        var (factory, _, _, _) = CreateFactoryWithRecorders();
+        using var _f = factory;
+
+        var (driverClient, driverId, _) = await CreateRegisteredClientAsync(factory, "Drv", "RaceDriver", emailConfirmed: true);
+        var (passenger1Client, _, _) = await CreateRegisteredClientAsync(factory, "Pas", "DriverRaceOne", emailConfirmed: true);
+        var (passenger2Client, _, _) = await CreateRegisteredClientAsync(factory, "Pas", "DriverRaceTwo", emailConfirmed: true);
+        using var _dc = driverClient;
+        using var _p1 = passenger1Client;
+        using var _p2 = passenger2Client;
+
+        var baseStartAt = DateTime.UtcNow.AddDays(12);
+
+        var offer1Req = BuildOfferRequest(seats: 2, instantBookEnabled: true);
+        offer1Req.StartAt = baseStartAt;
+        var offer1 = (await (await driverClient.PostAsJsonAsync("api/v1/TransportOffers", offer1Req))
+            .Content.ReadFromJsonAsync<TransportOfferModel>())!;
+
+        var offer2Req = BuildOfferRequest(originCity: "Tallinn", destCity: "Pärnu", seats: 2, instantBookEnabled: true);
+        offer2Req.StartAt = baseStartAt.AddHours(1);
+        var offer2 = (await (await driverClient.PostAsJsonAsync("api/v1/TransportOffers", offer2Req))
+            .Content.ReadFromJsonAsync<TransportOfferModel>())!;
+
+        var payload = new RequestForOfferRequest { PersonCount = 1, Price = 15m };
+
+        HttpResponseMessage[] responses;
+        if (IsPostgres(factory))
+        {
+            responses = await Task.WhenAll(
+                passenger1Client.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer1.Id}", payload),
+                passenger2Client.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer2.Id}", payload));
+        }
+        else
+        {
+            responses =
+            [
+                await passenger1Client.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer1.Id}", payload),
+                await passenger2Client.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer2.Id}", payload)
+            ];
+        }
+
+        responses.Should().OnlyContain(r => r.StatusCode == HttpStatusCode.Created);
+        var matches = (await Task.WhenAll(responses.Select(r => r.Content.ReadFromJsonAsync<TransportMatchModel>())))
+            .Select(m => m!)
+            .ToArray();
+
+        matches.Should().ContainSingle(m =>
+            m.Status == "Accepted" && !m.InstantBookFallback && m.InstantBookFallbackReason == null);
+        matches.Should().ContainSingle(m =>
+            m.Status == "Submitted" && m.InstantBookFallback && m.InstantBookFallbackReason == "ScheduleConflict");
+
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var acceptedCount = await db.Transports
+            .AsNoTracking()
+            .CountAsync(t => !t.IsDeleted && t.TransportOffer!.UserId == driverId && t.Status == ETransportStatus.Accepted);
+        acceptedCount.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task InstantBook_ConcurrentWithManualAcceptForSameDriver_AllowsAtMostOneAcceptedOffer()
+    {
+        var (factory, _, _, _) = CreateFactoryWithRecorders();
+        using var _f = factory;
+
+        var (driverClient, driverId, _) = await CreateRegisteredClientAsync(factory, "Drv", "HybridDriver", emailConfirmed: true);
+        var (passenger1Client, _, _) = await CreateRegisteredClientAsync(factory, "Pas", "ManualOne", emailConfirmed: true);
+        var (passenger2Client, _, _) = await CreateRegisteredClientAsync(factory, "Pas", "InstantTwo", emailConfirmed: true);
+        using var _dc = driverClient;
+        using var _p1 = passenger1Client;
+        using var _p2 = passenger2Client;
+
+        var baseStartAt = DateTime.UtcNow.AddDays(13);
+
+        var manualOfferReq = BuildOfferRequest(seats: 2, instantBookEnabled: false);
+        manualOfferReq.StartAt = baseStartAt;
+        var manualOffer = (await (await driverClient.PostAsJsonAsync("api/v1/TransportOffers", manualOfferReq))
+            .Content.ReadFromJsonAsync<TransportOfferModel>())!;
+
+        var manualMatch = (await (await passenger1Client.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{manualOffer.Id}",
+            new RequestForOfferRequest { PersonCount = 1, Price = 15m })).Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        manualMatch.Status.Should().Be("Submitted");
+
+        var instantOfferReq = BuildOfferRequest(originCity: "Tallinn", destCity: "Pärnu", seats: 2, instantBookEnabled: true);
+        instantOfferReq.StartAt = baseStartAt.AddHours(1);
+        var instantOffer = (await (await driverClient.PostAsJsonAsync("api/v1/TransportOffers", instantOfferReq))
+            .Content.ReadFromJsonAsync<TransportOfferModel>())!;
+
+        HttpResponseMessage acceptResp;
+        HttpResponseMessage instantResp;
+        if (IsPostgres(factory))
+        {
+            var acceptTask = driverClient.PostAsync($"api/v1/Transports/{manualMatch.Id}/accept", null);
+            var instantTask = passenger2Client.PostAsJsonAsync(
+                $"api/v1/Transports/request-for-offer/{instantOffer.Id}",
+                new RequestForOfferRequest { PersonCount = 1, Price = 15m });
+            var results = await Task.WhenAll(acceptTask, instantTask);
+            acceptResp = results[0];
+            instantResp = results[1];
+        }
+        else
+        {
+            acceptResp = await driverClient.PostAsync($"api/v1/Transports/{manualMatch.Id}/accept", null);
+            instantResp = await passenger2Client.PostAsJsonAsync(
+                $"api/v1/Transports/request-for-offer/{instantOffer.Id}",
+                new RequestForOfferRequest { PersonCount = 1, Price = 15m });
+        }
+
+        instantResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var instantMatch = (await instantResp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+
+        if (acceptResp.StatusCode == HttpStatusCode.OK)
+        {
+            instantMatch.Status.Should().Be("Submitted");
+            instantMatch.InstantBookFallback.Should().BeTrue();
+            instantMatch.InstantBookFallbackReason.Should().Be("ScheduleConflict");
+        }
+        else
+        {
+            acceptResp.StatusCode.Should().Be(HttpStatusCode.Conflict);
+            var conflictProblem = await acceptResp.Content.ReadFromJsonAsync<ProblemDetails>();
+            conflictProblem!.Extensions["code"]?.ToString().Should().Be("schedule_conflict");
+            instantMatch.Status.Should().Be("Accepted");
+            instantMatch.InstantBookFallback.Should().BeFalse();
+        }
+
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var acceptedCount = await db.Transports
+            .AsNoTracking()
+            .CountAsync(t => !t.IsDeleted && t.TransportOffer!.UserId == driverId && t.Status == ETransportStatus.Accepted);
+        acceptedCount.Should().Be(1);
+    }
+
+    [Fact]
     public async Task InstantBook_OfferDetail_ExposesViewerEligibilityForEligibleUnverifiedAndZeroReviewPassengers()
     {
         var (factory, _, _, _) = CreateFactoryWithRecorders();
