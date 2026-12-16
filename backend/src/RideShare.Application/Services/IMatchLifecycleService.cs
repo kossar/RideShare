@@ -1,13 +1,21 @@
+using RideShare.Application.Common;
 using RideShare.Application.DTOs.Transport;
 using RideShare.Application.Interfaces;
 
 namespace RideShare.Application.Services;
 
+public sealed record MatchCooldownNotification(
+    Guid RecipientUserId,
+    NotificationTemplate Template,
+    string LinkUrl = "/profile",
+    Guid? RelatedTransportId = null);
+
 public sealed record MatchCascadeResult(
     IReadOnlyList<NotificationRecipientPayload> Notifications,
-    IReadOnlyList<(Guid PassengerUserId, Guid DriverUserId, MatchStatusChangedEvent Event)> RealtimeEvents)
+    IReadOnlyList<(Guid PassengerUserId, Guid DriverUserId, MatchStatusChangedEvent Event)> RealtimeEvents,
+    MatchCooldownNotification? CooldownNotification = null)
 {
-    public static readonly MatchCascadeResult Empty = new([], []);
+    public static readonly MatchCascadeResult Empty = new([], [], null);
 }
 
 public interface IMatchLifecycleService

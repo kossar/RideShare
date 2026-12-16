@@ -13,6 +13,7 @@ using RideShare.Application.DTOs.Identity;
 using RideShare.Application.DTOs.Moderation;
 using RideShare.Application.DTOs.Notification;
 using RideShare.Application.DTOs.Transport;
+using RideShare.Application.Helpers;
 using RideShare.Application.Interfaces;
 using RideShare.Application.Services;
 using RideShare.Domain.Entities;
@@ -415,6 +416,158 @@ public class AccountRefactoringTests
         uow.TransportRepo.LastCancelCall.Value.CancelledByUserId.Should().BeNull();
         uow.TransportRepo.LastCancelCall.Value.CancelledAtUtc.Should().BeNull();
         uow.TransportRepo.LastCancelCall.Value.LateIds.Should().BeEmpty();
+        uow.TransportRepo.LastLateCancelQuery.Should().BeNull();
+        uow.UserRepo.Cooldowns.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task CancelMatchesForDeletedAdAsync_WhenLateCancellationThresholdReached_SetsCooldownAndDispatchesWarning()
+    {
+        var fixedNow = new DateTimeOffset(2026, 7, 15, 10, 0, 0, TimeSpan.Zero);
+        var uow = new RecordingUnitOfWork();
+        var notifications = new StubNotificationService();
+        var service = new MatchLifecycleService(
+            uow,
+            notifications,
+            new RecordingRealtimeNotifier(),
+            NullLogger<MatchLifecycleService>.Instance,
+            new FixedTimeProvider(fixedNow));
+
+        var ownerId = Guid.NewGuid();
+        var lateMatchId = Guid.NewGuid();
+        var match = new ActiveMatchCascadeInfo(
+            lateMatchId,
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            IsNeedAd: false,
+            "Tallinn",
+            "Tartu",
+            new ActiveMatchParticipantInfo(Guid.NewGuid(), "p@rideshare.ee", "Passenger", false),
+            new ActiveMatchParticipantInfo(ownerId, "d@rideshare.ee", "Driver", false),
+            ETransportStatus.Accepted,
+            fixedNow.UtcDateTime.AddHours(6));
+        uow.TransportRepo.LateCancellationCountInWindow = NoShowPolicyHelper.LateCancellationCooldownThreshold;
+
+        var cascade = await service.CancelMatchesForDeletedAdAsync(
+            [match],
+            ownerId,
+            "Ride listing was deleted by its owner.",
+            "the listing was deleted by its owner.",
+            cancelledAtUtc: fixedNow.UtcDateTime,
+            customCancellationReason: null,
+            attributeToOwner: true);
+
+        uow.TransportRepo.LastLateCancelQuery.Should().Be((
+            ownerId,
+            fixedNow.UtcDateTime - NoShowPolicyHelper.RollingWindow));
+        var expectedCooldown = fixedNow.UtcDateTime + NoShowPolicyHelper.CooldownDuration;
+        uow.UserRepo.Cooldowns.Should().ContainKey(ownerId).WhoseValue.Should().Be(expectedCooldown);
+        cascade.CooldownNotification.Should().NotBeNull();
+        cascade.CooldownNotification!.RecipientUserId.Should().Be(ownerId);
+        cascade.CooldownNotification.Template.Key.Should().Be(NotificationContentKey.LateCancellationCooldownWarning);
+        cascade.CooldownNotification.Template.Params["untilUtc"].Should().Be($"{expectedCooldown:yyyy-MM-dd HH:mm} UTC");
+        cascade.CooldownNotification.LinkUrl.Should().Be("/profile");
+        cascade.CooldownNotification.RelatedTransportId.Should().Be(lateMatchId);
+
+        await service.DispatchCancellationNotificationsAsync(cascade);
+
+        notifications.TemplatedCalls.Should().ContainSingle(c =>
+            c.RecipientUserId == ownerId
+            && c.Type == ENotificationType.RideUpdated
+            && c.Template.Key == NotificationContentKey.LateCancellationCooldownWarning
+            && c.LinkUrl == "/profile"
+            && c.RelatedTransportId == lateMatchId);
+    }
+
+    [Fact]
+    public async Task CancelMatchesForDeletedAdAsync_BelowThresholdOrNonLateOrConcurrentOrActiveCooldown_BehavesCorrectly()
+    {
+        var fixedNow = new DateTimeOffset(2026, 7, 15, 10, 0, 0, TimeSpan.Zero);
+        var ownerId = Guid.NewGuid();
+
+        ActiveMatchCascadeInfo CreateMatch(Guid id, ETransportStatus status, DateTime startAt) => new(
+            id,
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            IsNeedAd: true,
+            "Tallinn",
+            "Tartu",
+            new ActiveMatchParticipantInfo(ownerId, "p@rideshare.ee", "Passenger", false),
+            new ActiveMatchParticipantInfo(Guid.NewGuid(), "d@rideshare.ee", "Driver", false),
+            status,
+            startAt);
+
+        // 1. Below threshold (2 < 3) -> queries rolling count, no cooldown or warning
+        var belowUow = new RecordingUnitOfWork();
+        belowUow.TransportRepo.LateCancellationCountInWindow = NoShowPolicyHelper.LateCancellationCooldownThreshold - 1;
+        var belowService = new MatchLifecycleService(belowUow, new StubNotificationService(), timeProvider: new FixedTimeProvider(fixedNow));
+        var belowCascade = await belowService.CancelMatchesForDeletedAdAsync(
+            [CreateMatch(Guid.NewGuid(), ETransportStatus.Accepted, fixedNow.UtcDateTime.AddHours(4))],
+            ownerId,
+            "Deleted",
+            "the listing was deleted by its owner.",
+            cancelledAtUtc: fixedNow.UtcDateTime,
+            attributeToOwner: true);
+        belowUow.TransportRepo.LastLateCancelQuery.Should().NotBeNull();
+        belowUow.UserRepo.Cooldowns.Should().BeEmpty();
+        belowCascade.CooldownNotification.Should().BeNull();
+
+        // 2. Non-late (>=24h) or Submitted (<24h) -> never queries rolling count or sets cooldown
+        var nonLateUow = new RecordingUnitOfWork();
+        nonLateUow.TransportRepo.LateCancellationCountInWindow = NoShowPolicyHelper.LateCancellationCooldownThreshold;
+        var nonLateService = new MatchLifecycleService(nonLateUow, new StubNotificationService(), timeProvider: new FixedTimeProvider(fixedNow));
+        var nonLateCascade = await nonLateService.CancelMatchesForDeletedAdAsync(
+            [
+                CreateMatch(Guid.NewGuid(), ETransportStatus.Accepted, fixedNow.UtcDateTime.AddHours(24)),
+                CreateMatch(Guid.NewGuid(), ETransportStatus.Submitted, fixedNow.UtcDateTime.AddHours(2))
+            ],
+            ownerId,
+            "Deleted",
+            "the listing was deleted by its owner.",
+            cancelledAtUtc: fixedNow.UtcDateTime,
+            attributeToOwner: true);
+        nonLateUow.TransportRepo.LastLateCancelQuery.Should().BeNull();
+        nonLateUow.UserRepo.Cooldowns.Should().BeEmpty();
+        nonLateCascade.CooldownNotification.Should().BeNull();
+
+        // 3. Late match transitioned concurrently before CancelMatchesAsync -> not in cancelledIds -> no cooldown query
+        var concurrentUow = new RecordingUnitOfWork();
+        concurrentUow.TransportRepo.LateCancellationCountInWindow = NoShowPolicyHelper.LateCancellationCooldownThreshold;
+        var submittedMatchId = Guid.NewGuid();
+        var concurrentLateId = Guid.NewGuid();
+        concurrentUow.TransportRepo.CancelledIdsOverride = new HashSet<Guid> { submittedMatchId };
+        var concurrentService = new MatchLifecycleService(concurrentUow, new StubNotificationService(), timeProvider: new FixedTimeProvider(fixedNow));
+        var concurrentCascade = await concurrentService.CancelMatchesForDeletedAdAsync(
+            [
+                CreateMatch(submittedMatchId, ETransportStatus.Submitted, fixedNow.UtcDateTime.AddHours(2)),
+                CreateMatch(concurrentLateId, ETransportStatus.Accepted, fixedNow.UtcDateTime.AddHours(2))
+            ],
+            ownerId,
+            "Deleted",
+            "the listing was deleted by its owner.",
+            cancelledAtUtc: fixedNow.UtcDateTime,
+            attributeToOwner: true);
+        concurrentUow.TransportRepo.LastLateCancelQuery.Should().BeNull();
+        concurrentUow.UserRepo.Cooldowns.Should().BeEmpty();
+        concurrentCascade.CooldownNotification.Should().BeNull();
+
+        // 4. Cooldown already active -> extends cooldown without sending duplicate warning
+        var activeUow = new RecordingUnitOfWork();
+        activeUow.TransportRepo.LateCancellationCountInWindow = NoShowPolicyHelper.LateCancellationCooldownThreshold;
+        activeUow.UserRepo.Cooldowns[ownerId] = fixedNow.UtcDateTime.AddDays(3);
+        var activeNotifications = new StubNotificationService();
+        var activeService = new MatchLifecycleService(activeUow, activeNotifications, timeProvider: new FixedTimeProvider(fixedNow));
+        var activeCascade = await activeService.CancelMatchesForDeletedAdAsync(
+            [CreateMatch(Guid.NewGuid(), ETransportStatus.Accepted, fixedNow.UtcDateTime.AddHours(2))],
+            ownerId,
+            "Deleted",
+            "the listing was deleted by its owner.",
+            cancelledAtUtc: fixedNow.UtcDateTime,
+            attributeToOwner: true);
+        activeUow.UserRepo.Cooldowns[ownerId].Should().Be(fixedNow.UtcDateTime + NoShowPolicyHelper.CooldownDuration);
+        activeCascade.CooldownNotification.Should().BeNull();
+        await activeService.DispatchCancellationNotificationsAsync(activeCascade);
+        activeNotifications.TemplatedCalls.Should().BeEmpty();
     }
 
     [Fact]
@@ -586,8 +739,17 @@ public class AccountRefactoringTests
 
     private sealed class StubNotificationService : INotificationService
     {
+        public List<(Guid RecipientUserId, ENotificationType Type, NotificationTemplate Template, string? LinkUrl, Guid? RelatedTransportId)> TemplatedCalls { get; } = [];
+
         public Task NotifyAsync(Guid recipientUserId, ENotificationType type, string title, string body, string? linkUrl = null, Guid? relatedTransportId = null, CancellationToken cancellationToken = default) => Task.CompletedTask;
         public Task NotifyManyAsync(ENotificationType type, IReadOnlyList<NotificationRecipientPayload> recipients, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task NotifyTemplatedAsync(Guid recipientUserId, ENotificationType type, NotificationTemplate notificationTemplate, string? linkUrl = null, Guid? relatedTransportId = null, CancellationToken cancellationToken = default)
+        {
+            TemplatedCalls.Add((recipientUserId, type, notificationTemplate, linkUrl, relatedTransportId));
+            return Task.CompletedTask;
+        }
+
         public Task<NotificationsResponse> GetForUserAsync(Guid userId, int page = 1, int pageSize = 20, bool unreadOnly = false, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<ServiceResult<NotificationModel>> MarkAsReadAsync(Guid notificationId, Guid actingUserId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<MarkAllReadResponse> MarkAllAsReadAsync(Guid actingUserId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
@@ -605,6 +767,7 @@ public class AccountRefactoringTests
         public StubTransportNeedRepository NeedRepo { get; } = new();
         public StubTransportOfferRepository OfferRepo { get; } = new();
         public StubTransportRepository TransportRepo { get; } = new();
+        public StubUserRepository UserRepo { get; } = new();
 
         public ILocationRepository Locations => throw new NotSupportedException();
         public IVehicleRepository Vehicles => throw new NotSupportedException();
@@ -623,7 +786,7 @@ public class AccountRefactoringTests
         public ISavedAlertRepository SavedAlerts => throw new NotSupportedException();
         public IUserBlockRepository UserBlocks => throw new NotSupportedException();
         public IRefreshTokenRepository RefreshTokens => RefreshTokenRepo;
-        public IUserRepository Users => throw new NotSupportedException();
+        public IUserRepository Users => UserRepo;
         public Schedule AddSchedule(Schedule schedule) => throw new NotSupportedException();
         public void Detach(object entity) { }
         public void ClearChangeTracker() { }
@@ -785,21 +948,54 @@ public class AccountRefactoringTests
         public void RemoveStopLocations(IEnumerable<TransportOfferStop> stopLocations) { }
     }
 
+    private sealed class StubUserRepository : IUserRepository
+    {
+        public Dictionary<Guid, DateTime> Cooldowns { get; } = [];
+
+        public Task<PublicUserBasicInfo?> GetPublicProfileInfoAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> IsActiveAsync(Guid userId, CancellationToken cancellationToken = default) => Task.FromResult(true);
+        public Task<DateTime?> GetNoShowCooldownUntilAsync(Guid userId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Cooldowns.TryGetValue(userId, out var until) ? until : (DateTime?)null);
+
+        public Task SetNoShowCooldownUntilAsync(Guid userId, DateTime? cooldownUntilUtc, CancellationToken cancellationToken = default)
+        {
+            if (cooldownUntilUtc.HasValue)
+            {
+                Cooldowns[userId] = cooldownUntilUtc.Value;
+            }
+            else
+            {
+                Cooldowns.Remove(userId);
+            }
+
+            return Task.CompletedTask;
+        }
+    }
+
     private sealed class StubTransportRepository : ITransportRepository
     {
         public (string CancellationReason, Guid? CancelledByUserId, DateTime? CancelledAtUtc, Guid[] LateIds)? LastCancelCall { get; private set; }
+        public (Guid UserId, DateTime WindowStartUtc)? LastLateCancelQuery { get; private set; }
+        public int LateCancellationCountInWindow { get; set; }
+        public IReadOnlySet<Guid>? CancelledIdsOverride { get; set; }
 
         public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetUpcomingActiveMatchInfosForUserAsync(Guid userId, DateTime utcNow, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<ActiveMatchCascadeInfo>>([]);
         public Task<IReadOnlySet<Guid>> CancelMatchesAsync(IReadOnlyCollection<Guid> transportIds, IReadOnlyCollection<ETransportStatus> allowedStatuses, string cancellationReason, CancellationToken cancellationToken = default)
         {
             LastCancelCall = (cancellationReason, null, null, []);
-            return Task.FromResult<IReadOnlySet<Guid>>(transportIds.ToHashSet());
+            return Task.FromResult(CancelledIdsOverride ?? transportIds.ToHashSet());
         }
 
         public Task<IReadOnlySet<Guid>> CancelMatchesAsync(IReadOnlyCollection<Guid> transportIds, IReadOnlyCollection<ETransportStatus> allowedStatuses, string cancellationReason, Guid? cancelledByUserId, DateTime? cancelledAtUtc, IReadOnlyCollection<Guid>? lateCancellationTransportIds = null, CancellationToken cancellationToken = default)
         {
             LastCancelCall = (cancellationReason, cancelledByUserId, cancelledAtUtc, lateCancellationTransportIds?.ToArray() ?? []);
-            return Task.FromResult<IReadOnlySet<Guid>>(transportIds.ToHashSet());
+            return Task.FromResult(CancelledIdsOverride ?? transportIds.ToHashSet());
+        }
+
+        public Task<int> GetLateCancellationCountInWindowAsync(Guid userId, DateTime windowStartUtc, CancellationToken cancellationToken = default)
+        {
+            LastLateCancelQuery = (userId, windowStartUtc);
+            return Task.FromResult(LateCancellationCountInWindow);
         }
         public Task<PagedResult<TransportMatchModel>> GetMatchesForNeedAsync(Guid needId, Guid? onlySubmitterUserId, Guid viewerUserId, int page = 1, int pageSize = 20, ETransportStatus? status = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<PagedResult<TransportMatchModel>> GetMatchesForOfferAsync(Guid offerId, Guid? onlySubmitterUserId, Guid viewerUserId, int page = 1, int pageSize = 20, ETransportStatus? status = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();

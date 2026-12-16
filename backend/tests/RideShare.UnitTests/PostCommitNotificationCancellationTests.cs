@@ -166,6 +166,64 @@ public class PostCommitNotificationCancellationTests
     }
 
     [Theory]
+    [InlineData("OfferSingle")]
+    [InlineData("OfferSchedule")]
+    [InlineData("NeedSingle")]
+    [InlineData("NeedSchedule")]
+    public async Task DeletePaths_WhenRollingLateCancellationThresholdReached_CompletesCooldownWarningAfterCommitCancellation(string scenario)
+    {
+        var ownerId = Guid.NewGuid();
+        var counterpartId = Guid.NewGuid();
+        var scheduleId = Guid.NewGuid();
+        var startAt = FixedNow.AddHours(6);
+
+        var offer = scenario.StartsWith("Offer", StringComparison.Ordinal)
+            ? CreateOffer(ownerId, scheduleId: scenario == "OfferSchedule" ? scheduleId : null, startAt: startAt)
+            : null;
+        var need = scenario.StartsWith("Need", StringComparison.Ordinal)
+            ? CreateNeed(ownerId, scheduleId: scenario == "NeedSchedule" ? scheduleId : null, startAt: startAt)
+            : null;
+
+        var match = CreateActiveMatch(
+            need?.Id ?? Guid.NewGuid(),
+            offer?.Id ?? Guid.NewGuid(),
+            isNeedAd: need != null,
+            passengerId: need != null ? ownerId : counterpartId,
+            driverId: offer != null ? ownerId : counterpartId,
+            status: ETransportStatus.Accepted,
+            startAt: startAt);
+
+        var harness = CreateHarness(
+            need: need,
+            offer: offer,
+            activeMatches: [match],
+            lateCancellationCountInWindow: NoShowPolicyHelper.LateCancellationCooldownThreshold);
+        using var cts = new CancellationTokenSource();
+        harness.UnitOfWork.OnAfterTransactionCommitted = cts.Cancel;
+
+        var result = scenario switch
+        {
+            "OfferSingle" => await harness.OfferService.DeleteAsync(offer!.Id, ownerId, cts.Token),
+            "OfferSchedule" => await harness.OfferService.DeleteScheduleAsync(scheduleId, ownerId, cts.Token),
+            "NeedSingle" => await harness.NeedService.DeleteAsync(need!.Id, ownerId, cts.Token),
+            "NeedSchedule" => await harness.NeedService.DeleteScheduleAsync(scheduleId, ownerId, cts.Token),
+            _ => throw new ArgumentOutOfRangeException(nameof(scenario))
+        };
+
+        result.Outcome.Should().Be(ServiceOutcome.Success);
+        harness.UnitOfWork.UserRepo.Cooldowns.Should().ContainKey(ownerId)
+            .WhoseValue.Should().Be(FixedNow + NoShowPolicyHelper.CooldownDuration);
+        AssertCascadeCancellationDispatched(harness, match.TransportId, counterpartId);
+        harness.NotificationService.TemplatedCalls.Should().ContainSingle(c =>
+            c.RecipientUserId == ownerId
+            && c.Type == ENotificationType.RideUpdated
+            && c.Template.Key == NotificationContentKey.LateCancellationCooldownWarning
+            && c.LinkUrl == "/profile"
+            && c.RelatedTransportId == match.TransportId
+            && c.CancellationToken == CancellationToken.None);
+    }
+
+    [Theory]
     [InlineData("Need")]
     [InlineData("Offer")]
     public async Task ModerationService_HideAdAsync_CompletesNotificationsAndMatchStatusChanged_WhenCallerCancelsAfterCommit(string adType)
@@ -259,7 +317,7 @@ public class PostCommitNotificationCancellationTests
             && e.CancellationToken == CancellationToken.None);
     }
 
-    private static TransportNeed CreateNeed(Guid userId, Guid? scheduleId = null) => new()
+    private static TransportNeed CreateNeed(Guid userId, Guid? scheduleId = null, DateTime? startAt = null) => new()
     {
         Id = Guid.NewGuid(),
         UserId = userId,
@@ -271,10 +329,10 @@ public class PostCommitNotificationCancellationTests
         DestinationLocation = new Location { Id = Guid.NewGuid(), UserId = userId, City = "Tartu", Address = "End" },
         PersonCount = 1,
         Price = 15m,
-        StartAt = FixedNow.AddDays(1)
+        StartAt = startAt ?? FixedNow.AddDays(1)
     };
 
-    private static TransportOffer CreateOffer(Guid userId, Guid? scheduleId = null) => new()
+    private static TransportOffer CreateOffer(Guid userId, Guid? scheduleId = null, DateTime? startAt = null) => new()
     {
         Id = Guid.NewGuid(),
         UserId = userId,
@@ -288,7 +346,7 @@ public class PostCommitNotificationCancellationTests
         Vehicle = new Vehicle { Id = Guid.NewGuid(), UserId = userId, Make = "Toyota", Model = "Corolla" },
         AvailableSeatCount = 3,
         Price = 15m,
-        StartAt = FixedNow.AddDays(1)
+        StartAt = startAt ?? FixedNow.AddDays(1)
     };
 
     private static ActiveMatchCascadeInfo CreateActiveMatch(
@@ -296,7 +354,9 @@ public class PostCommitNotificationCancellationTests
         Guid offerId,
         bool isNeedAd,
         Guid passengerId,
-        Guid driverId) => new(
+        Guid driverId,
+        ETransportStatus status = ETransportStatus.Submitted,
+        DateTime startAt = default) => new(
             Guid.NewGuid(),
             needId,
             offerId,
@@ -304,19 +364,22 @@ public class PostCommitNotificationCancellationTests
             "Tallinn",
             "Tartu",
             new ActiveMatchParticipantInfo(passengerId, "passenger@rideshare.test", "Passenger User", false),
-            new ActiveMatchParticipantInfo(driverId, "driver@rideshare.test", "Driver User", false));
+            new ActiveMatchParticipantInfo(driverId, "driver@rideshare.test", "Driver User", false),
+            status,
+            startAt);
 
     private static TestHarness CreateHarness(
         TransportNeed? need = null,
         TransportOffer? offer = null,
-        IReadOnlyList<ActiveMatchCascadeInfo>? activeMatches = null)
+        IReadOnlyList<ActiveMatchCascadeInfo>? activeMatches = null,
+        int lateCancellationCountInWindow = 0)
     {
         var clock = new FixedTimeProvider(FixedNow);
-        var uow = new StubUnitOfWork(need, offer, activeMatches ?? []);
+        var uow = new StubUnitOfWork(need, offer, activeMatches ?? [], lateCancellationCountInWindow);
         var notificationService = new RecordingNotificationService();
         var realtimeNotifier = new RecordingRealtimeNotifier();
         var lifecycleLogger = new RecordingLogger<MatchLifecycleService>();
-        var lifecycleService = new MatchLifecycleService(uow, notificationService, realtimeNotifier, lifecycleLogger);
+        var lifecycleService = new MatchLifecycleService(uow, notificationService, realtimeNotifier, lifecycleLogger, clock);
         var sessionRevoker = new RecordingRealtimeSessionRevoker();
         var moderationLogger = new RecordingLogger<ModerationService>();
 
@@ -415,9 +478,17 @@ public class PostCommitNotificationCancellationTests
         public bool ThrowOnNotifyMany { get; set; }
         public List<CancellationToken> AttemptedCancellationTokens { get; } = [];
         public List<(ENotificationType Type, IReadOnlyList<NotificationRecipientPayload> Recipients, CancellationToken CancellationToken)> ManyCalls { get; } = [];
+        public List<(Guid RecipientUserId, ENotificationType Type, NotificationTemplate Template, string? LinkUrl, Guid? RelatedTransportId, CancellationToken CancellationToken)> TemplatedCalls { get; } = [];
 
         public Task NotifyAsync(Guid recipientUserId, ENotificationType type, string title, string body, string? linkUrl = null, Guid? relatedTransportId = null, CancellationToken cancellationToken = default) =>
             Task.CompletedTask;
+
+        public Task NotifyTemplatedAsync(Guid recipientUserId, ENotificationType type, NotificationTemplate notificationTemplate, string? linkUrl = null, Guid? relatedTransportId = null, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            TemplatedCalls.Add((recipientUserId, type, notificationTemplate, linkUrl, relatedTransportId, cancellationToken));
+            return Task.CompletedTask;
+        }
 
         public Task NotifyManyAsync(ENotificationType type, IReadOnlyList<NotificationRecipientPayload> recipients, CancellationToken cancellationToken = default)
         {
@@ -487,12 +558,17 @@ public class PostCommitNotificationCancellationTests
     {
         public Action? OnAfterTransactionCommitted { get; set; }
         public int ClearChangeTrackerCalls { get; private set; }
+        public StubUserRepository UserRepo { get; } = new();
 
-        public StubUnitOfWork(TransportNeed? need, TransportOffer? offer, IReadOnlyList<ActiveMatchCascadeInfo> activeMatches)
+        public StubUnitOfWork(
+            TransportNeed? need,
+            TransportOffer? offer,
+            IReadOnlyList<ActiveMatchCascadeInfo> activeMatches,
+            int lateCancellationCountInWindow = 0)
         {
             TransportNeeds = new StubTransportNeedRepository(need);
             TransportOffers = new StubTransportOfferRepository(offer);
-            Transports = new StubTransportRepository(activeMatches);
+            Transports = new StubTransportRepository(activeMatches, lateCancellationCountInWindow);
         }
 
         public ILocationRepository Locations => new StubLocationRepository();
@@ -512,7 +588,7 @@ public class PostCommitNotificationCancellationTests
         public ISavedAlertRepository SavedAlerts => throw new NotSupportedException();
         public IUserBlockRepository UserBlocks => throw new NotSupportedException();
         public IRefreshTokenRepository RefreshTokens => new NoOpRefreshTokenRepository();
-        public IUserRepository Users => throw new NotSupportedException();
+        public IUserRepository Users => UserRepo;
 
         public Schedule AddSchedule(Schedule schedule) => schedule;
         public void Detach(object entity) { }
@@ -637,8 +713,36 @@ public class PostCommitNotificationCancellationTests
         public void RemoveStopLocations(IEnumerable<TransportOfferStop> stopLocations) { }
     }
 
-    private sealed class StubTransportRepository(IReadOnlyList<ActiveMatchCascadeInfo> activeMatches) : ITransportRepository
+    private sealed class StubUserRepository : IUserRepository
     {
+        public Dictionary<Guid, DateTime> Cooldowns { get; } = [];
+
+        public Task<PublicUserBasicInfo?> GetPublicProfileInfoAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> IsActiveAsync(Guid userId, CancellationToken cancellationToken = default) => Task.FromResult(true);
+        public Task<DateTime?> GetNoShowCooldownUntilAsync(Guid userId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Cooldowns.TryGetValue(userId, out var until) ? until : (DateTime?)null);
+
+        public Task SetNoShowCooldownUntilAsync(Guid userId, DateTime? cooldownUntilUtc, CancellationToken cancellationToken = default)
+        {
+            if (cooldownUntilUtc.HasValue)
+            {
+                Cooldowns[userId] = cooldownUntilUtc.Value;
+            }
+            else
+            {
+                Cooldowns.Remove(userId);
+            }
+
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class StubTransportRepository(
+        IReadOnlyList<ActiveMatchCascadeInfo> activeMatches,
+        int lateCancellationCountInWindow = 0) : ITransportRepository
+    {
+        public Task<int> GetLateCancellationCountInWindowAsync(Guid userId, DateTime windowStartUtc, CancellationToken cancellationToken = default) =>
+            Task.FromResult(lateCancellationCountInWindow);
         public Task<PagedResult<TransportMatchModel>> GetMatchesForNeedAsync(Guid needId, Guid? onlySubmitterUserId, Guid viewerUserId, int page = PaginationParams.DefaultPage, int pageSize = PaginationParams.DefaultPageSize, ETransportStatus? status = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<PagedResult<TransportMatchModel>> GetMatchesForOfferAsync(Guid offerId, Guid? onlySubmitterUserId, Guid viewerUserId, int page = PaginationParams.DefaultPage, int pageSize = PaginationParams.DefaultPageSize, ETransportStatus? status = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<TransportMatchModel?> GetMatchDtoByIdAsync(Guid id, Guid viewerUserId, CancellationToken cancellationToken = default) => throw new NotSupportedException();

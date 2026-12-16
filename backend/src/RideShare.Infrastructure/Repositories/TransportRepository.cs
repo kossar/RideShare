@@ -2190,6 +2190,11 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                 cancelledIds.Add(entity.Id);
             }
 
+            if (cancelledIds.Count > 0)
+            {
+                await DbContext.SaveChangesAsync(cancellationToken);
+            }
+
             return cancelledIds;
         }
 

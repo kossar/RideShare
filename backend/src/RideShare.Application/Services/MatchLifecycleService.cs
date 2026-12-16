@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using RideShare.Application.Common;
 using RideShare.Application.DTOs.Transport;
+using RideShare.Application.Helpers;
 using RideShare.Application.Interfaces;
 using RideShare.Domain.Enums;
 
@@ -183,10 +184,11 @@ public class MatchLifecycleService : IMatchLifecycleService
         }
 
         IReadOnlySet<Guid> cancelledIds;
+        var lateIds = Array.Empty<Guid>();
         if (cancelledByUserId.HasValue && cancelledAtUtc.HasValue)
         {
             var effectiveCancelledAt = cancelledAtUtc.Value;
-            var lateIds = uniqueMatches
+            lateIds = uniqueMatches
                 .Where(m => m.Status == ETransportStatus.Accepted
                             && m.StartAt != default
                             && (DateTime.SpecifyKind(m.StartAt, DateTimeKind.Utc) - effectiveCancelledAt) < TimeSpan.FromHours(24))
@@ -272,7 +274,38 @@ public class MatchLifecycleService : IMatchLifecycleService
                 cancellationToken);
         }
 
-        return new MatchCascadeResult(notifications, realtimeEvents);
+        MatchCooldownNotification? cooldownNotification = null;
+        if (cancelledByUserId.HasValue && cancelledAtUtc.HasValue)
+        {
+            var lateCancelledIds = lateIds.Where(cancelledIds.Contains).ToArray();
+            if (lateCancelledIds.Length > 0)
+            {
+                var effectiveCancelledAt = cancelledAtUtc.Value;
+                var lateCancelCount = await _unitOfWork.Transports.GetLateCancellationCountInWindowAsync(
+                    cancelledByUserId.Value,
+                    effectiveCancelledAt - NoShowPolicyHelper.RollingWindow,
+                    cancellationToken);
+                if (lateCancelCount >= NoShowPolicyHelper.LateCancellationCooldownThreshold)
+                {
+                    var cooldownWarningTemplate = await NoShowPolicyHelper.ApplyCooldownAsync(
+                        _unitOfWork.Users,
+                        cancelledByUserId.Value,
+                        effectiveCancelledAt,
+                        NotificationContentKey.LateCancellationCooldownWarning,
+                        cancellationToken);
+                    if (cooldownWarningTemplate != null)
+                    {
+                        cooldownNotification = new MatchCooldownNotification(
+                            cancelledByUserId.Value,
+                            cooldownWarningTemplate,
+                            "/profile",
+                            lateCancelledIds[0]);
+                    }
+                }
+            }
+        }
+
+        return new MatchCascadeResult(notifications, realtimeEvents, cooldownNotification);
     }
 
     public async Task DispatchCancellationNotificationsAsync(
@@ -284,6 +317,17 @@ public class MatchLifecycleService : IMatchLifecycleService
             await NotifyManySafelyAsync(
                 ENotificationType.MatchCancelled,
                 cascade.Notifications,
+                cancellationToken);
+        }
+
+        if (cascade.CooldownNotification is { } cooldown)
+        {
+            await NotifyTemplatedSafelyAsync(
+                cooldown.RecipientUserId,
+                ENotificationType.RideUpdated,
+                cooldown.Template,
+                cooldown.LinkUrl,
+                cooldown.RelatedTransportId,
                 cancellationToken);
         }
 
@@ -399,6 +443,40 @@ public class MatchLifecycleService : IMatchLifecycleService
                 "Failed to dispatch {NotificationType} notifications for {RecipientCount} recipient(s).",
                 type,
                 payloads.Count);
+        }
+    }
+
+    private async Task NotifyTemplatedSafelyAsync(
+        Guid recipientUserId,
+        ENotificationType type,
+        NotificationTemplate template,
+        string? linkUrl,
+        Guid? relatedTransportId,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _notificationService.NotifyTemplatedAsync(
+                recipientUserId,
+                type,
+                template,
+                linkUrl,
+                relatedTransportId,
+                cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _unitOfWork.ClearChangeTracker();
+            _logger.LogWarning(
+                ex,
+                "Failed to dispatch {NotificationType} notification for transport {TransportId} to user {RecipientUserId}.",
+                type,
+                relatedTransportId,
+                recipientUserId);
         }
     }
 
