@@ -5,6 +5,7 @@ using RideShare.Application.DTOs.Identity;
 using RideShare.Application.DTOs.Moderation;
 using RideShare.Application.DTOs.Notification;
 using RideShare.Application.DTOs.Transport;
+using RideShare.Application.Helpers;
 using RideShare.Application.Interfaces;
 using RideShare.Application.Services;
 using RideShare.Domain.Entities;
@@ -427,6 +428,62 @@ public class ReportStateMachineTests
             && c.Template.Key == NotificationContentKey.NoShowDismissed);
     }
 
+    [Theory]
+    [InlineData(1, 2, true)]
+    [InlineData(1, 3, false)]
+    [InlineData(0, 4, false)]
+    [InlineData(2, 0, false)]
+    public async Task ModerationService_ResolveReportAsync_DismissingNoShow_ClearsCooldownOnlyWhenBothThresholdsBelowLimit(
+        int remainingConfirmedNoShows,
+        int rollingLateCancellations,
+        bool expectCooldownCleared)
+    {
+        var passengerId = Guid.NewGuid();
+        var driverId = Guid.NewGuid();
+        var (transport, report) = CreateNoShowScenario(passengerId, driverId, BaseUtc.AddHours(-2));
+        var activeCooldown = BaseUtc.AddDays(5);
+        var notifications = new SpyNotificationService();
+
+        var uow = new StubModerationUnitOfWork(report, transport)
+        {
+            TransportRepo =
+            {
+                ConfirmedNoShowCount = remainingConfirmedNoShows,
+                LateCancellationCount = rollingLateCancellations
+            },
+            UserRepo = { CooldownUntilUtc = activeCooldown }
+        };
+
+        var service = new ModerationService(
+            uow,
+            new NoOpMatchLifecycleService(),
+            notificationService: notifications,
+            timeProvider: new FixedTimeProvider(new DateTimeOffset(BaseUtc)));
+
+        var result = await service.ResolveReportAsync(
+            report.Id,
+            new ResolveReportRequest { Status = "Dismissed", ResolutionNote = "Dismissed on review" },
+            Guid.NewGuid());
+
+        result.Outcome.Should().Be(ServiceOutcome.Success);
+        transport.Status.Should().Be(ETransportStatus.Completed);
+        if (expectCooldownCleared)
+        {
+            uow.UserRepo.SetCooldownCalls.Should().Be(1);
+            uow.UserRepo.CooldownUntilUtc.Should().BeNull();
+        }
+        else
+        {
+            uow.UserRepo.SetCooldownCalls.Should().Be(0);
+            uow.UserRepo.CooldownUntilUtc.Should().Be(activeCooldown);
+        }
+
+        if (remainingConfirmedNoShows < NoShowPolicyHelper.CooldownThreshold)
+        {
+            uow.TransportRepo.LastLateCancelWindowStartUtc.Should().Be(BaseUtc - NoShowPolicyHelper.RollingWindow);
+        }
+    }
+
     private static (Transport Transport, Report Report) CreateNoShowScenario(
         Guid reporterPassengerId,
         Guid accusedDriverId,
@@ -601,6 +658,9 @@ public class ReportStateMachineTests
     private sealed class StubTransportRepository(Transport? transport, List<string>? lockOrder = null) : ITransportRepository
     {
         public int ConfirmedNoShowCount { get; set; }
+        public int LateCancellationCount { get; set; }
+        public DateTime? LastNoShowWindowStartUtc { get; private set; }
+        public DateTime? LastLateCancelWindowStartUtc { get; private set; }
         public Action<Transport>? OnLock { get; set; }
 
         public Task<Transport?> GetByIdForDecisionAsync(Guid id, CancellationToken cancellationToken = default) =>
@@ -624,8 +684,17 @@ public class ReportStateMachineTests
             return Task.FromResult(true);
         }
 
-        public Task<int> GetConfirmedNoShowCountInWindowAsync(Guid userId, DateTime windowStartUtc, CancellationToken cancellationToken = default) =>
-            Task.FromResult(ConfirmedNoShowCount);
+        public Task<int> GetConfirmedNoShowCountInWindowAsync(Guid userId, DateTime windowStartUtc, CancellationToken cancellationToken = default)
+        {
+            LastNoShowWindowStartUtc = windowStartUtc;
+            return Task.FromResult(ConfirmedNoShowCount);
+        }
+
+        public Task<int> GetLateCancellationCountInWindowAsync(Guid userId, DateTime windowStartUtc, CancellationToken cancellationToken = default)
+        {
+            LastLateCancelWindowStartUtc = windowStartUtc;
+            return Task.FromResult(LateCancellationCount);
+        }
 
         public Task<PagedResult<TransportMatchModel>> GetMatchesForNeedAsync(Guid needId, Guid? onlySubmitterUserId, Guid viewerUserId, int page = PaginationParams.DefaultPage, int pageSize = PaginationParams.DefaultPageSize, ETransportStatus? status = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<PagedResult<TransportMatchModel>> GetMatchesForOfferAsync(Guid offerId, Guid? onlySubmitterUserId, Guid viewerUserId, int page = PaginationParams.DefaultPage, int pageSize = PaginationParams.DefaultPageSize, ETransportStatus? status = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
