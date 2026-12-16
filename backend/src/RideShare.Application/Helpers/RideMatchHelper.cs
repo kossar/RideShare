@@ -38,7 +38,8 @@ internal static class RideMatchHelper
         TransportOffer offer,
         Guid? pickupStopId,
         Guid? dropoffStopId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Guid? excludeTransportId = null)
     {
         var routeData = await unitOfWork.TransportOffers.GetRouteDataForBookingAsync(offer.Id, cancellationToken);
         var stops = routeData?.Stops ?? [];
@@ -46,7 +47,12 @@ internal static class RideMatchHelper
             stops,
             pickupStopId,
             dropoffStopId);
-        var acceptedSegments = await unitOfWork.Transports.GetAcceptedBookedSegmentsForOfferAsync(offer.Id, cancellationToken);
+        var acceptedSegments = excludeTransportId.HasValue
+            ? await unitOfWork.Transports.GetAcceptedBookedSegmentsForOfferAsync(
+                offer.Id,
+                excludeTransportId,
+                cancellationToken)
+            : await unitOfWork.Transports.GetAcceptedBookedSegmentsForOfferAsync(offer.Id, cancellationToken);
         var legRemaining = MultiStopRouteHelper.ComputeLegRemainingSeats(
             offer.AvailableSeatCount,
             stops,

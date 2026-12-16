@@ -522,6 +522,26 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             .FirstOrDefaultAsync(cancellationToken);
     }
 
+    public async Task<AcceptedNeedMatchInfo?> GetAcceptedMatchForNeedAsync(
+        Guid needId,
+        CancellationToken cancellationToken = default)
+    {
+        return await ReadOnlyQueryable
+            .Where(t => t.TransportNeedId == needId
+                        && t.Status == ETransportStatus.Accepted
+                        && t.TransportOffer != null
+                        && !t.TransportOffer.IsDeleted)
+            .OrderBy(t => t.TransportOffer!.AvailableSeatCount)
+            .Select(t => new AcceptedNeedMatchInfo(
+                t.Id,
+                t.TransportOfferId,
+                t.TransportOffer!.IsAd,
+                t.TransportOffer.AvailableSeatCount,
+                t.PickupStopId,
+                t.DropoffStopId))
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
     public async Task<int> GetAcceptedSeatCountForOfferAsync(Guid offerId, CancellationToken cancellationToken = default)
     {
         return await ReadOnlyQueryable
@@ -529,15 +549,29 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             .SumAsync(t => t.TransportNeed != null && !t.TransportNeed.IsDeleted ? t.TransportNeed.PersonCount : 0, cancellationToken);
     }
 
+    public Task<IReadOnlyList<BookedSegmentInfo>> GetAcceptedBookedSegmentsForOfferAsync(
+        Guid offerId,
+        CancellationToken cancellationToken = default) =>
+        GetAcceptedBookedSegmentsForOfferAsync(offerId, excludeTransportId: null, cancellationToken);
+
     public async Task<IReadOnlyList<BookedSegmentInfo>> GetAcceptedBookedSegmentsForOfferAsync(
         Guid offerId,
+        Guid? excludeTransportId,
         CancellationToken cancellationToken = default)
     {
-        return await ReadOnlyQueryable
+        var query = ReadOnlyQueryable
             .Where(t => t.TransportOfferId == offerId
                         && t.Status == ETransportStatus.Accepted
                         && t.TransportNeed != null
-                        && !t.TransportNeed.IsDeleted)
+                        && !t.TransportNeed.IsDeleted);
+
+        if (excludeTransportId.HasValue)
+        {
+            var excludedId = excludeTransportId.Value;
+            query = query.Where(t => t.Id != excludedId);
+        }
+
+        return await query
             .Select(t => new BookedSegmentInfo(
                 t.PickupStopId,
                 t.DropoffStopId,
