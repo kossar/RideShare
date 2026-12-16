@@ -15,6 +15,7 @@ using RideShare.Application.DTOs.TransportOffer;
 using RideShare.Application.DTOs.Vehicle;
 using RideShare.Domain.Entities;
 using RideShare.Domain.Enums;
+using RideShare.Domain.ValueObjects;
 using RideShare.Infrastructure.Persistence;
 using RideShare.IntegrationTests.Factories;
 using Xunit;
@@ -80,8 +81,8 @@ public class RepeatRideAndCoTravelerIntegrationTests : IClassFixture<RideShareWe
         using (var scope = factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var startLoc = new Location { UserId = ownerId, Country = "Estonia", City = "Tallinn", Address = "Viru 1", Latitude = 59.437, Longitude = 24.7536, IsSnapshot = false };
-            var destLoc = new Location { UserId = ownerId, Country = "Estonia", City = "Tartu", Address = "Raekoja 1", Latitude = 58.378, Longitude = 26.729, IsSnapshot = false };
+            var startLoc = new Location { UserId = ownerId, Country = "Estonia", City = "Tallinn", Address = "Viru 1", Coordinates = GeoPoint.Create(59.437, 24.7536), IsSnapshot = false };
+            var destLoc = new Location { UserId = ownerId, Country = "Estonia", City = "Tartu", Address = "Raekoja 1", Coordinates = GeoPoint.Create(58.378, 26.729), IsSnapshot = false };
             var vehicle = new Vehicle { UserId = ownerId, Make = "Skoda", Model = "Octavia", Color = "Blue", DefaultSeatCount = 4, Number = "111AAA", IsSnapshot = false };
             db.Location.AddRange(startLoc, destLoc);
             db.Vehicle.Add(vehicle);
@@ -101,16 +102,13 @@ public class RepeatRideAndCoTravelerIntegrationTests : IClassFixture<RideShareWe
                 PetsAllowed = false,
                 SmokingAllowed = false,
                 FlexiblePickup = true,
-                InstantBookEnabled = true,
-                InstantBookVerifiedOnly = true,
-                InstantBookExcludeRecentNoShows = true,
-                InstantBookMinRating = 4.2m,
                 StopLocations =
                 [
-                    new TransportOfferStop { OrderIndex = 0, City = "Mäo", Address = "Mäo terminal", Latitude = 58.9, Longitude = 25.6, EstimatedOffsetMinutes = 55, PriceFromStart = 7m },
-                    new TransportOfferStop { OrderIndex = 1, City = "Põltsamaa", Address = "Kesk 2", Latitude = 58.65, Longitude = 25.97, EstimatedOffsetMinutes = 80, PriceFromStart = 10m }
+                    new TransportOfferStop { OrderIndex = 0, City = "Mäo", Address = "Mäo terminal", Coordinates = GeoPoint.Create(58.9, 25.6), EstimatedOffsetMinutes = 55, PriceFromStart = 7m },
+                    new TransportOfferStop { OrderIndex = 1, City = "Põltsamaa", Address = "Kesk 2", Coordinates = GeoPoint.Create(58.65, 25.97), EstimatedOffsetMinutes = 80, PriceFromStart = 10m }
                 ]
             };
+            pastOffer.ConfigureInstantBook(InstantBookPolicy.Create(true, true, true, 4.2m));
             pastOffer.ConfigurePayment(14m, [EPaymentMethod.Cash, EPaymentMethod.BankTransfer], "EE123");
             db.TransportOffer.Add(pastOffer);
 

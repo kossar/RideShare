@@ -252,9 +252,13 @@ public class AppDbContext : IdentityDbContext<
         builder.Entity<TransportOfferStop>().HasIndex(
             s => new { s.TransportOfferId, s.IsDeleted, s.OrderIndex },
             "IX_TransportOfferStops_Offer_IsDeleted_OrderIndex");
-        builder.Entity<TransportOfferStop>()
-            .HasIndex(s => new { s.Latitude, s.Longitude }, "IX_TransportOfferStops_Coordinates")
-            .HasFilter("\"Latitude\" IS NOT NULL AND \"Longitude\" IS NOT NULL");
+        builder.Entity<TransportOfferStop>().OwnsOne(s => s.Coordinates, nav =>
+        {
+            nav.Property(c => c.Latitude).HasColumnName("Latitude");
+            nav.Property(c => c.Longitude).HasColumnName("Longitude");
+            nav.HasIndex(c => new { c.Latitude, c.Longitude }, "IX_TransportOfferStops_Coordinates")
+                .HasFilter("\"Latitude\" IS NOT NULL AND \"Longitude\" IS NOT NULL");
+        });
 
         // OfferWaitlistEntry
         builder.Entity<OfferWaitlistEntry>()
@@ -319,9 +323,13 @@ public class AppDbContext : IdentityDbContext<
         builder.Entity<Location>().HasIndex(
             l => new { l.UserId, l.IsDeleted, l.IsSnapshot, l.CreatedAt },
             "IX_Location_UserId_IsDeleted_IsSnapshot_CreatedAt");
-        builder.Entity<Location>()
-            .HasIndex(l => new { l.Latitude, l.Longitude }, "IX_Location_Coordinates")
-            .HasFilter("\"Latitude\" IS NOT NULL AND \"Longitude\" IS NOT NULL");
+        builder.Entity<Location>().OwnsOne(l => l.Coordinates, nav =>
+        {
+            nav.Property(c => c.Latitude).HasColumnName("Latitude");
+            nav.Property(c => c.Longitude).HasColumnName("Longitude");
+            nav.HasIndex(c => new { c.Latitude, c.Longitude }, "IX_Location_Coordinates")
+                .HasFilter("\"Latitude\" IS NOT NULL AND \"Longitude\" IS NOT NULL");
+        });
 
         // QuestionAnswer
         builder.Entity<QuestionAnswer>()

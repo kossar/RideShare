@@ -420,7 +420,7 @@ public class RefreshTokenTests : IClassFixture<RideShareWebApplicationFactory>
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var stored = await db.RefreshTokens.SingleAsync(t => t.TokenHash == Sha256Hex(reg.RefreshToken));
-            stored.ExpiresAt = DateTime.UtcNow.AddMinutes(-5);
+            db.Entry(stored).Property(t => t.ExpiresAt).CurrentValue = DateTime.UtcNow.AddMinutes(-5);
             await db.SaveChangesAsync();
         }
 

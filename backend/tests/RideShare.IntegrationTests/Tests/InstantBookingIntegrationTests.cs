@@ -189,14 +189,7 @@ public class InstantBookingIntegrationTests : IClassFixture<RideShareWebApplicat
         db.Transports.Add(transport);
         await db.SaveChangesAsync();
 
-        var seededReview = new Review
-        {
-            TransportId = transport.Id,
-            ReviewerId = reviewerId,
-            RevieweeId = revieweeId,
-            Rating = rating,
-            Comment = "Great ride companion"
-        };
+        var seededReview = new Review(reviewerId, revieweeId, transport.Id, rating, "Great ride companion");
         seededReview.Publish(DateTime.UtcNow);
         db.Reviews.Add(seededReview);
         await db.SaveChangesAsync();

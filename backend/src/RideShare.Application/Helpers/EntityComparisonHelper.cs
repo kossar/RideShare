@@ -28,8 +28,8 @@ public static class EntityComparisonHelper
             incoming.City,
             incoming.Address,
             incoming.Description,
-            incoming.Latitude,
-            incoming.Longitude);
+            incoming.Coordinates?.Latitude,
+            incoming.Coordinates?.Longitude);
     }
 
     private static bool HasLocationChanged(
@@ -52,8 +52,8 @@ public static class EntityComparisonHelper
                || !string.Equals(existing.City, city, StringComparison.Ordinal)
                || !string.Equals(existing.Address, address, StringComparison.Ordinal)
                || !string.Equals(existing.Description, description, StringComparison.Ordinal)
-               || existing.Latitude != latitude
-               || existing.Longitude != longitude;
+               || existing.Coordinates?.Latitude != latitude
+               || existing.Coordinates?.Longitude != longitude;
     }
 
     public static bool HasVehicleChanged(
@@ -182,8 +182,8 @@ public static class EntityComparisonHelper
             a.Country,
             a.City,
             a.Address,
-            a.Latitude,
-            a.Longitude,
+            a.Coordinates?.Latitude,
+            a.Coordinates?.Longitude,
             Guid.Empty,
             b.Country,
             b.City,
@@ -204,14 +204,14 @@ public static class EntityComparisonHelper
             a.Country,
             a.City,
             a.Address,
-            a.Latitude,
-            a.Longitude,
+            a.Coordinates?.Latitude,
+            a.Coordinates?.Longitude,
             b.Id,
             b.Country,
             b.City,
             b.Address,
-            b.Latitude,
-            b.Longitude);
+            b.Coordinates?.Latitude,
+            b.Coordinates?.Longitude);
     }
 
     public static bool HaveDistinctRequestLocations(

@@ -31,10 +31,10 @@ public class TransportOffer : DomainEntity, IRidePreferences, IUserOwned, IHasSt
     public bool? PetsAllowed { get; set; }
     public bool? SmokingAllowed { get; set; }
     public bool? FlexiblePickup { get; set; }
-    public bool InstantBookEnabled { get; set; }
-    public bool InstantBookVerifiedOnly { get; set; }
-    public bool InstantBookExcludeRecentNoShows { get; set; }
-    public decimal? InstantBookMinRating { get; set; }
+    public bool InstantBookEnabled { get; private set; }
+    public bool InstantBookVerifiedOnly { get; private set; }
+    public bool InstantBookExcludeRecentNoShows { get; private set; }
+    public decimal? InstantBookMinRating { get; private set; }
     public double? LiveLatitude { get; private set; }
     public double? LiveLongitude { get; private set; }
     public double? LiveHeading { get; private set; }
@@ -134,6 +134,29 @@ public class TransportOffer : DomainEntity, IRidePreferences, IUserOwned, IHasSt
             LiveLocationExpiresAtUtc,
             utcNow);
 
+    public InstantBookPolicy GetInstantBookPolicy() =>
+        InstantBookPolicy.FromPersisted(
+            InstantBookEnabled,
+            InstantBookVerifiedOnly,
+            InstantBookExcludeRecentNoShows,
+            InstantBookMinRating);
+
+    public void ConfigureInstantBook(InstantBookPolicy policy)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        InstantBookEnabled = policy.Enabled;
+        InstantBookVerifiedOnly = policy.Enabled && policy.VerifiedOnly;
+        InstantBookExcludeRecentNoShows = policy.Enabled && policy.ExcludeRecentNoShows;
+        InstantBookMinRating = policy.Enabled ? policy.MinRating : null;
+    }
+
+    public void ConfigureInstantBook(
+        bool enabled,
+        bool verifiedOnly = false,
+        bool excludeRecentNoShows = false,
+        decimal? minRating = null) =>
+        ConfigureInstantBook(InstantBookPolicy.Create(enabled, verifiedOnly, excludeRecentNoShows, minRating));
+
     public TransportOffer CloneAsActiveAd(
         Guid ownerUserId,
         DateTime startAtUtc,
@@ -167,8 +190,9 @@ public class TransportOffer : DomainEntity, IRidePreferences, IUserOwned, IHasSt
                     OrderIndex = i,
                     City = stop.City,
                     Address = stop.Address,
-                    Latitude = stop.Latitude,
-                    Longitude = stop.Longitude,
+                    Coordinates = stop.Coordinates is null
+                        ? null
+                        : GeoPoint.Create(stop.Coordinates.Latitude, stop.Coordinates.Longitude),
                     EstimatedOffsetMinutes = reverseRoute ? null : stop.EstimatedOffsetMinutes,
                     PriceFromStart = reverseRoute ? null : stop.PriceFromStart
                 });
@@ -200,12 +224,9 @@ public class TransportOffer : DomainEntity, IRidePreferences, IUserOwned, IHasSt
             LuggageSize = LuggageSize,
             PetsAllowed = PetsAllowed,
             SmokingAllowed = SmokingAllowed,
-            FlexiblePickup = FlexiblePickup,
-            InstantBookEnabled = InstantBookEnabled,
-            InstantBookVerifiedOnly = InstantBookEnabled && InstantBookVerifiedOnly,
-            InstantBookExcludeRecentNoShows = InstantBookEnabled && InstantBookExcludeRecentNoShows,
-            InstantBookMinRating = InstantBookEnabled ? InstantBookMinRating : null
+            FlexiblePickup = FlexiblePickup
         };
+        clone.ConfigureInstantBook(GetInstantBookPolicy());
         clone.ConfigurePayment(Price, paymentMethods, PaymentInstructions);
         return clone;
     }

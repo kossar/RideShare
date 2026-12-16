@@ -211,12 +211,13 @@ public class TransportOfferService : ITransportOfferService
                     LuggageSize = RidePreferenceHelper.ParseNullableLuggageSize(model.LuggageSize),
                     PetsAllowed = model.PetsAllowed,
                     SmokingAllowed = model.SmokingAllowed,
-                    FlexiblePickup = model.FlexiblePickup,
-                    InstantBookEnabled = model.InstantBookEnabled,
-                    InstantBookVerifiedOnly = model.InstantBookEnabled && model.InstantBookVerifiedOnly,
-                    InstantBookExcludeRecentNoShows = model.InstantBookEnabled && model.InstantBookExcludeRecentNoShows,
-                    InstantBookMinRating = model.InstantBookEnabled ? model.InstantBookMinRating : null
+                    FlexiblePickup = model.FlexiblePickup
                 };
+                entity.ConfigureInstantBook(InstantBookPolicy.Create(
+                    model.InstantBookEnabled,
+                    model.InstantBookVerifiedOnly,
+                    model.InstantBookExcludeRecentNoShows,
+                    model.InstantBookMinRating));
                 entity.ConfigurePayment(
                     model.Price,
                     PaymentMethodHelper.ParseMethods(model.AcceptedPaymentMethods),
@@ -437,8 +438,8 @@ public class TransportOfferService : ITransportOfferService
                     s.OrderIndex,
                     s.City,
                     s.Address,
-                    s.Latitude,
-                    s.Longitude,
+                    s.Coordinates?.Latitude,
+                    s.Coordinates?.Longitude,
                     s.EstimatedOffsetMinutes,
                     s.PriceFromStart))
                 .ToList();
@@ -576,10 +577,11 @@ public class TransportOfferService : ITransportOfferService
             existing.PetsAllowed = model.PetsAllowed;
             existing.SmokingAllowed = model.SmokingAllowed;
             existing.FlexiblePickup = model.FlexiblePickup;
-            existing.InstantBookEnabled = model.InstantBookEnabled;
-            existing.InstantBookVerifiedOnly = model.InstantBookEnabled && model.InstantBookVerifiedOnly;
-            existing.InstantBookExcludeRecentNoShows = model.InstantBookEnabled && model.InstantBookExcludeRecentNoShows;
-            existing.InstantBookMinRating = model.InstantBookEnabled ? model.InstantBookMinRating : null;
+            existing.ConfigureInstantBook(InstantBookPolicy.Create(
+                model.InstantBookEnabled,
+                model.InstantBookVerifiedOnly,
+                model.InstantBookExcludeRecentNoShows,
+                model.InstantBookMinRating));
 
             if (startResult.Location != null)
             {
@@ -615,8 +617,8 @@ public class TransportOfferService : ITransportOfferService
                         s.OrderIndex,
                         s.City,
                         s.Address,
-                        s.Latitude,
-                        s.Longitude,
+                        s.Coordinates?.Latitude,
+                        s.Coordinates?.Longitude,
                         s.EstimatedOffsetMinutes,
                         s.PriceFromStart))
                     .ToList() ?? activeStopInfos
@@ -724,8 +726,8 @@ public class TransportOfferService : ITransportOfferService
             if ((inc.Id.HasValue && inc.Id.Value != Guid.Empty && e.Id != inc.Id.Value)
                 || !string.Equals(e.City, incCity, StringComparison.Ordinal)
                 || !string.Equals(e.Address, incAddress, StringComparison.Ordinal)
-                || e.Latitude != inc.Latitude
-                || e.Longitude != inc.Longitude
+                || e.Coordinates?.Latitude != inc.Latitude
+                || e.Coordinates?.Longitude != inc.Longitude
                 || e.EstimatedOffsetMinutes != inc.EstimatedOffsetMinutes
                 || e.PriceFromStart != inc.PriceFromStart)
             {
@@ -849,8 +851,7 @@ public class TransportOfferService : ITransportOfferService
                 tracked.OrderIndex = i;
                 tracked.City = city;
                 tracked.Address = address;
-                tracked.Latitude = inc.Latitude;
-                tracked.Longitude = inc.Longitude;
+                tracked.Coordinates = GeoPoint.FromNullable(inc.Latitude, inc.Longitude);
                 tracked.EstimatedOffsetMinutes = inc.EstimatedOffsetMinutes;
                 tracked.PriceFromStart = inc.PriceFromStart;
             }

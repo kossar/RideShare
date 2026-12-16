@@ -4,6 +4,7 @@ using RideShare.Application.Helpers;
 using RideShare.Application.Interfaces;
 using RideShare.Application.Mappings;
 using RideShare.Domain.Entities;
+using RideShare.Domain.ValueObjects;
 
 namespace RideShare.Application.Services;
 
@@ -69,8 +70,9 @@ public class LocationService : ILocationService
                     City = existing.City,
                     Address = existing.Address,
                     Description = existing.Description,
-                    Latitude = existing.Latitude,
-                    Longitude = existing.Longitude,
+                    Coordinates = existing.Coordinates is null
+                        ? null
+                        : GeoPoint.Create(existing.Coordinates.Latitude, existing.Coordinates.Longitude),
                     IsSnapshot = true
                 };
                 _unitOfWork.Locations.Add(snapshot);
@@ -124,7 +126,6 @@ public class LocationService : ILocationService
         existing.City = model.City;
         existing.Address = model.Address;
         existing.Description = model.Description;
-        existing.Latitude = model.Latitude;
-        existing.Longitude = model.Longitude;
+        existing.Coordinates = GeoPoint.FromNullable(model.Latitude, model.Longitude);
     }
 }

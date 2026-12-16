@@ -1,6 +1,7 @@
 using FluentValidation;
 using RideShare.Application.DTOs.Alert;
 using RideShare.Application.Helpers;
+using RideShare.Domain.Entities;
 
 namespace RideShare.Application.Validators;
 
@@ -12,9 +13,7 @@ public abstract class SavedAlertRequestValidatorBase<T> : AbstractValidator<T>
         RuleFor(x => x.AdType)
             .NotEmpty()
             .WithMessage("AdType is required.")
-            .Must(t => string.Equals(t?.Trim(), "Need", StringComparison.OrdinalIgnoreCase)
-                       || string.Equals(t?.Trim(), "Offer", StringComparison.OrdinalIgnoreCase)
-                       || string.Equals(t?.Trim(), "Any", StringComparison.OrdinalIgnoreCase))
+            .Must(t => SavedAlert.TryParseAdType(t, out _))
             .WithMessage("AdType must be 'Need', 'Offer', or 'Any'.");
 
         RuleFor(x => x.OriginCity)

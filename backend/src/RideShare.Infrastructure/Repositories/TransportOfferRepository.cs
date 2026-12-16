@@ -181,32 +181,30 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
             .Where(to =>
                 to.StartLocation != null
                 && to.DestinationLocation != null
-                && to.StartLocation.Latitude != null
-                && to.StartLocation.Longitude != null
-                && to.DestinationLocation.Latitude != null
-                && to.DestinationLocation.Longitude != null
-                && (to.StartLocation.Latitude >= minLat
-                    || to.DestinationLocation.Latitude >= minLat
-                    || to.StopLocations!.Any(s => !s.IsDeleted && s.Latitude != null && s.Latitude >= minLat))
-                && (to.StartLocation.Latitude <= maxLat
-                    || to.DestinationLocation.Latitude <= maxLat
-                    || to.StopLocations!.Any(s => !s.IsDeleted && s.Latitude != null && s.Latitude <= maxLat))
-                && (to.StartLocation.Longitude >= minLon
-                    || to.DestinationLocation.Longitude >= minLon
-                    || to.StopLocations!.Any(s => !s.IsDeleted && s.Longitude != null && s.Longitude >= minLon))
-                && (to.StartLocation.Longitude <= maxLon
-                    || to.DestinationLocation.Longitude <= maxLon
-                    || to.StopLocations!.Any(s => !s.IsDeleted && s.Longitude != null && s.Longitude <= maxLon)))
+                && to.StartLocation.Coordinates != null
+                && to.DestinationLocation.Coordinates != null
+                && (to.StartLocation.Coordinates.Latitude >= minLat
+                    || to.DestinationLocation.Coordinates.Latitude >= minLat
+                    || to.StopLocations!.Any(s => !s.IsDeleted && s.Coordinates != null && s.Coordinates.Latitude >= minLat))
+                && (to.StartLocation.Coordinates.Latitude <= maxLat
+                    || to.DestinationLocation.Coordinates.Latitude <= maxLat
+                    || to.StopLocations!.Any(s => !s.IsDeleted && s.Coordinates != null && s.Coordinates.Latitude <= maxLat))
+                && (to.StartLocation.Coordinates.Longitude >= minLon
+                    || to.DestinationLocation.Coordinates.Longitude >= minLon
+                    || to.StopLocations!.Any(s => !s.IsDeleted && s.Coordinates != null && s.Coordinates.Longitude >= minLon))
+                && (to.StartLocation.Coordinates.Longitude <= maxLon
+                    || to.DestinationLocation.Coordinates.Longitude <= maxLon
+                    || to.StopLocations!.Any(s => !s.IsDeleted && s.Coordinates != null && s.Coordinates.Longitude <= maxLon)))
             .Take(TransportAdQueryHelper.MaxCorridorCandidates)
             .Select(to => new CorridorCandidate
             {
                 Id = to.Id,
                 StartCity = to.StartLocation!.City,
-                StartLat = to.StartLocation.Latitude,
-                StartLng = to.StartLocation.Longitude,
+                StartLat = to.StartLocation.Coordinates!.Latitude,
+                StartLng = to.StartLocation.Coordinates.Longitude,
                 DestCity = to.DestinationLocation!.City,
-                DestLat = to.DestinationLocation.Latitude,
-                DestLng = to.DestinationLocation.Longitude,
+                DestLat = to.DestinationLocation.Coordinates!.Latitude,
+                DestLng = to.DestinationLocation.Coordinates.Longitude,
                 AvailableSeatCount = to.AvailableSeatCount,
                 Price = to.Price,
                 StartAt = to.StartAt,
@@ -218,8 +216,8 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                         Id = s.Id,
                         OrderIndex = s.OrderIndex,
                         City = s.City,
-                        Latitude = s.Latitude,
-                        Longitude = s.Longitude,
+                        Latitude = s.Coordinates != null ? (double?)s.Coordinates.Latitude : null,
+                        Longitude = s.Coordinates != null ? (double?)s.Coordinates.Longitude : null,
                         EstimatedOffsetMinutes = s.EstimatedOffsetMinutes,
                         PriceFromStart = s.PriceFromStart
                     })
@@ -304,11 +302,11 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                 to.AvailableSeatCount,
                 to.Price,
                 to.StartLocation != null ? to.StartLocation.City : string.Empty,
-                to.StartLocation != null ? to.StartLocation.Latitude : null,
-                to.StartLocation != null ? to.StartLocation.Longitude : null,
+                to.StartLocation != null && to.StartLocation.Coordinates != null ? (double?)to.StartLocation.Coordinates.Latitude : null,
+                to.StartLocation != null && to.StartLocation.Coordinates != null ? (double?)to.StartLocation.Coordinates.Longitude : null,
                 to.DestinationLocation != null ? to.DestinationLocation.City : string.Empty,
-                to.DestinationLocation != null ? to.DestinationLocation.Latitude : null,
-                to.DestinationLocation != null ? to.DestinationLocation.Longitude : null,
+                to.DestinationLocation != null && to.DestinationLocation.Coordinates != null ? (double?)to.DestinationLocation.Coordinates.Latitude : null,
+                to.DestinationLocation != null && to.DestinationLocation.Coordinates != null ? (double?)to.DestinationLocation.Coordinates.Longitude : null,
                 to.StopLocations!
                     .Where(s => !s.IsDeleted)
                     .OrderBy(s => s.OrderIndex)
@@ -317,8 +315,8 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                         s.OrderIndex,
                         s.City,
                         null,
-                        s.Latitude,
-                        s.Longitude,
+                        s.Coordinates != null ? (double?)s.Coordinates.Latitude : null,
+                        s.Coordinates != null ? (double?)s.Coordinates.Longitude : null,
                         s.EstimatedOffsetMinutes,
                         s.PriceFromStart))
                     .ToList()));
@@ -964,10 +962,10 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
             Id = to.Id,
             StartLocationCity = to.StartLocation != null ? to.StartLocation.City : string.Empty,
             DestinationLocationCity = to.DestinationLocation != null ? to.DestinationLocation.City : string.Empty,
-            StartLatitude = to.StartLocation != null ? to.StartLocation.Latitude : null,
-            StartLongitude = to.StartLocation != null ? to.StartLocation.Longitude : null,
-            DestinationLatitude = to.DestinationLocation != null ? to.DestinationLocation.Latitude : null,
-            DestinationLongitude = to.DestinationLocation != null ? to.DestinationLocation.Longitude : null,
+            StartLatitude = to.StartLocation != null && to.StartLocation.Coordinates != null ? (double?)to.StartLocation.Coordinates.Latitude : null,
+            StartLongitude = to.StartLocation != null && to.StartLocation.Coordinates != null ? (double?)to.StartLocation.Coordinates.Longitude : null,
+            DestinationLatitude = to.DestinationLocation != null && to.DestinationLocation.Coordinates != null ? (double?)to.DestinationLocation.Coordinates.Latitude : null,
+            DestinationLongitude = to.DestinationLocation != null && to.DestinationLocation.Coordinates != null ? (double?)to.DestinationLocation.Coordinates.Longitude : null,
             StopLocations = to.StopLocations!
                 .Where(s => !s.IsDeleted)
                 .OrderBy(s => s.OrderIndex)
@@ -977,8 +975,8 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                     OrderIndex = s.OrderIndex,
                     City = s.City,
                     Address = null,
-                    Latitude = s.Latitude,
-                    Longitude = s.Longitude,
+                    Latitude = s.Coordinates != null ? (double?)s.Coordinates.Latitude : null,
+                    Longitude = s.Coordinates != null ? (double?)s.Coordinates.Longitude : null,
                     EstimatedOffsetMinutes = s.EstimatedOffsetMinutes,
                     PriceFromStart = s.PriceFromStart
                 })
@@ -1153,8 +1151,8 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                         City = to.StartLocation.City,
                         Address = contactUnlocked ? to.StartLocation.Address : null,
                         Description = to.StartLocation.Description,
-                        Latitude = to.StartLocation.Latitude,
-                        Longitude = to.StartLocation.Longitude
+                        Latitude = to.StartLocation.Coordinates != null ? (double?)to.StartLocation.Coordinates.Latitude : null,
+                        Longitude = to.StartLocation.Coordinates != null ? (double?)to.StartLocation.Coordinates.Longitude : null
                     },
                 DestinationLocation = to.DestinationLocation == null
                     ? null!
@@ -1166,8 +1164,8 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                         City = to.DestinationLocation.City,
                         Address = contactUnlocked ? to.DestinationLocation.Address : null,
                         Description = to.DestinationLocation.Description,
-                        Latitude = to.DestinationLocation.Latitude,
-                        Longitude = to.DestinationLocation.Longitude
+                        Latitude = to.DestinationLocation.Coordinates != null ? (double?)to.DestinationLocation.Coordinates.Latitude : null,
+                        Longitude = to.DestinationLocation.Coordinates != null ? (double?)to.DestinationLocation.Coordinates.Longitude : null
                     },
                 StopLocations = to.StopLocations!
                     .Where(s => !s.IsDeleted)
@@ -1178,8 +1176,8 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                         OrderIndex = s.OrderIndex,
                         City = s.City,
                         Address = contactUnlocked ? s.Address : null,
-                        Latitude = s.Latitude,
-                        Longitude = s.Longitude,
+                        Latitude = s.Coordinates != null ? (double?)s.Coordinates.Latitude : null,
+                        Longitude = s.Coordinates != null ? (double?)s.Coordinates.Longitude : null,
                         EstimatedOffsetMinutes = s.EstimatedOffsetMinutes,
                         PriceFromStart = s.PriceFromStart
                     })
@@ -1576,12 +1574,12 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
             {
                 StartCity = to.StartLocation != null ? to.StartLocation.City : string.Empty,
                 StartAddress = to.StartLocation != null ? to.StartLocation.Address : null,
-                StartLat = to.StartLocation != null ? to.StartLocation.Latitude : null,
-                StartLng = to.StartLocation != null ? to.StartLocation.Longitude : null,
+                StartLat = to.StartLocation != null && to.StartLocation.Coordinates != null ? (double?)to.StartLocation.Coordinates.Latitude : null,
+                StartLng = to.StartLocation != null && to.StartLocation.Coordinates != null ? (double?)to.StartLocation.Coordinates.Longitude : null,
                 DestCity = to.DestinationLocation != null ? to.DestinationLocation.City : string.Empty,
                 DestAddress = to.DestinationLocation != null ? to.DestinationLocation.Address : null,
-                DestLat = to.DestinationLocation != null ? to.DestinationLocation.Latitude : null,
-                DestLng = to.DestinationLocation != null ? to.DestinationLocation.Longitude : null,
+                DestLat = to.DestinationLocation != null && to.DestinationLocation.Coordinates != null ? (double?)to.DestinationLocation.Coordinates.Latitude : null,
+                DestLng = to.DestinationLocation != null && to.DestinationLocation.Coordinates != null ? (double?)to.DestinationLocation.Coordinates.Longitude : null,
                 Stops = to.StopLocations!
                     .Where(s => !s.IsDeleted)
                     .OrderBy(s => s.OrderIndex)
@@ -1590,8 +1588,8 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                         s.OrderIndex,
                         s.City,
                         s.Address,
-                        s.Latitude,
-                        s.Longitude,
+                        s.Coordinates != null ? (double?)s.Coordinates.Latitude : null,
+                        s.Coordinates != null ? (double?)s.Coordinates.Longitude : null,
                         s.EstimatedOffsetMinutes,
                         s.PriceFromStart))
                     .ToList()

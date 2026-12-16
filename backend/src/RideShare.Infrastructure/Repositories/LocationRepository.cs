@@ -43,8 +43,8 @@ public class LocationRepository : BaseRepository<Location>, ILocationRepository
                 City = l.City,
                 Address = l.Address,
                 Description = l.Description,
-                Latitude = l.Latitude,
-                Longitude = l.Longitude
+                Latitude = l.Coordinates != null ? (double?)l.Coordinates.Latitude : null,
+                Longitude = l.Coordinates != null ? (double?)l.Coordinates.Longitude : null
             })
             .ToListAsync(cancellationToken);
 
@@ -69,8 +69,8 @@ public class LocationRepository : BaseRepository<Location>, ILocationRepository
                 City = l.City,
                 Address = l.Address,
                 Description = l.Description,
-                Latitude = l.Latitude,
-                Longitude = l.Longitude
+                Latitude = l.Coordinates != null ? (double?)l.Coordinates.Latitude : null,
+                Longitude = l.Coordinates != null ? (double?)l.Coordinates.Longitude : null
             })
             .FirstOrDefaultAsync(cancellationToken);
     }

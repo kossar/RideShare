@@ -84,11 +84,7 @@ public class UserBlockService : IUserBlockService
                         HasUpcomingAcceptedRide: false);
                 }
 
-                var entity = new UserBlock
-                {
-                    BlockerId = blockerId,
-                    BlockedUserId = request.BlockedUserId
-                };
+                var entity = UserBlock.Create(blockerId, request.BlockedUserId);
 
                 _unitOfWork.UserBlocks.Add(entity);
 

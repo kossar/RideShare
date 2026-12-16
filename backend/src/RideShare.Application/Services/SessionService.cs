@@ -137,15 +137,13 @@ public sealed class SessionService : ISessionService
         var tokenHash = _jwtTokenService.HashRefreshToken(rawRefreshToken);
         var now = _timeProvider.GetUtcNow().UtcDateTime;
 
-        _unitOfWork.RefreshTokens.Add(new RefreshToken
-        {
-            Id = Guid.NewGuid(),
-            UserId = userId,
-            FamilyId = familyId,
-            TokenHash = tokenHash,
-            DeviceName = deviceName,
-            ExpiresAt = _jwtTokenService.GetRefreshTokenExpirationUtc(now)
-        });
+        _unitOfWork.RefreshTokens.Add(RefreshToken.Create(
+            Guid.NewGuid(),
+            userId,
+            familyId,
+            tokenHash,
+            _jwtTokenService.GetRefreshTokenExpirationUtc(now),
+            deviceName));
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
         return await _jwtTokenService.GenerateJwtResponseAsync(userId, familyId, rawRefreshToken, cancellationToken);

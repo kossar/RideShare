@@ -190,14 +190,9 @@ public class ReviewServiceTests
             driverId,
             fixedNow.UtcDateTime.AddHours(-3));
 
-        var existingFirstReview = new Review
+        var existingFirstReview = new Review(passengerId, driverId, transportId, 5, "First")
         {
-            Id = Guid.NewGuid(),
-            TransportId = transportId,
-            ReviewerId = passengerId,
-            RevieweeId = driverId,
-            Rating = 5,
-            Comment = "First"
+            Id = Guid.NewGuid()
         };
 
         var uow = new StubUnitOfWork(access, throwUniqueOnSave: false);
@@ -260,14 +255,9 @@ public class ReviewServiceTests
             driverId,
             fixedNow.UtcDateTime.AddHours(-3));
 
-        var moderatedReview = new Review
+        var moderatedReview = new Review(passengerId, driverId, transportId, 1, "Abusive review")
         {
-            Id = Guid.NewGuid(),
-            TransportId = transportId,
-            ReviewerId = passengerId,
-            RevieweeId = driverId,
-            Rating = 1,
-            Comment = "Abusive review"
+            Id = Guid.NewGuid()
         };
         moderatedReview.ModerateRemoval(fixedNow.UtcDateTime.AddHours(-1), adminId);
 
@@ -289,14 +279,9 @@ public class ReviewServiceTests
     {
         var fixedNow = new DateTimeOffset(2026, 12, 12, 15, 30, 0, TimeSpan.Zero);
         var adminId = Guid.NewGuid();
-        var review = new Review
+        var review = new Review(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), 1, "Abusive")
         {
-            Id = Guid.NewGuid(),
-            TransportId = Guid.NewGuid(),
-            ReviewerId = Guid.NewGuid(),
-            RevieweeId = Guid.NewGuid(),
-            Rating = 1,
-            Comment = "Abusive"
+            Id = Guid.NewGuid()
         };
 
         var uow = new StubUnitOfWork(

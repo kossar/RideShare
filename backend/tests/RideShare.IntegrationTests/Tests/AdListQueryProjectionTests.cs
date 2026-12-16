@@ -633,25 +633,11 @@ public class AdListQueryProjectionTests : IClassFixture<RideShareWebApplicationF
             var passengerId = match1.SubmitterUserId;
             var reviewer2Id = match2.SubmitterUserId;
 
-            var deletedDriverReview = new Review
-            {
-                ReviewerId = reviewer2Id,
-                RevieweeId = driverId,
-                TransportId = match2.Id,
-                Rating = 1,
-                Comment = "Deleted driver review"
-            };
+            var deletedDriverReview = new Review(reviewer2Id, driverId, match2.Id, 1, "Deleted driver review");
             deletedDriverReview.SoftDelete(DateTime.UtcNow);
             db.Reviews.Add(deletedDriverReview);
 
-            var deletedPassengerReview = new Review
-            {
-                ReviewerId = driverId,
-                RevieweeId = passengerId,
-                TransportId = match1.Id,
-                Rating = 1,
-                Comment = "Deleted passenger review"
-            };
+            var deletedPassengerReview = new Review(driverId, passengerId, match1.Id, 1, "Deleted passenger review");
             deletedPassengerReview.SoftDelete(DateTime.UtcNow);
             db.Reviews.Add(deletedPassengerReview);
             await db.SaveChangesAsync();
