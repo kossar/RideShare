@@ -377,7 +377,9 @@ public class TransportService : ITransportService
 
                 if (offer.InstantBookEnabled)
                 {
-                    await _unitOfWork.Users.LockUsersForUpdateAsync([passengerUserId], ct);
+                    await _unitOfWork.Users.LockUsersForUpdateAsync(
+                        GetOrderedParticipantIds(offer.UserId, passengerUserId),
+                        ct);
                     (status, instantBookFallback, instantBookFallbackReason) =
                         await EvaluateInstantBookEligibilityAsync(offer, passengerUserId, request.Price, expectedFare, ct);
                 }
@@ -697,6 +699,12 @@ public class TransportService : ITransportService
                 offer.StartAt,
                 _scheduleConflictWindow,
                 excludeOfferIdForDriver: null,
+                cancellationToken: cancellationToken)
+            || await _unitOfWork.Transports.HasOverlappingAcceptedMatchAsync(
+                offer.UserId,
+                offer.StartAt,
+                _scheduleConflictWindow,
+                excludeOfferIdForDriver: offer.Id,
                 cancellationToken: cancellationToken))
         {
             return (ETransportStatus.Submitted, true, "ScheduleConflict");
@@ -704,6 +712,11 @@ public class TransportService : ITransportService
 
         return (ETransportStatus.Accepted, false, null);
     }
+
+    private static Guid[] GetOrderedParticipantIds(Guid firstUserId, Guid secondUserId) =>
+        firstUserId.CompareTo(secondUserId) <= 0
+            ? [firstUserId, secondUserId]
+            : [secondUserId, firstUserId];
 
     private async Task<ServiceResult<TransportMatchModel>> CompleteSubmissionAsync(
         SubmissionCommitInfo commitInfo,
@@ -828,9 +841,7 @@ public class TransportService : ITransportService
                 var startAtUtc = ResolveStartAt(transport);
 
                 await _unitOfWork.Users.LockUsersForUpdateAsync(
-                    driverUserId.CompareTo(passengerUserId) <= 0
-                        ? [driverUserId, passengerUserId]
-                        : [passengerUserId, driverUserId],
+                    GetOrderedParticipantIds(driverUserId, passengerUserId),
                     ct);
 
                 var participantChecks = actingUserId == driverUserId
