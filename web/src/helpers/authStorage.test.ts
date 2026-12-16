@@ -2,6 +2,7 @@ import {
   clearAuthState,
   EMPTY_AUTH,
   getUserIdFromToken,
+  isJwtExpired,
   loadAuthState,
   saveAuthState,
 } from "./authStorage";
@@ -74,5 +75,19 @@ describe("authStorage", () => {
     expect(getUserIdFromToken(`hdr.${payload}.sig`)).toBe("user-123");
     expect(getUserIdFromToken("not-a-jwt")).toBeNull();
     expect(getUserIdFromToken(null)).toBeNull();
+  });
+
+  it("checks JWT expiration from exp claim and treats missing or malformed exp as non-expired", () => {
+    const nowSec = Math.floor(Date.now() / 1000);
+    const expiredToken = `hdr.${window.btoa(JSON.stringify({ exp: nowSec - 5 }))}.sig`;
+    const validToken = `hdr.${window.btoa(JSON.stringify({ exp: nowSec + 300 }))}.sig`;
+    const noExpToken = `hdr.${window.btoa(JSON.stringify({ nameid: "u-1" }))}.sig`;
+
+    expect(isJwtExpired(expiredToken)).toBe(true);
+    expect(isJwtExpired(validToken)).toBe(false);
+    expect(isJwtExpired(validToken, 400_000)).toBe(true);
+    expect(isJwtExpired(noExpToken)).toBe(false);
+    expect(isJwtExpired("not-a-jwt")).toBe(false);
+    expect(isJwtExpired(null)).toBe(false);
   });
 });

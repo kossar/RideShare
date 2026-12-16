@@ -92,6 +92,14 @@ export function getUserIdFromToken(token: string | null | undefined): string | n
   return typeof rawId === "string" && rawId.length > 0 ? rawId : null;
 }
 
+export function isJwtExpired(token: string | null | undefined, skewMs = 0): boolean {
+  const payload = parseJwtPayload(token);
+  if (!payload || typeof payload.exp !== "number" || !Number.isFinite(payload.exp)) {
+    return false;
+  }
+  return payload.exp * 1000 <= Date.now() + skewMs;
+}
+
 export function isAdminToken(token: string | null | undefined): boolean {
   const payload = parseJwtPayload(token);
   if (!payload) return false;
