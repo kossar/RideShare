@@ -464,8 +464,8 @@ internal static class TransportAdQueryHelper
             var minRating = filter.MinRating.Value;
             query = query.Where(x =>
                 x.User != null
-                && x.User.ReviewsReceived!.Any(r => !r.IsDeleted && r.IsPublished)
-                && x.User.ReviewsReceived!.Where(r => !r.IsDeleted && r.IsPublished).Average(r => (double?)r.Rating) >= minRating);
+                && x.User.ReviewsReceived!.Any(r => !r.IsDeleted && r.IsPublished && (r.Transport == null || r.Transport.Status != ETransportStatus.NoShow))
+                && x.User.ReviewsReceived!.Where(r => !r.IsDeleted && r.IsPublished && (r.Transport == null || r.Transport.Status != ETransportStatus.NoShow)).Average(r => (double?)r.Rating) >= minRating);
         }
 
         return query;

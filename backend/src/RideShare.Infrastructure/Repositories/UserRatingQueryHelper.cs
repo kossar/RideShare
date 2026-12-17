@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using RideShare.Application.DTOs.Review;
+using RideShare.Domain.Enums;
 using RideShare.Infrastructure.Persistence;
 
 namespace RideShare.Infrastructure.Repositories;
@@ -32,6 +33,7 @@ internal static class UserRatingQueryHelper
             .AsNoTracking()
             .Where(r => !r.IsDeleted
                         && r.IsPublished
+                        && (r.Transport == null || r.Transport.Status != ETransportStatus.NoShow)
                         && userIds.Contains(r.RevieweeId))
             .Select(r => new
             {

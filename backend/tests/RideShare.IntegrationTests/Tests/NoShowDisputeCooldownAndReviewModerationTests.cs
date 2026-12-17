@@ -18,6 +18,7 @@ using RideShare.Application.DTOs.Transport;
 using RideShare.Application.DTOs.TransportNeed;
 using RideShare.Application.DTOs.TransportOffer;
 using RideShare.Application.DTOs.Vehicle;
+using RideShare.Application.Interfaces;
 using RideShare.Domain.Enums;
 using RideShare.Domain.Identity;
 using RideShare.Infrastructure.Persistence;
@@ -1186,5 +1187,278 @@ public class NoShowDisputeCooldownAndReviewModerationTests : IClassFixture<RideS
         blockedAfterDismiss.StatusCode.Should().Be(HttpStatusCode.Forbidden);
         (await blockedAfterDismiss.Content.ReadFromJsonAsync<ProblemDetails>())!
             .Extensions["code"]?.ToString().Should().Be("no_show_cooldown");
+    }
+
+    [Fact]
+    public async Task ReviewSubmittedBeforeNoShow_IsExcludedFromAutoPublishAndRatings_AndResumesAfterDisputeDismissal()
+    {
+        using var driver = CreateClient();
+        using var passenger = CreateClient();
+        using var admin = CreateClient();
+
+        var (_, driverId) = await RegisterWithIdAsync(driver, $"nsrev-drv-{Guid.NewGuid():N}@rideshare.ee", "Kaur", "Kask");
+        await RegisterWithIdAsync(passenger, $"nsrev-pax-{Guid.NewGuid():N}@rideshare.ee", "Mari", "Mets");
+        await PromoteAdminAndLoginAsync(admin, $"nsrev-adm-{Guid.NewGuid():N}@rideshare.ee");
+
+        var offer = await (await driver.PostAsJsonAsync("api/v1/TransportOffers", BuildOfferPayload(DateTime.UtcNow.AddHours(2))))
+            .Content.ReadFromJsonAsync<TransportOfferModel>();
+        var match = await (await passenger.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offer!.Id}",
+            new RequestForOfferRequest { PersonCount = 1 }))
+            .Content.ReadFromJsonAsync<TransportMatchModel>();
+        (await driver.PostAsync($"api/v1/Transports/{match!.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Move departure into the recent past so both review creation and no-show reporting are within their windows
+        await BackdateOfferAsync(offer.Id, DateTime.UtcNow.AddHours(-2));
+
+        // Passenger submits a single-sided review (unpublished until counterpart reviews or 14-day window expires)
+        var reviewResp = await passenger.PostAsJsonAsync("api/v1/Reviews", new CreateReviewRequest
+        {
+            TransportId = match.Id,
+            Rating = 1,
+            Comment = "Submitted before no-show report"
+        });
+        reviewResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var createdReview = (await reviewResp.Content.ReadFromJsonAsync<ReviewModel>())!;
+        createdReview.IsPublished.Should().BeFalse();
+
+        // Passenger then reports driver as NoShow within 24h
+        (await passenger.PostAsJsonAsync(
+            $"api/v1/Transports/{match.Id}/no-show",
+            new ReportNoShowRequest { Reason = "Driver never showed up" }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Advance past the 14-day review window by backdating the offer's StartAt
+        await BackdateOfferAsync(offer.Id, DateTime.UtcNow.AddDays(-15));
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var unitOfWork = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
+            await unitOfWork.Reviews.PublishExpiredWindowReviewsAsync(
+                DateTime.UtcNow.AddDays(-14),
+                DateTime.UtcNow,
+                batchSize: 100);
+
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var persisted = await db.Reviews.AsNoTracking().SingleAsync(r => r.Id == createdReview.Id);
+            persisted.IsPublished.Should().BeFalse("reviews on NoShow transports must not auto-publish after 14 days");
+        }
+
+        var summaryWhileNoShow = await (await passenger.GetAsync($"api/v1/Reviews/user/{driverId}"))
+            .Content.ReadFromJsonAsync<UserRatingSummaryModel>();
+        summaryWhileNoShow!.ReviewCount.Should().Be(0);
+        summaryWhileNoShow.AverageRating.Should().BeNull();
+        summaryWhileNoShow.RecentReviews.Should().BeEmpty();
+
+        // Driver disputes the no-show and admin dismisses it, restoring Transport.Status to Completed
+        (await driver.PostAsJsonAsync(
+            $"api/v1/Transports/{match.Id}/dispute-no-show",
+            new DisputeNoShowRequest { Reason = "Ride took place as scheduled" }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var reports = await (await admin.GetAsync("api/v1/Admin/reports?status=Open&category=NoShow"))
+            .Content.ReadFromJsonAsync<PagedResult<ReportModel>>();
+        var report = reports!.Items.Single(r => r.TransportId == match.Id);
+
+        (await admin.PostAsJsonAsync(
+            $"api/v1/Admin/reports/{report.Id}/resolve",
+            new ResolveReportRequest { Status = "Dismissed", ResolutionNote = "Verified ride completed" }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Now that the transport is Completed again, the expired-window publisher publishes the pre-existing review
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var unitOfWork = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
+            await unitOfWork.Reviews.PublishExpiredWindowReviewsAsync(
+                DateTime.UtcNow.AddDays(-14),
+                DateTime.UtcNow,
+                batchSize: 100);
+
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var persisted = await db.Reviews.AsNoTracking().SingleAsync(r => r.Id == createdReview.Id);
+            persisted.IsPublished.Should().BeTrue("restored Completed transport reviews should resume normal publication");
+        }
+
+        var summaryAfterDismiss = await (await passenger.GetAsync($"api/v1/Reviews/user/{driverId}"))
+            .Content.ReadFromJsonAsync<UserRatingSummaryModel>();
+        summaryAfterDismiss!.ReviewCount.Should().Be(1);
+        summaryAfterDismiss.AverageRating.Should().Be(1.0);
+        summaryAfterDismiss.RecentReviews.Should().ContainSingle(r => r.Id == createdReview.Id);
+    }
+
+    [Fact]
+    public async Task MutualPublishedReviewsBeforeNoShow_AreSuppressedAcrossAllRatingSurfaces_AndRestoredAfterDisputeDismissal()
+    {
+        using var driver = CreateClient();
+        using var passenger = CreateClient();
+        using var bystander = CreateClient();
+        using var admin = CreateClient();
+
+        var (_, driverId) = await RegisterWithIdAsync(driver, $"nssup-drv-{Guid.NewGuid():N}@rideshare.ee", "Rasmus", "Rebane");
+        var (_, passengerId) = await RegisterWithIdAsync(passenger, $"nssup-pax-{Guid.NewGuid():N}@rideshare.ee", "Signe", "Saar");
+        await RegisterWithIdAsync(bystander, $"nssup-bys-{Guid.NewGuid():N}@rideshare.ee", "Oskar", "Oja");
+        await PromoteAdminAndLoginAsync(admin, $"nssup-adm-{Guid.NewGuid():N}@rideshare.ee");
+
+        // 1. Complete a baseline ride between bystander and passenger so passenger has a legitimate 5-star review
+        var baselineOffer = await (await bystander.PostAsJsonAsync("api/v1/TransportOffers", BuildOfferPayload(DateTime.UtcNow.AddHours(2))))
+            .Content.ReadFromJsonAsync<TransportOfferModel>();
+        var baselineMatch = await (await passenger.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{baselineOffer!.Id}",
+            new RequestForOfferRequest { PersonCount = 1 }))
+            .Content.ReadFromJsonAsync<TransportMatchModel>();
+        (await bystander.PostAsync($"api/v1/Transports/{baselineMatch!.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        await BackdateOfferAsync(baselineOffer.Id, DateTime.UtcNow.AddHours(-4));
+        (await bystander.PostAsync($"api/v1/Transports/{baselineMatch.Id}/complete", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await bystander.PostAsJsonAsync("api/v1/Reviews", new CreateReviewRequest { TransportId = baselineMatch.Id, Rating = 5, Comment = "Great passenger" }))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+        (await passenger.PostAsJsonAsync("api/v1/Reviews", new CreateReviewRequest { TransportId = baselineMatch.Id, Rating = 5, Comment = "Great driver" }))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+
+        // 2. Create match #1 between driver and passenger; both submit reviews after StartAt (publishing both via double-blind)
+        var offer1 = await (await driver.PostAsJsonAsync("api/v1/TransportOffers", BuildOfferPayload(DateTime.UtcNow.AddHours(3))))
+            .Content.ReadFromJsonAsync<TransportOfferModel>();
+        var match1 = await (await passenger.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offer1!.Id}",
+            new RequestForOfferRequest { PersonCount = 1 }))
+            .Content.ReadFromJsonAsync<TransportMatchModel>();
+        (await driver.PostAsync($"api/v1/Transports/{match1!.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        await BackdateOfferAsync(offer1.Id, DateTime.UtcNow.AddHours(-2));
+
+        (await passenger.PostAsJsonAsync("api/v1/Reviews", new CreateReviewRequest { TransportId = match1.Id, Rating = 2, Comment = "Low rating before no-show" }))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+        var mutualResp = await driver.PostAsJsonAsync("api/v1/Reviews", new CreateReviewRequest { TransportId = match1.Id, Rating = 1, Comment = "Retaliatory 1-star" });
+        mutualResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        (await mutualResp.Content.ReadFromJsonAsync<ReviewModel>())!.IsPublished.Should().BeTrue();
+
+        // 3. Create future listings to verify list/detail/trust-filter/match/co-passenger/InstantBook surfaces
+        var futureOffer = await (await driver.PostAsJsonAsync("api/v1/TransportOffers", BuildOfferPayload(DateTime.UtcNow.AddDays(3))))
+            .Content.ReadFromJsonAsync<TransportOfferModel>();
+        var futureMatch = await (await passenger.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{futureOffer!.Id}",
+            new RequestForOfferRequest { PersonCount = 1 }))
+            .Content.ReadFromJsonAsync<TransportMatchModel>();
+        (await driver.PostAsync($"api/v1/Transports/{futureMatch!.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var futureNeed = await (await passenger.PostAsJsonAsync("api/v1/TransportNeeds", BuildNeedPayload(DateTime.UtcNow.AddDays(4))))
+            .Content.ReadFromJsonAsync<TransportNeedModel>();
+
+        var instantBookPayload = BuildOfferPayload(DateTime.UtcNow.AddDays(5));
+        instantBookPayload.InstantBookEnabled = true;
+        instantBookPayload.InstantBookMinRating = 4.0m;
+        var instantBookOffer = await (await bystander.PostAsJsonAsync("api/v1/TransportOffers", instantBookPayload))
+            .Content.ReadFromJsonAsync<TransportOfferModel>();
+
+        // Before NoShow: passenger's average is (5 + 1) / 2 = 3.0 -> NOT eligible for Instant Book >= 4.0
+        var ibBeforeNoShow = await (await passenger.GetAsync($"api/v1/TransportOffers/{instantBookOffer!.Id}"))
+            .Content.ReadFromJsonAsync<TransportOfferModel>();
+        ibBeforeNoShow!.InstantBookEligible.Should().BeFalse();
+
+        // 4. Transition match #1 to NoShow
+        (await passenger.PostAsJsonAsync(
+            $"api/v1/Transports/{match1.Id}/no-show",
+            new ReportNoShowRequest { Reason = "Driver did not show up" }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Verify ReviewRepository.GetPagedForUserAsync + UserRatingQueryHelper.BuildRoleSplitStatsQuery
+        var driverReviewsNoShow = await (await bystander.GetAsync($"api/v1/Reviews/user/{driverId}"))
+            .Content.ReadFromJsonAsync<UserRatingSummaryModel>();
+        driverReviewsNoShow!.ReviewCount.Should().Be(0);
+        driverReviewsNoShow.AverageRating.Should().BeNull();
+        driverReviewsNoShow.RecentReviews.Should().BeEmpty();
+
+        var passengerReviewsNoShow = await (await bystander.GetAsync($"api/v1/Reviews/user/{passengerId}"))
+            .Content.ReadFromJsonAsync<UserRatingSummaryModel>();
+        passengerReviewsNoShow!.ReviewCount.Should().Be(1);
+        passengerReviewsNoShow.AverageRating.Should().Be(5.0);
+        passengerReviewsNoShow.RecentReviews.Should().ContainSingle(r => r.TransportId == baselineMatch.Id);
+
+        // Verify TransportOfferRepository.ToListModel + TransportAdQueryHelper.ApplyTrustFilters
+        var offersMinRatingResp = await bystander.GetAsync("api/v1/TransportOffers?minRating=1.5&pageSize=100");
+        offersMinRatingResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var offersMinRatingNoShow = await offersMinRatingResp.Content.ReadFromJsonAsync<PagedResult<TransportAdListModel>>();
+        offersMinRatingNoShow!.Items.Should().NotContain(o => o.Id == futureOffer.Id);
+
+        var offersListResp = await bystander.GetAsync("api/v1/TransportOffers?pageSize=100");
+        offersListResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var offersListNoShow = await offersListResp.Content.ReadFromJsonAsync<PagedResult<TransportAdListModel>>();
+        var futureOfferListItem = offersListNoShow!.Items.Single(o => o.Id == futureOffer.Id);
+        futureOfferListItem.PosterReviewCount.Should().Be(0);
+        futureOfferListItem.PosterAverageRating.Should().BeNull();
+
+        // Verify TransportOfferRepository.GetDtoByIdAsync (both Poster and ConfirmedPassengers)
+        var futureOfferDetailNoShow = await (await bystander.GetAsync($"api/v1/TransportOffers/{futureOffer.Id}"))
+            .Content.ReadFromJsonAsync<TransportOfferModel>();
+        futureOfferDetailNoShow!.Poster!.ReviewCount.Should().Be(0);
+        futureOfferDetailNoShow.Poster.AverageRating.Should().BeNull();
+        var confirmedPassengerNoShow = futureOfferDetailNoShow.ConfirmedPassengers.Should().ContainSingle(p => p.UserId == passengerId).Subject;
+        confirmedPassengerNoShow.ReviewCount.Should().Be(1);
+        confirmedPassengerNoShow.AverageRating.Should().Be(5.0);
+
+        // Verify TransportNeedRepository.ToListModel + GetDtoByIdAsync + ApplyTrustFilters
+        var needsMinRatingResp = await bystander.GetAsync("api/v1/TransportNeeds?minRating=4.5&pageSize=100");
+        needsMinRatingResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var needsMinRatingNoShow = await needsMinRatingResp.Content.ReadFromJsonAsync<PagedResult<TransportAdListModel>>();
+        var futureNeedListItem = needsMinRatingNoShow!.Items.Should().ContainSingle(n => n.Id == futureNeed!.Id).Subject;
+        futureNeedListItem.PosterReviewCount.Should().Be(1);
+        futureNeedListItem.PosterAverageRating.Should().Be(5.0);
+
+        var futureNeedDetailNoShow = await (await bystander.GetAsync($"api/v1/TransportNeeds/{futureNeed!.Id}"))
+            .Content.ReadFromJsonAsync<TransportNeedModel>();
+        futureNeedDetailNoShow!.Poster!.ReviewCount.Should().Be(1);
+        futureNeedDetailNoShow.Poster.AverageRating.Should().Be(5.0);
+
+        // Verify TransportRepository.ProjectMatches (Submitter rating)
+        var futureMatchDetailNoShow = await (await driver.GetAsync($"api/v1/Transports/{futureMatch.Id}"))
+            .Content.ReadFromJsonAsync<TransportMatchModel>();
+        futureMatchDetailNoShow!.Submitter!.ReviewCount.Should().Be(1);
+        futureMatchDetailNoShow.Submitter.AverageRating.Should().Be(5.0);
+
+        // Verify Instant Book guardrail now sees passenger's 5.0 average
+        var ibDuringNoShow = await (await passenger.GetAsync($"api/v1/TransportOffers/{instantBookOffer.Id}"))
+            .Content.ReadFromJsonAsync<TransportOfferModel>();
+        ibDuringNoShow!.InstantBookEligible.Should().BeTrue();
+
+        // 5. Driver disputes no-show and admin dismisses -> Transport restored to Completed; reviews resume visibility
+        (await driver.PostAsJsonAsync(
+            $"api/v1/Transports/{match1.Id}/dispute-no-show",
+            new DisputeNoShowRequest { Reason = "Ride happened, dispute" }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var reports = await (await admin.GetAsync("api/v1/Admin/reports?status=Open&category=NoShow"))
+            .Content.ReadFromJsonAsync<PagedResult<ReportModel>>();
+        var report = reports!.Items.Single(r => r.TransportId == match1.Id);
+
+        (await admin.PostAsJsonAsync(
+            $"api/v1/Admin/reports/{report.Id}/resolve",
+            new ResolveReportRequest { Status = "Dismissed", ResolutionNote = "Restoring completed ride" }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var driverReviewsRestored = await (await bystander.GetAsync($"api/v1/Reviews/user/{driverId}"))
+            .Content.ReadFromJsonAsync<UserRatingSummaryModel>();
+        driverReviewsRestored!.ReviewCount.Should().Be(1);
+        driverReviewsRestored.AverageRating.Should().Be(2.0);
+        driverReviewsRestored.RecentReviews.Should().ContainSingle(r => r.TransportId == match1.Id);
+
+        var futureOfferDetailRestored = await (await bystander.GetAsync($"api/v1/TransportOffers/{futureOffer.Id}"))
+            .Content.ReadFromJsonAsync<TransportOfferModel>();
+        futureOfferDetailRestored!.Poster!.ReviewCount.Should().Be(1);
+        futureOfferDetailRestored.Poster.AverageRating.Should().Be(2.0);
+        var confirmedPassengerRestored = futureOfferDetailRestored.ConfirmedPassengers.Should().ContainSingle(p => p.UserId == passengerId).Subject;
+        confirmedPassengerRestored.ReviewCount.Should().Be(2);
+        confirmedPassengerRestored.AverageRating.Should().Be(3.0);
+
+        var futureNeedDetailRestored = await (await bystander.GetAsync($"api/v1/TransportNeeds/{futureNeed.Id}"))
+            .Content.ReadFromJsonAsync<TransportNeedModel>();
+        futureNeedDetailRestored!.Poster!.ReviewCount.Should().Be(2);
+        futureNeedDetailRestored.Poster.AverageRating.Should().Be(3.0);
+
+        var futureMatchDetailRestored = await (await driver.GetAsync($"api/v1/Transports/{futureMatch.Id}"))
+            .Content.ReadFromJsonAsync<TransportMatchModel>();
+        futureMatchDetailRestored!.Submitter!.ReviewCount.Should().Be(2);
+        futureMatchDetailRestored.Submitter.AverageRating.Should().Be(3.0);
+
+        var ibAfterDismiss = await (await passenger.GetAsync($"api/v1/TransportOffers/{instantBookOffer.Id}"))
+            .Content.ReadFromJsonAsync<TransportOfferModel>();
+        ibAfterDismiss!.InstantBookEligible.Should().BeFalse();
     }
 }

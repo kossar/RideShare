@@ -458,10 +458,10 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
             PosterAvatarUrl = tn.User != null ? tn.User.AvatarUrl : null,
             PosterEmailConfirmed = tn.User != null && tn.User.EmailConfirmed,
             PosterReviewCount = tn.User != null
-                ? tn.User.ReviewsReceived!.Count(r => !r.IsDeleted && r.IsPublished)
+                ? tn.User.ReviewsReceived!.Count(r => !r.IsDeleted && r.IsPublished && (r.Transport == null || r.Transport.Status != ETransportStatus.NoShow))
                 : 0,
             PosterAverageRating = tn.User != null
-                ? tn.User.ReviewsReceived!.Where(r => !r.IsDeleted && r.IsPublished).Average(r => (double?)r.Rating)
+                ? tn.User.ReviewsReceived!.Where(r => !r.IsDeleted && r.IsPublished && (r.Transport == null || r.Transport.Status != ETransportStatus.NoShow)).Average(r => (double?)r.Rating)
                 : null,
             LuggageSize = tn.LuggageSize == null
                 ? null
@@ -555,8 +555,8 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
                         PhoneNumber = contactUnlocked ? tn.User.PhoneNumber : null,
                         ContactUnlocked = contactUnlocked,
                         EmailConfirmed = tn.User.EmailConfirmed,
-                        ReviewCount = tn.User.ReviewsReceived!.Count(r => !r.IsDeleted && r.IsPublished),
-                        AverageRating = tn.User.ReviewsReceived!.Where(r => !r.IsDeleted && r.IsPublished).Average(r => (double?)r.Rating)
+                        ReviewCount = tn.User.ReviewsReceived!.Count(r => !r.IsDeleted && r.IsPublished && (r.Transport == null || r.Transport.Status != ETransportStatus.NoShow)),
+                        AverageRating = tn.User.ReviewsReceived!.Where(r => !r.IsDeleted && r.IsPublished && (r.Transport == null || r.Transport.Status != ETransportStatus.NoShow)).Average(r => (double?)r.Rating)
                     },
                 PersonCount = tn.PersonCount,
                 Price = tn.Price,

@@ -4,6 +4,7 @@ using RideShare.Application.DTOs.Review;
 using RideShare.Application.Helpers;
 using RideShare.Application.Interfaces;
 using RideShare.Domain.Entities;
+using RideShare.Domain.Enums;
 using RideShare.Infrastructure.Persistence;
 
 namespace RideShare.Infrastructure.Repositories;
@@ -63,6 +64,7 @@ public class ReviewRepository : BaseRepository<Review>, IReviewRepository
             .Where(r => !r.IsPublished
                         && r.Transport != null
                         && !r.Transport.IsDeleted
+                        && r.Transport.Status != ETransportStatus.NoShow
                         && r.Transport.TransportNeed != null
                         && r.Transport.TransportOffer != null
                         && (r.Transport.TransportNeed.IsAd
@@ -82,7 +84,12 @@ public class ReviewRepository : BaseRepository<Review>, IReviewRepository
         if (DbContext.Database.IsRelational())
         {
             return await DbSet
-                .Where(r => candidateIds.Contains(r.Id) && !r.IsDeleted && !r.IsPublished)
+                .Where(r => candidateIds.Contains(r.Id)
+                            && !r.IsDeleted
+                            && !r.IsPublished
+                            && r.Transport != null
+                            && !r.Transport.IsDeleted
+                            && r.Transport.Status != ETransportStatus.NoShow)
                 .ExecuteUpdateAsync(
                     setters => setters
                         .SetProperty(r => r.IsPublished, true)
@@ -92,7 +99,11 @@ public class ReviewRepository : BaseRepository<Review>, IReviewRepository
         }
 
         var entities = await Queryable
-            .Where(r => candidateIds.Contains(r.Id) && !r.IsPublished)
+            .Where(r => candidateIds.Contains(r.Id)
+                        && !r.IsPublished
+                        && r.Transport != null
+                        && !r.Transport.IsDeleted
+                        && r.Transport.Status != ETransportStatus.NoShow)
             .ToListAsync(cancellationToken);
 
         foreach (var entity in entities)
@@ -192,7 +203,10 @@ public class ReviewRepository : BaseRepository<Review>, IReviewRepository
         var skip = PaginationParams.CalculateSkip(normalizedPage, normalizedPageSize);
 
         var query = ApplyRoleFilter(
-            ReadOnlyQueryable.Where(r => r.RevieweeId == revieweeUserId && r.IsPublished),
+            ReadOnlyQueryable.Where(r =>
+                r.RevieweeId == revieweeUserId
+                && r.IsPublished
+                && (r.Transport == null || r.Transport.Status != ETransportStatus.NoShow)),
             role);
         var totalCount = await query.CountAsync(cancellationToken);
         if (totalCount == 0 || skip >= totalCount)
