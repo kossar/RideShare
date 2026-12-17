@@ -56,17 +56,32 @@ export const registerSchema = createRegisterSchema();
 
 export type RegisterFormValues = z.infer<ReturnType<typeof createRegisterSchema>>;
 
-export function createProfileSchema(t: TFunction = defaultT) {
-  return z.object({
-    firstName: z.string().trim().min(1, t("validation.firstNameRequired")).max(128),
-    lastName: z.string().trim().min(1, t("validation.lastNameRequired")).max(128),
-    email: z.string().trim().email(t("validation.emailInvalid")).max(128),
-    phoneNumber: z.string().trim().max(64, t("validation.phoneTooLong")).optional(),
-    bio: z.string().trim().max(300, t("validation.bioTooLong")).optional(),
-    chattiness: z.enum(["", "Quiet", "Moderate", "Chatty"]).optional(),
-    musicPreference: z.enum(["", "NoMusic", "DriversChoice", "OpenToRequests"]).optional(),
-    spokenLanguages: z.array(z.string()).max(10, t("validation.spokenLanguagesMax")).optional(),
-  });
+export function createProfileSchema(t: TFunction = defaultT, currentEmail?: string) {
+  return z
+    .object({
+      firstName: z.string().trim().min(1, t("validation.firstNameRequired")).max(128),
+      lastName: z.string().trim().min(1, t("validation.lastNameRequired")).max(128),
+      email: z.string().trim().email(t("validation.emailInvalid")).max(128),
+      currentPassword: z.string().max(128).optional(),
+      phoneNumber: z.string().trim().max(64, t("validation.phoneTooLong")).optional(),
+      bio: z.string().trim().max(300, t("validation.bioTooLong")).optional(),
+      chattiness: z.enum(["", "Quiet", "Moderate", "Chatty"]).optional(),
+      musicPreference: z.enum(["", "NoMusic", "DriversChoice", "OpenToRequests"]).optional(),
+      spokenLanguages: z.array(z.string()).max(10, t("validation.spokenLanguagesMax")).optional(),
+    })
+    .superRefine((data, ctx) => {
+      if (
+        currentEmail &&
+        data.email.trim().toLowerCase() !== currentEmail.trim().toLowerCase() &&
+        !data.currentPassword?.trim()
+      ) {
+        ctx.addIssue({
+          code: "custom",
+          message: t("validation.currentPasswordRequiredForEmailChange"),
+          path: ["currentPassword"],
+        });
+      }
+    });
 }
 
 export const profileSchema = createProfileSchema();

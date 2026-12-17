@@ -93,6 +93,7 @@ const Profile = () => {
   const [deleting, setDeleting] = useState(false);
   const [upcomingMatchCount, setUpcomingMatchCount] = useState(0);
   const [emailConfirmed, setEmailConfirmed] = useState(false);
+  const [savedEmail, setSavedEmail] = useState("");
   const [noShowCooldownUntilUtc, setNoShowCooldownUntilUtc] = useState<string | null>(null);
   const [resendingVerification, setResendingVerification] = useState(false);
   const [resendSuccess, setResendSuccess] = useState(false);
@@ -115,7 +116,7 @@ const Profile = () => {
   const [avatarError, setAvatarError] = useState<string | null>(null);
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
 
-  const schema = useMemo(() => createProfileSchema(t), [t]);
+  const schema = useMemo(() => createProfileSchema(t, savedEmail), [t, savedEmail]);
 
   const {
     control,
@@ -131,6 +132,7 @@ const Profile = () => {
       firstName: "",
       lastName: "",
       email: "",
+      currentPassword: "",
       phoneNumber: "",
       bio: "",
       chattiness: "",
@@ -139,6 +141,9 @@ const Profile = () => {
     },
   });
 
+  const watchedEmail = watch("email") ?? "";
+  const isEmailChanged =
+    Boolean(savedEmail) && watchedEmail.trim().toLowerCase() !== savedEmail.trim().toLowerCase();
   const watchedBio = watch("bio") ?? "";
   const watchedSpokenLanguages = watch("spokenLanguages");
   const languageOptions = useMemo(
@@ -188,10 +193,13 @@ const Profile = () => {
         averageRating: result.data.averageRating,
         reviewCount: result.data.reviewCount,
       });
+      const loadedEmail = result.data.email ?? "";
+      setSavedEmail(loadedEmail);
       reset({
         firstName: result.data.firstName ?? "",
         lastName: result.data.lastName ?? "",
-        email: result.data.email ?? "",
+        email: loadedEmail,
+        currentPassword: "",
         phoneNumber: result.data.phoneNumber ?? "",
         bio: result.data.bio ?? "",
         chattiness: result.data.chattiness ?? "",
@@ -220,11 +228,15 @@ const Profile = () => {
     setBackendErrors([]);
     setSaveSuccess(false);
 
+    const emailChanged =
+      Boolean(savedEmail) && values.email.trim().toLowerCase() !== savedEmail.trim().toLowerCase();
+
     const result = await AccountService.updateProfile(
       {
         firstName: values.firstName.trim(),
         lastName: values.lastName.trim(),
         email: values.email.trim(),
+        ...(emailChanged ? { currentPassword: values.currentPassword ?? "" } : {}),
         phoneNumber: values.phoneNumber?.trim() || null,
         bio: values.bio?.trim() || null,
         chattiness: values.chattiness ? (values.chattiness as Chattiness) : null,
@@ -239,6 +251,7 @@ const Profile = () => {
     if (result.ok && result.data) {
       const updatedFirstName = result.data.firstName ?? values.firstName.trim();
       const updatedLastName = result.data.lastName ?? values.lastName.trim();
+      const updatedEmail = result.data.email ?? values.email.trim();
       const latestAuth = appState.getAuth?.() ?? authRef.current;
       const refreshedJwt = result.data.jwtResponse;
       const nextToken = refreshedJwt?.token || latestAuth.token;
@@ -250,10 +263,12 @@ const Profile = () => {
         firstname: updatedFirstName,
         lastname: updatedLastName,
       });
+      setSavedEmail(updatedEmail);
       reset({
         firstName: updatedFirstName,
         lastName: updatedLastName,
-        email: result.data.email ?? values.email.trim(),
+        email: updatedEmail,
+        currentPassword: "",
         phoneNumber: result.data.phoneNumber ?? "",
         bio: result.data.bio ?? "",
         chattiness: result.data.chattiness ?? "",
@@ -678,6 +693,22 @@ const Profile = () => {
                 helperText={errors.email?.message}
                 {...register("email")}
               />
+              {isEmailChanged ? (
+                <TextField
+                  required
+                  id="profile-emailCurrentPassword"
+                  label={t("profile.emailChangeCurrentPassword")}
+                  type="password"
+                  variant="standard"
+                  fullWidth
+                  autoComplete="current-password"
+                  error={Boolean(errors.currentPassword)}
+                  helperText={
+                    errors.currentPassword?.message || t("profile.emailChangePasswordHint")
+                  }
+                  {...register("currentPassword")}
+                />
+              ) : null}
 
               <Divider sx={{ my: 3 }} />
 

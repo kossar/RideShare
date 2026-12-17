@@ -47,7 +47,8 @@ public sealed record UpdateIdentityProfileInput(
     string? Bio = null,
     EChattiness? Chattiness = null,
     EMusicPreference? MusicPreference = null,
-    IReadOnlyList<string>? SpokenLanguages = null);
+    IReadOnlyList<string>? SpokenLanguages = null,
+    bool EmailChangeAuthorized = false);
 
 public sealed record UpdateIdentityProfileOutcome(
     AccountUserInfo User,

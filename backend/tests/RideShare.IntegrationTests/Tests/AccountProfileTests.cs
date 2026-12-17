@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using RideShare.Application.DTOs.Common;
+using RideShare.Application.DTOs.Device;
 using RideShare.Application.DTOs.Identity;
 using RideShare.Domain.Identity;
 using RideShare.Infrastructure.Persistence;
@@ -109,6 +110,7 @@ public class AccountProfileTests : IClassFixture<RideShareWebApplicationFactory>
             FirstName = "Mari",
             LastName = "Tamm",
             Email = emailB,
+            CurrentPassword = "Password1!",
             PhoneNumber = "+372 5999 8888"
         });
         duplicateResponse.StatusCode.Should().Be(HttpStatusCode.BadRequest);
@@ -118,6 +120,7 @@ public class AccountProfileTests : IClassFixture<RideShareWebApplicationFactory>
             FirstName = "Mari-Liis",
             LastName = "Mets",
             Email = newEmailA,
+            CurrentPassword = "Password1!",
             PhoneNumber = "+372 5999 8888"
         });
         updateResponse.StatusCode.Should().Be(HttpStatusCode.OK);
@@ -184,6 +187,7 @@ public class AccountProfileTests : IClassFixture<RideShareWebApplicationFactory>
             FirstName = "Mari",
             LastName = "Tamm",
             Email = updatedEmail,
+            CurrentPassword = "Password1!",
             PhoneNumber = "+372 5000 0002"
         });
         emailChangeResp.StatusCode.Should().Be(HttpStatusCode.OK);
@@ -340,7 +344,8 @@ public class AccountProfileTests : IClassFixture<RideShareWebApplicationFactory>
         {
             FirstName = "Mari-Liis",
             LastName = "Tamm",
-            Email = updatedEmail
+            Email = updatedEmail,
+            CurrentPassword = "Password1!"
         });
         emailUpdateResp.StatusCode.Should().Be(HttpStatusCode.OK);
         var emailUpdatedProfile = (await emailUpdateResp.Content.ReadFromJsonAsync<UserProfile>())!;
@@ -391,7 +396,8 @@ public class AccountProfileTests : IClassFixture<RideShareWebApplicationFactory>
         {
             FirstName = "Mobile",
             LastName = "User",
-            Email = email2
+            Email = email2,
+            CurrentPassword = "Password1!"
         });
         updateWithoutDeviceResp.StatusCode.Should().Be(HttpStatusCode.OK);
         var profileAfterFirstUpdate = (await updateWithoutDeviceResp.Content.ReadFromJsonAsync<UserProfile>())!;
@@ -408,6 +414,7 @@ public class AccountProfileTests : IClassFixture<RideShareWebApplicationFactory>
             FirstName = "Mobile",
             LastName = "User",
             Email = email3,
+            CurrentPassword = "Password1!",
             DeviceName = "iPhone 16 Pro (Work)"
         });
         updateWithDeviceResp.StatusCode.Should().Be(HttpStatusCode.OK);
@@ -428,5 +435,231 @@ public class AccountProfileTests : IClassFixture<RideShareWebApplicationFactory>
             DeviceName = new string('x', 257)
         });
         overlongDeviceResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task UpdateProfile_EmailChange_RejectsMissingOrIncorrectCurrentPassword_WithoutMutatingEmailOrRevokingSessions()
+    {
+        var initialEmail = $"email-sec-{Guid.NewGuid():N}@rideshare.ee";
+        var attackerEmail = $"attacker-{Guid.NewGuid():N}@rideshare.ee";
+        var legitimateNewEmail = $"email-sec-new-{Guid.NewGuid():N}@rideshare.ee";
+
+        using var session1Client = CreateClient();
+        var regResp = await session1Client.PostAsJsonAsync("api/v1/Account/Register", new Register
+        {
+            Email = initialEmail,
+            Password = "Password1!",
+            PasswordConfirmation = "Password1!",
+            FirstName = "Mari",
+            LastName = "Tamm",
+            PhoneNumber = "+372 5000 0001"
+        });
+        regResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var session1Jwt = (await regResp.Content.ReadFromJsonAsync<JwtResponse>())!;
+
+        using var session2Client = CreateClient();
+        var loginResp = await session2Client.PostAsJsonAsync("api/v1/Account/Login", new Login
+        {
+            Email = initialEmail,
+            Password = "Password1!"
+        });
+        loginResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var session2Jwt = (await loginResp.Content.ReadFromJsonAsync<JwtResponse>())!;
+
+        session1Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session1Jwt.Token);
+        session2Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session2Jwt.Token);
+
+        // 1. Missing CurrentPassword on email change -> 400 BadRequest
+        var missingPwdResp = await session1Client.PutAsJsonAsync("api/v1/Account/Profile", new UpdateProfileRequest
+        {
+            FirstName = "Attacker",
+            LastName = "Name",
+            Email = attackerEmail
+        });
+        missingPwdResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var missingPwdBody = await missingPwdResp.Content.ReadAsStringAsync();
+        missingPwdBody.Should().NotContain("jwtResponse");
+        missingPwdBody.Should().Contain(ApiErrorCodes.ValidationFailed);
+
+        // 2. Whitespace CurrentPassword on email change -> 400 BadRequest
+        var blankPwdResp = await session1Client.PutAsJsonAsync("api/v1/Account/Profile", new UpdateProfileRequest
+        {
+            FirstName = "Attacker",
+            LastName = "Name",
+            Email = attackerEmail,
+            CurrentPassword = "   "
+        });
+        blankPwdResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        // 3. Incorrect CurrentPassword on email change -> 400 BadRequest with invalid_credentials
+        var wrongPwdResp = await session1Client.PutAsJsonAsync("api/v1/Account/Profile", new UpdateProfileRequest
+        {
+            FirstName = "Attacker",
+            LastName = "Name",
+            Email = attackerEmail,
+            CurrentPassword = "WrongPassword1!"
+        });
+        wrongPwdResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var wrongPwdBody = await wrongPwdResp.Content.ReadAsStringAsync();
+        wrongPwdBody.Should().NotContain("jwtResponse");
+        wrongPwdBody.Should().Contain(ApiErrorCodes.InvalidCredentials);
+
+        // 4. Email was NOT mutated and neither session was revoked
+        var profile1 = await (await session1Client.GetAsync("api/v1/Account/Profile"))
+            .Content.ReadFromJsonAsync<UserProfile>();
+        profile1.Should().NotBeNull();
+        profile1!.Email.Should().Be(initialEmail);
+        profile1.FirstName.Should().Be("Mari");
+
+        var profile2Resp = await session2Client.GetAsync("api/v1/Account/Profile");
+        profile2Resp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var profile2 = await profile2Resp.Content.ReadFromJsonAsync<UserProfile>();
+        profile2!.Email.Should().Be(initialEmail);
+
+        // Session 2 refresh token is still valid (not revoked)
+        session2Client.DefaultRequestHeaders.Authorization = null;
+        var session2RefreshResp = await session2Client.PostAsJsonAsync("api/v1/Account/Refresh", new RefreshTokenRequest
+        {
+            RefreshToken = session2Jwt.RefreshToken
+        });
+        session2RefreshResp.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // 5. Non-email update WITHOUT CurrentPassword still succeeds
+        var nonEmailResp = await session1Client.PutAsJsonAsync("api/v1/Account/Profile", new UpdateProfileRequest
+        {
+            FirstName = "Mari-Liis",
+            LastName = "Tamm",
+            Email = initialEmail,
+            PhoneNumber = "+372 5000 0099",
+            Bio = "Friendly commuter"
+        });
+        nonEmailResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var nonEmailProfile = (await nonEmailResp.Content.ReadFromJsonAsync<UserProfile>())!;
+        nonEmailProfile.FirstName.Should().Be("Mari-Liis");
+        nonEmailProfile.Bio.Should().Be("Friendly commuter");
+        nonEmailProfile.JwtResponse.Should().BeNull();
+
+        // 6. Email change WITH correct CurrentPassword succeeds and issues refreshed JWT
+        var validEmailChangeResp = await session1Client.PutAsJsonAsync("api/v1/Account/Profile", new UpdateProfileRequest
+        {
+            FirstName = "Mari-Liis",
+            LastName = "Tamm",
+            Email = legitimateNewEmail,
+            CurrentPassword = "Password1!"
+        });
+        validEmailChangeResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var changedProfile = (await validEmailChangeResp.Content.ReadFromJsonAsync<UserProfile>())!;
+        changedProfile.Email.Should().Be(legitimateNewEmail);
+        changedProfile.JwtResponse.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task UpdateProfile_EmailChange_RepeatedInvalidCurrentPassword_LocksAccountPersistsLockoutAndRevokesSessionsAndDevices()
+    {
+        var initialEmail = $"email-lockout-{Guid.NewGuid():N}@rideshare.ee";
+        var attackerEmail = $"attacker-lockout-{Guid.NewGuid():N}@rideshare.ee";
+        var pushToken = $"fcm-lockout-token-{Guid.NewGuid():N}-padding-for-length";
+
+        using var session1Client = CreateClient();
+        var regResp = await session1Client.PostAsJsonAsync("api/v1/Account/Register", new Register
+        {
+            Email = initialEmail,
+            Password = "Password1!",
+            PasswordConfirmation = "Password1!",
+            FirstName = "Mari",
+            LastName = "Tamm",
+            PhoneNumber = "+372 5000 0001"
+        });
+        regResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var session1Jwt = (await regResp.Content.ReadFromJsonAsync<JwtResponse>())!;
+
+        using var session2Client = CreateClient();
+        var loginResp = await session2Client.PostAsJsonAsync("api/v1/Account/Login", new Login
+        {
+            Email = initialEmail,
+            Password = "Password1!"
+        });
+        loginResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var session2Jwt = (await loginResp.Content.ReadFromJsonAsync<JwtResponse>())!;
+
+        session1Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session1Jwt.Token);
+        session2Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session2Jwt.Token);
+
+        // Register a push device so we verify device revocation on lockout
+        var registerDeviceResp = await session1Client.PostAsJsonAsync("api/v1/Devices", new RegisterDeviceRequest
+        {
+            Platform = "Android",
+            PushToken = pushToken,
+            DeviceName = "Pixel 9"
+        });
+        registerDeviceResp.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // First 4 invalid CurrentPassword attempts on email change return 400 BadRequest (invalid_credentials)
+        for (var attempt = 1; attempt <= 4; attempt++)
+        {
+            var resp = await session1Client.PutAsJsonAsync("api/v1/Account/Profile", new UpdateProfileRequest
+            {
+                FirstName = "Mari",
+                LastName = "Tamm",
+                Email = attackerEmail,
+                CurrentPassword = $"WrongPassword{attempt}!"
+            });
+            resp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            var body = await resp.Content.ReadAsStringAsync();
+            body.Should().Contain(ApiErrorCodes.InvalidCredentials);
+        }
+
+        // 5th invalid CurrentPassword attempt triggers Identity lockout -> 423 Locked (account_locked)
+        var lockoutResp = await session1Client.PutAsJsonAsync("api/v1/Account/Profile", new UpdateProfileRequest
+        {
+            FirstName = "Mari",
+            LastName = "Tamm",
+            Email = attackerEmail,
+            CurrentPassword = "WrongPassword5!"
+        });
+        lockoutResp.StatusCode.Should().Be(HttpStatusCode.Locked);
+        var lockoutBody = await lockoutResp.Content.ReadAsStringAsync();
+        lockoutBody.Should().Contain(ApiErrorCodes.AccountLocked);
+        lockoutBody.Should().NotContain("jwtResponse");
+
+        // Verify lockout state, original email, revoked refresh tokens, and soft-deleted push devices persisted in DB
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var user = db.Users.Single(u => u.Id == session1Jwt.UserId);
+            user.Email.Should().Be(initialEmail);
+            user.LockoutEnd.Should().NotBeNull();
+            user.LockoutEnd!.Value.Should().BeAfter(DateTimeOffset.UtcNow);
+
+            var activeTokens = db.RefreshTokens
+                .Where(t => t.UserId == session1Jwt.UserId && t.RevokedAt == null)
+                .ToList();
+            activeTokens.Should().BeEmpty();
+
+            var activeDevices = db.UserDevices
+                .Where(d => d.UserId == session1Jwt.UserId && !d.IsDeleted)
+                .ToList();
+            activeDevices.Should().BeEmpty();
+        }
+
+        // Existing access tokens and refresh tokens for both sessions are rejected (401 Unauthorized)
+        (await session1Client.GetAsync("api/v1/Account/Profile")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        (await session2Client.GetAsync("api/v1/Account/Profile")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        session2Client.DefaultRequestHeaders.Authorization = null;
+        var refreshAfterLockout = await session2Client.PostAsJsonAsync("api/v1/Account/Refresh", new RefreshTokenRequest
+        {
+            RefreshToken = session2Jwt.RefreshToken
+        });
+        refreshAfterLockout.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        // Subsequent login with the correct password is also blocked with 423 Locked
+        session1Client.DefaultRequestHeaders.Authorization = null;
+        var loginAfterLockout = await session1Client.PostAsJsonAsync("api/v1/Account/Login", new Login
+        {
+            Email = initialEmail,
+            Password = "Password1!"
+        });
+        loginAfterLockout.StatusCode.Should().Be(HttpStatusCode.Locked);
     }
 }

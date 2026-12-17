@@ -206,9 +206,13 @@ describe("Profile page", () => {
     render(<StatefulHarness />);
 
     await screen.findByLabelText(/Eesnimi/i);
+    expect(screen.queryByLabelText(/kinnita e-maili muutus/i)).not.toBeInTheDocument();
     const emailInput = screen.getByRole("textbox", { name: /^E-mail/i });
     await user.clear(emailInput);
     await user.type(emailInput, "mari-new@rideshare.ee");
+
+    const currentPasswordInput = await screen.findByLabelText(/kinnita e-maili muutus/i);
+    await user.type(currentPasswordInput, "Password1!");
     await user.click(screen.getByRole("button", { name: /Salvesta muudatused/i }));
 
     await waitFor(() => {
@@ -217,6 +221,7 @@ describe("Profile page", () => {
           firstName: "Mari",
           lastName: "Tamm",
           email: "mari-new@rideshare.ee",
+          currentPassword: "Password1!",
           phoneNumber: "+372 5551 2345",
           bio: null,
           chattiness: null,
@@ -241,6 +246,68 @@ describe("Profile page", () => {
     await waitFor(() => {
       expect(resendSpy).toHaveBeenCalledWith("jwt-refreshed-email");
     });
+  });
+
+  it("requires current password before submitting an email change and surfaces backend rejection", async () => {
+    const user = userEvent.setup();
+    const setState = vi.fn();
+
+    vi.spyOn(AccountService, "getProfile").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        id: "user-1",
+        firstName: "Mari",
+        lastName: "Tamm",
+        email: "mari@rideshare.ee",
+        phoneNumber: "+372 5551 2345",
+        createdAt: "2026-01-01T00:00:00Z",
+        emailConfirmed: true,
+        reviewCount: 0,
+        upcomingMatchCount: 0,
+        roles: [],
+      },
+    });
+    const updateSpy = vi.spyOn(AccountService, "updateProfile").mockResolvedValue({
+      ok: false,
+      statusCode: 400,
+      errorCode: "invalid_credentials",
+      messages: ["Incorrect current password."],
+    });
+
+    render(
+      <MemoryRouter>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-123", firstname: "Mari", lastname: "Tamm" },
+            setState,
+          }}
+        >
+          <Profile />
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    await screen.findByLabelText(/Eesnimi/i);
+    const emailInput = screen.getByRole("textbox", { name: /^E-mail/i });
+    await user.clear(emailInput);
+    await user.type(emailInput, "mari-new@rideshare.ee");
+
+    // Submitting without current password is blocked by client validation
+    await user.click(screen.getByRole("button", { name: /Salvesta muudatused/i }));
+    expect(
+      await screen.findByText(/Praegune parool on e-maili aadressi muutmiseks kohustuslik/i)
+    ).toBeInTheDocument();
+    expect(updateSpy).not.toHaveBeenCalled();
+
+    // Entering an incorrect password submits and displays backend error without clearing auth
+    const currentPasswordInput = screen.getByLabelText(/kinnita e-maili muutus/i);
+    await user.type(currentPasswordInput, "WrongPassword1!");
+    await user.click(screen.getByRole("button", { name: /Salvesta muudatused/i }));
+
+    expect(await screen.findByText(/Incorrect current password\./i)).toBeInTheDocument();
+    expect(updateSpy).toHaveBeenCalledTimes(1);
+    expect(setState).not.toHaveBeenCalled();
   });
 
   it("confirms account deletion and clears auth state", async () => {

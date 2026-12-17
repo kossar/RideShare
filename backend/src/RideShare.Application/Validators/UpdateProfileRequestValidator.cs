@@ -24,6 +24,10 @@ public class UpdateProfileRequestValidator : AbstractValidator<UpdateProfileRequ
             .EmailAddress()
             .MaximumLength(128);
 
+        RuleFor(x => x.CurrentPassword)
+            .MaximumLength(128)
+            .When(x => !string.IsNullOrEmpty(x.CurrentPassword));
+
         RuleFor(x => x.PhoneNumber)
             .MaximumLength(64)
             .When(x => !string.IsNullOrWhiteSpace(x.PhoneNumber));

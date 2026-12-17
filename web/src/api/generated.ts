@@ -151,7 +151,7 @@ export interface paths {
         };
         /** Gets the authenticated user's profile. */
         get: operations["Account_GetProfile"];
-        /** Updates the authenticated user's profile and returns a refreshed JWT when the email changes. */
+        /** Updates the authenticated user's profile. Changing the email address requires the current password and returns a refreshed JWT. */
         put: operations["Account_UpdateProfile"];
         post?: never;
         /** Soft-deletes and anonymizes the authenticated user's account. */
@@ -2188,6 +2188,7 @@ export interface components {
             firstName: string;
             lastName: string;
             email: string;
+            currentPassword?: string | null;
             phoneNumber?: string | null;
             preferredLocale?: string | null;
             deviceName?: string | null;
@@ -3666,6 +3667,15 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+            /** @description Locked */
+            423: {
                 headers: {
                     [name: string]: unknown;
                 };

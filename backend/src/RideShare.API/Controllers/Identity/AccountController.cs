@@ -191,7 +191,7 @@ public class AccountController : ControllerBase
     }
 
     /// <summary>
-    /// Updates the authenticated user's profile and returns a refreshed JWT when the email changes.
+    /// Updates the authenticated user's profile. Changing the email address requires the current password and returns a refreshed JWT.
     /// </summary>
     [HttpPut]
     [ActionName("Profile")]
@@ -203,6 +203,7 @@ public class AccountController : ControllerBase
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status423Locked)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
     public async Task<ActionResult<UserProfile>> UpdateProfile([FromBody] UpdateProfileRequest dto, CancellationToken cancellationToken)
     {

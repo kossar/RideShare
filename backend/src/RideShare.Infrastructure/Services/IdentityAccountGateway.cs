@@ -110,6 +110,13 @@ public sealed class IdentityAccountGateway : IIdentityAccountGateway
         var emailChanged = !string.Equals(appUser.Email, input.Email, StringComparison.OrdinalIgnoreCase);
         if (emailChanged)
         {
+            if (!input.EmailChangeAuthorized)
+            {
+                return ServiceResult.BadRequest<UpdateIdentityProfileOutcome>(
+                    "Current password is required to change your email address.",
+                    ApiErrorCode.ValidationFailed);
+            }
+
             var existingWithEmail = await _userManager.FindByEmailAsync(input.Email);
             if (existingWithEmail != null && existingWithEmail.Id != appUser.Id)
             {

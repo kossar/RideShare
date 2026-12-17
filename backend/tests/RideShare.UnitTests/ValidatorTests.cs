@@ -155,6 +155,17 @@ public class ValidatorTests
 
         valid.DeviceName = new string('d', 257);
         validator.Validate(valid).IsValid.Should().BeFalse();
+
+        valid.DeviceName = null;
+        valid.CurrentPassword = new string('p', 128);
+        validator.Validate(valid).IsValid.Should().BeTrue();
+
+        valid.CurrentPassword = new string('p', 129);
+        var overlongPwdResult = validator.Validate(valid);
+        overlongPwdResult.IsValid.Should().BeFalse();
+        overlongPwdResult.Errors.Should().Contain(e =>
+            e.PropertyName == nameof(UpdateProfileRequest.CurrentPassword) &&
+            e.ErrorCode == "MaximumLengthValidator");
     }
 
     [Fact]
