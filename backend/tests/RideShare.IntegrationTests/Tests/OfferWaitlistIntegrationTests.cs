@@ -235,18 +235,24 @@ public class OfferWaitlistIntegrationTests : IClassFixture<RideShareWebApplicati
         var dupResp = await rider2Client.PostAsJsonAsync($"api/v1/TransportOffers/{offer.Id}/waitlist", new JoinOfferWaitlistRequest { RequestedSeats = 2 });
         dupResp.StatusCode.Should().Be(HttpStatusCode.Conflict);
 
-        // Verify TransportOfferModel exposes IsOnWaitlist and WaitlistCount
+        // Verify TransportOfferModel exposes IsOnWaitlist, WaitlistCount, and WaitlistRequestedSeats
         var rider2Offer = await rider2Client.GetFromJsonAsync<TransportOfferModel>($"api/v1/TransportOffers/{offer.Id}");
         rider2Offer!.IsOnWaitlist.Should().BeTrue();
         rider2Offer.WaitlistCount.Should().Be(1);
+        rider2Offer.WaitlistRequestedSeats.Should().Be(2);
 
         var driverOffer = await driverClient.GetFromJsonAsync<TransportOfferModel>($"api/v1/TransportOffers/{offer.Id}");
         driverOffer!.IsOnWaitlist.Should().BeFalse();
         driverOffer.WaitlistCount.Should().Be(1);
+        driverOffer.WaitlistRequestedSeats.Should().BeNull();
 
         // Leave waitlist -> 204 No Content
         var leaveResp = await rider2Client.DeleteAsync($"api/v1/TransportOffers/{offer.Id}/waitlist");
         leaveResp.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var rider2OfferAfterLeave = await rider2Client.GetFromJsonAsync<TransportOfferModel>($"api/v1/TransportOffers/{offer.Id}");
+        rider2OfferAfterLeave!.IsOnWaitlist.Should().BeFalse();
+        rider2OfferAfterLeave.WaitlistRequestedSeats.Should().BeNull();
 
         var afterLeaveOffer = await rider2Client.GetFromJsonAsync<TransportOfferModel>($"api/v1/TransportOffers/{offer.Id}");
         afterLeaveOffer!.IsOnWaitlist.Should().BeFalse();
@@ -437,5 +443,119 @@ public class OfferWaitlistIntegrationTests : IClassFixture<RideShareWebApplicati
         wait2NotifsAfter!.Items.Should().ContainSingle(n =>
             n.TemplateKey == "notification.waitlistSeatOpened"
             && n.LinkUrl == $"/transportoffers/{offer.Id}");
+    }
+
+    [Fact]
+    public async Task Waitlist_MultiStopPartialLegAndMultiSeat_SupportsSegmentLevelJoiningAndExposesRequestedSeats()
+    {
+        var (factory, timeProvider) = CreateConfiguredFactory();
+        using var _ = factory;
+        var startAt = DateTime.UtcNow.AddDays(3);
+        timeProvider.SetUtcNow(startAt.AddDays(-3));
+
+        using var anonClient = factory.CreateClient();
+        var (driverToken, _) = await RegisterAsync(factory, anonClient, "wl-ms-driver@test.ee", "Driver");
+        var (bookedToken, _) = await RegisterAsync(factory, anonClient, "wl-ms-booked@test.ee", "Booked");
+        var (wait1Token, _) = await RegisterAsync(factory, anonClient, "wl-ms-wait1@test.ee", "Wait1");
+        var (wait2Token, _) = await RegisterAsync(factory, anonClient, "wl-ms-wait2@test.ee", "Wait2");
+
+        using var driverClient = CreateAuthenticatedClient(factory, driverToken);
+        using var bookedClient = CreateAuthenticatedClient(factory, bookedToken);
+        using var wait1Client = CreateAuthenticatedClient(factory, wait1Token);
+        using var wait2Client = CreateAuthenticatedClient(factory, wait2Token);
+
+        // Offer 1: Tallinn -> Paide -> Tartu (3 seats), Leg 0 completely full [0, 3]
+        var partialFullOfferResp = await driverClient.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1" },
+            StopLocations =
+            [
+                new StopLocationModel { OrderIndex = 1, City = "Paide", EstimatedOffsetMinutes = 60 }
+            ],
+            Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "321XYZ" },
+            AvailableSeatCount = 3,
+            Price = 15,
+            AcceptedPaymentMethods = ["Cash"],
+            IsAd = true,
+            StartAt = startAt
+        });
+        partialFullOfferResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var partialFullOffer = (await partialFullOfferResp.Content.ReadFromJsonAsync<TransportOfferModel>())!;
+        var paideStopId1 = partialFullOffer.StopLocations!.Single().Id!.Value;
+
+        var leg0BookResp = await bookedClient.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{partialFullOffer.Id}",
+            new RequestForOfferRequest { PersonCount = 3, Price = 24, DropoffStopId = paideStopId1 });
+        leg0BookResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var leg0Match = (await leg0BookResp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        (await driverClient.PostAsJsonAsync($"api/v1/Transports/{leg0Match.Id}/accept", new { }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Leg 0 has 0 seats while Leg 1 has 3 seats -> both 1-seat and 2-seat waitlist joins succeed
+        var join1Resp = await wait1Client.PostAsJsonAsync(
+            $"api/v1/TransportOffers/{partialFullOffer.Id}/waitlist",
+            new JoinOfferWaitlistRequest { RequestedSeats = 1 });
+        join1Resp.StatusCode.Should().Be(HttpStatusCode.Created);
+
+        var join2Resp = await wait2Client.PostAsJsonAsync(
+            $"api/v1/TransportOffers/{partialFullOffer.Id}/waitlist",
+            new JoinOfferWaitlistRequest { RequestedSeats = 2 });
+        join2Resp.StatusCode.Should().Be(HttpStatusCode.Created);
+
+        var wait1Dto = await wait1Client.GetFromJsonAsync<TransportOfferModel>($"api/v1/TransportOffers/{partialFullOffer.Id}");
+        wait1Dto!.LegRemainingSeatCounts.Should().Equal(0, 3);
+        wait1Dto.IsOnWaitlist.Should().BeTrue();
+        wait1Dto.WaitlistRequestedSeats.Should().Be(1);
+        wait1Dto.WaitlistCount.Should().Be(2);
+
+        var wait2Dto = await wait2Client.GetFromJsonAsync<TransportOfferModel>($"api/v1/TransportOffers/{partialFullOffer.Id}");
+        wait2Dto!.IsOnWaitlist.Should().BeTrue();
+        wait2Dto.WaitlistRequestedSeats.Should().Be(2);
+        wait2Dto.WaitlistCount.Should().Be(2);
+
+        // Offer 2: Tallinn -> Paide -> Tartu (3 seats), Leg 0 has 1 seat left [1, 3]
+        var partialInsufficientOfferResp = await driverClient.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1" },
+            StopLocations =
+            [
+                new StopLocationModel { OrderIndex = 1, City = "Paide", EstimatedOffsetMinutes = 60 }
+            ],
+            Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "321XYZ" },
+            AvailableSeatCount = 3,
+            Price = 15,
+            AcceptedPaymentMethods = ["Cash"],
+            IsAd = true,
+            StartAt = startAt.AddDays(1)
+        });
+        partialInsufficientOfferResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var partialInsufficientOffer = (await partialInsufficientOfferResp.Content.ReadFromJsonAsync<TransportOfferModel>())!;
+        var paideStopId2 = partialInsufficientOffer.StopLocations!.Single().Id!.Value;
+
+        var leg0PartialResp = await bookedClient.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{partialInsufficientOffer.Id}",
+            new RequestForOfferRequest { PersonCount = 2, Price = 16, DropoffStopId = paideStopId2 });
+        leg0PartialResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var leg0PartialMatch = (await leg0PartialResp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        (await driverClient.PostAsJsonAsync($"api/v1/Transports/{leg0PartialMatch.Id}/accept", new { }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // 1 seat is available on all legs -> 1-seat waitlist join conflicts, 2-seat waitlist join succeeds
+        var singleSeatConflict = await wait1Client.PostAsJsonAsync(
+            $"api/v1/TransportOffers/{partialInsufficientOffer.Id}/waitlist",
+            new JoinOfferWaitlistRequest { RequestedSeats = 1 });
+        singleSeatConflict.StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        var twoSeatJoin = await wait1Client.PostAsJsonAsync(
+            $"api/v1/TransportOffers/{partialInsufficientOffer.Id}/waitlist",
+            new JoinOfferWaitlistRequest { RequestedSeats = 2 });
+        twoSeatJoin.StatusCode.Should().Be(HttpStatusCode.Created);
+
+        var wait1Dto2 = await wait1Client.GetFromJsonAsync<TransportOfferModel>($"api/v1/TransportOffers/{partialInsufficientOffer.Id}");
+        wait1Dto2!.LegRemainingSeatCounts.Should().Equal(1, 3);
+        wait1Dto2.IsOnWaitlist.Should().BeTrue();
+        wait1Dto2.WaitlistRequestedSeats.Should().Be(2);
     }
 }

@@ -14492,6 +14492,11 @@
             "type": "integer",
             "format": "int32"
           },
+          "waitlistRequestedSeats": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
           "bookedStopIds": {
             "type": "array",
             "items": {

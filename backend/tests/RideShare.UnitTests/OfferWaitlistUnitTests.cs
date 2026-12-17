@@ -1,6 +1,7 @@
 using FluentAssertions;
 using RideShare.Application.Common;
 using RideShare.Application.DTOs.TransportOffer;
+using RideShare.Application.Helpers;
 using RideShare.Application.Validators;
 using RideShare.Domain.Entities;
 using Xunit;
@@ -90,5 +91,36 @@ public class OfferWaitlistUnitTests
         rendered.TemplateKey.Should().Be("notification.waitlistSeatOpened");
         rendered.Title.Should().Be(expectedTitle);
         rendered.Body.Should().Contain(expectedBodyFragment);
+    }
+
+    [Fact]
+    public void ComputeOfferRemainingSeats_MultiStopPartialAndFullLegs_ShouldReturnMinimumAcrossLegs()
+    {
+        var paideStopId = Guid.NewGuid();
+        var stops = new[]
+        {
+            new RouteStopInfo(paideStopId, 1, "Paide", null, 58.8856, 25.5572, 60, null)
+        };
+
+        // Leg 0 (Origin -> Paide) has 0 remaining, Leg 1 (Paide -> Destination) has 3 remaining
+        var partialFull = OfferWaitlistNotificationHelper.ComputeOfferRemainingSeats(
+            availableSeatCount: 3,
+            orderedStops: stops,
+            acceptedSegments: [new BookedSegmentInfo(null, paideStopId, 3)]);
+        partialFull.Should().Be(0);
+
+        // Leg 0 has 1 remaining, Leg 1 has 3 remaining -> min is 1 (so 2-seat waitlist join is eligible)
+        var partialInsufficient = OfferWaitlistNotificationHelper.ComputeOfferRemainingSeats(
+            availableSeatCount: 3,
+            orderedStops: stops,
+            acceptedSegments: [new BookedSegmentInfo(null, paideStopId, 2)]);
+        partialInsufficient.Should().Be(1);
+
+        // All legs full -> min is 0
+        var allFull = OfferWaitlistNotificationHelper.ComputeOfferRemainingSeats(
+            availableSeatCount: 3,
+            orderedStops: stops,
+            acceptedSegments: [new BookedSegmentInfo(null, null, 3)]);
+        allFull.Should().Be(0);
     }
 }
