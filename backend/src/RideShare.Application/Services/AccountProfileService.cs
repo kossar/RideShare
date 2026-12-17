@@ -101,9 +101,53 @@ public sealed class AccountProfileService : IAccountProfileService
             return ServiceResult.BadRequest<UserProfile>(langError!);
         }
 
+        var trimmedEmail = dto.Email.Trim();
+        var currentUser = await _identityGateway.FindByIdAsync(userId, cancellationToken);
+        if (currentUser == null || currentUser.IsDeleted)
+        {
+            return ServiceResult.NotFound<UserProfile>("User profile not found.");
+        }
+
+        var emailChangeAuthorized = false;
+        var emailChanged = !string.Equals(currentUser.Email, trimmedEmail, StringComparison.OrdinalIgnoreCase);
+        if (emailChanged)
+        {
+            if (string.IsNullOrWhiteSpace(dto.CurrentPassword))
+            {
+                return ServiceResult.BadRequest<UserProfile>(
+                    "Current password is required to change your email address.",
+                    ApiErrorCode.ValidationFailed);
+            }
+
+            // Verify outside the profile update transaction so AccessFailedCount / LockoutEnd persist on failure.
+            var passwordOutcome = await _identityGateway.CheckPasswordSignInAsync(
+                currentUser.Id,
+                dto.CurrentPassword,
+                lockoutOnFailure: true,
+                cancellationToken);
+            if (passwordOutcome == PasswordSignInOutcome.LockedOut)
+            {
+                await _sessionRevocationService.RevokeAllUserSessionsAsync(currentUser.Id, cancellationToken);
+                _logger.LogWarning("Profile email change blocked: user {UserId} is locked out", currentUser.Id);
+                return ServiceResult.LockedOut<UserProfile>(
+                    "Account is temporarily locked due to multiple failed password attempts.",
+                    ApiErrorCode.AccountLocked);
+            }
+
+            if (passwordOutcome != PasswordSignInOutcome.Succeeded)
+            {
+                _logger.LogWarning("Profile email change rejected due to invalid current password for user {UserId}", currentUser.Id);
+                return ServiceResult.BadRequest<UserProfile>(
+                    "Incorrect current password.",
+                    ApiErrorCode.InvalidCredentials);
+            }
+
+            emailChangeAuthorized = true;
+        }
+
         var input = new UpdateIdentityProfileInput(
             userId,
-            dto.Email.Trim(),
+            trimmedEmail,
             dto.FirstName.Trim(),
             dto.LastName.Trim(),
             string.IsNullOrWhiteSpace(dto.PhoneNumber) ? null : dto.PhoneNumber.Trim(),
@@ -113,7 +157,7 @@ public sealed class AccountProfileService : IAccountProfileService
             chattiness,
             musicPreference,
             spokenLanguages,
-            dto.CurrentPassword);
+            emailChangeAuthorized);
 
         var txResult = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
         {

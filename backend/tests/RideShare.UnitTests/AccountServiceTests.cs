@@ -696,7 +696,7 @@ public class AccountServiceTests
     }
 
     [Fact]
-    public async Task UpdateProfileAsync_RejectsEmailChange_WhenCurrentPasswordMissingOrInvalid()
+    public async Task UpdateProfileAsync_RejectsEmailChange_WhenCurrentPasswordMissingInvalidOrLockedOut()
     {
         var user = CreateUser("owner@rideshare.ee", firstName: "Owner", lastName: "User");
         user.EmailConfirmed = true;
@@ -704,6 +704,7 @@ public class AccountServiceTests
         user.SecurityStamp = initialStamp;
         var harness = CreateHarness(user);
 
+        // 1. Missing CurrentPassword -> 400 BadRequest (validation_failed), no side effects
         var missingResult = await harness.ProfileService.UpdateProfileAsync(user.Id, new UpdateProfileRequest
         {
             FirstName = "Attacker",
@@ -715,10 +716,12 @@ public class AccountServiceTests
         user.Email.Should().Be("owner@rideshare.ee");
         user.SecurityStamp.Should().Be(initialStamp);
         harness.UnitOfWork.RefreshTokenRepo.RevokedAllUsers.Should().BeEmpty();
+        harness.UnitOfWork.UserDeviceRepo.SoftDeletedUsers.Should().BeEmpty();
         harness.RealtimeRevoker.DisconnectedUsers.Should().BeEmpty();
         harness.EmailSender.SentMessages.Should().BeEmpty();
 
-        harness.UserManager.CheckPasswordResultOverride = false;
+        // 2. Invalid CurrentPassword -> 400 BadRequest (invalid_credentials), verified with lockoutOnFailure: true outside transaction
+        harness.SignInManager.SignInResultOverride = SignInResult.Failed;
         var invalidResult = await harness.ProfileService.UpdateProfileAsync(user.Id, new UpdateProfileRequest
         {
             FirstName = "Attacker",
@@ -728,10 +731,33 @@ public class AccountServiceTests
         });
         invalidResult.Outcome.Should().Be(ServiceOutcome.BadRequest);
         invalidResult.ErrorCode.Should().Be(ApiErrorCodes.InvalidCredentials);
+        harness.SignInManager.LastLockoutOnFailure.Should().BeTrue();
+        harness.UnitOfWork.RolledBackTransactionCount.Should().Be(0);
         user.Email.Should().Be("owner@rideshare.ee");
         user.SecurityStamp.Should().Be(initialStamp);
         harness.UnitOfWork.RefreshTokenRepo.RevokedAllUsers.Should().BeEmpty();
+        harness.UnitOfWork.UserDeviceRepo.SoftDeletedUsers.Should().BeEmpty();
         harness.RealtimeRevoker.DisconnectedUsers.Should().BeEmpty();
+        harness.EmailSender.SentMessages.Should().BeEmpty();
+
+        // 3. LockedOut -> 423 Locked (account_locked), revokes sessions + push devices + SignalR connections
+        harness.SignInManager.SignInResultOverride = SignInResult.LockedOut;
+        var lockedOutResult = await harness.ProfileService.UpdateProfileAsync(user.Id, new UpdateProfileRequest
+        {
+            FirstName = "Attacker",
+            LastName = "User",
+            Email = "attacker@rideshare.ee",
+            CurrentPassword = "WrongPassword1!"
+        });
+        lockedOutResult.Outcome.Should().Be(ServiceOutcome.LockedOut);
+        lockedOutResult.ErrorCode.Should().Be(ApiErrorCodes.AccountLocked);
+        harness.SignInManager.LastLockoutOnFailure.Should().BeTrue();
+        harness.UnitOfWork.RolledBackTransactionCount.Should().Be(0);
+        user.Email.Should().Be("owner@rideshare.ee");
+        user.SecurityStamp.Should().Be(initialStamp);
+        harness.UnitOfWork.RefreshTokenRepo.RevokedAllUsers.Should().ContainSingle().Which.Should().Be(user.Id);
+        harness.UnitOfWork.UserDeviceRepo.SoftDeletedUsers.Should().ContainSingle().Which.Should().Be(user.Id);
+        harness.RealtimeRevoker.DisconnectedUsers.Should().ContainSingle().Which.Should().Be(user.Id);
         harness.EmailSender.SentMessages.Should().BeEmpty();
     }
 
@@ -1601,7 +1627,6 @@ public class AccountServiceTests
         public IdentityResult SetUserNameResultOverride { get; set; } = IdentityResult.Success;
         public IdentityResult UpdateSecurityStampResultOverride { get; set; } = IdentityResult.Success;
         public IdentityResult ChangePasswordResultOverride { get; set; } = IdentityResult.Success;
-        public bool CheckPasswordResultOverride { get; set; } = true;
         public IdentityResult ConfirmEmailResultOverride { get; set; } = IdentityResult.Success;
         public IdentityResult ResetPasswordResultOverride { get; set; } = IdentityResult.Success;
         public string EmailConfirmationToken { get; set; } = "email-token";
@@ -1699,9 +1724,6 @@ public class AccountServiceTests
             return Task.FromResult(IdentityResult.Success);
         }
 
-        public override Task<bool> CheckPasswordAsync(User user, string password) =>
-            Task.FromResult(CheckPasswordResultOverride);
-
         public override Task<IdentityResult> ChangePasswordAsync(User user, string currentPassword, string newPassword)
         {
             if (ChangePasswordResultOverride.Succeeded)
@@ -1753,6 +1775,7 @@ public class AccountServiceTests
     {
         private readonly FakeUserManager _fakeUserManager;
         public SignInResult SignInResultOverride { get; set; } = SignInResult.Success;
+        public bool? LastLockoutOnFailure { get; private set; }
 
         public FakeSignInManager(FakeUserManager userManager)
             : base(
@@ -1767,8 +1790,11 @@ public class AccountServiceTests
             _fakeUserManager = userManager;
         }
 
-        public override Task<SignInResult> CheckPasswordSignInAsync(User user, string password, bool lockoutOnFailure) =>
-            Task.FromResult(SignInResultOverride);
+        public override Task<SignInResult> CheckPasswordSignInAsync(User user, string password, bool lockoutOnFailure)
+        {
+            LastLockoutOnFailure = lockoutOnFailure;
+            return Task.FromResult(SignInResultOverride);
+        }
 
         public override Task<ClaimsPrincipal> CreateUserPrincipalAsync(User user)
         {
