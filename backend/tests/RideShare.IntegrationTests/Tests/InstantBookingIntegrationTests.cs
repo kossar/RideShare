@@ -1448,6 +1448,8 @@ public class InstantBookingIntegrationTests : IClassFixture<RideShareWebApplicat
                 innerRepo.HasActiveSubmissionForOfferAsync(offerId, userId, cancellationToken);
             public Task<bool> HasOverlappingAcceptedMatchAsync(Guid userId, DateTime startAtUtc, TimeSpan conflictWindow, Guid? excludeOfferIdForDriver = null, CancellationToken cancellationToken = default) =>
                 innerRepo.HasOverlappingAcceptedMatchAsync(userId, startAtUtc, conflictWindow, excludeOfferIdForDriver, cancellationToken);
+            public Task<bool> HasOverlappingAcceptedMatchAsync(Guid userId, DateTime startAtUtc, TimeSpan conflictWindow, Guid? excludeOfferIdForDriver, Guid? excludeOfferId, Guid? excludeNeedId, CancellationToken cancellationToken = default) =>
+                innerRepo.HasOverlappingAcceptedMatchAsync(userId, startAtUtc, conflictWindow, excludeOfferIdForDriver, excludeOfferId, excludeNeedId, cancellationToken);
             public Task<bool> HasAcceptedMatchForNeedAsync(Guid needId, CancellationToken cancellationToken = default) =>
                 innerRepo.HasAcceptedMatchForNeedAsync(needId, cancellationToken);
             public Task<int?> GetAcceptedOfferSeatCountForNeedAsync(Guid needId, CancellationToken cancellationToken = default) =>

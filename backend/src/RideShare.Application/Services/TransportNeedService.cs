@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using RideShare.Application.Common;
 using RideShare.Application.DTOs.Ad;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Transport;
@@ -18,19 +19,22 @@ public class TransportNeedService : ITransportNeedService
     private readonly IMatchLifecycleService _matchLifecycleService;
     private readonly ILogger<TransportNeedService> _logger;
     private readonly TimeProvider _timeProvider;
+    private readonly TimeSpan _scheduleConflictWindow;
 
     public TransportNeedService(
         IUnitOfWork unitOfWork,
         ISavedAlertService savedAlertService,
         IMatchLifecycleService matchLifecycleService,
         ILogger<TransportNeedService> logger,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        ScheduleConflictOptions? scheduleConflictOptions = null)
     {
         _unitOfWork = unitOfWork;
         _savedAlertService = savedAlertService;
         _matchLifecycleService = matchLifecycleService;
         _logger = logger;
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _scheduleConflictWindow = (scheduleConflictOptions ?? new ScheduleConflictOptions()).ResolveDepartureWindow();
     }
 
     public Task<PagedResult<TransportAdListModel>> GetPublicAdsAsync(
@@ -432,8 +436,33 @@ public class TransportNeedService : ITransportNeedService
             }
 
             var changedFields = new List<string>(5);
-            if (Math.Abs((existing.StartAt - normalizedStartAt).TotalMilliseconds) >= 1)
+            var startTimeChanged = Math.Abs((existing.StartAt - normalizedStartAt).TotalMilliseconds) >= 1;
+            if (startTimeChanged)
             {
+                if (acceptedMatch != null)
+                {
+                    var counterpartIds = acceptedMatch.OfferUserId != Guid.Empty
+                        ? new[] { acceptedMatch.OfferUserId }
+                        : Array.Empty<Guid>();
+                    var conflictResult = await RideMatchHelper.ValidateRescheduleScheduleConflictsAsync(
+                        _unitOfWork,
+                        existing.UserId,
+                        counterpartIds,
+                        normalizedStartAt,
+                        _scheduleConflictWindow,
+                        excludeOfferId: null,
+                        excludeNeedId: existing.Id,
+                        excludeOfferIdForCounterpartDriver: acceptedMatch.OfferIsAd
+                            ? acceptedMatch.TransportOfferId
+                            : null,
+                        "The accepted driver already has an accepted ride overlapping this departure time.",
+                        ct);
+                    if (conflictResult != null)
+                    {
+                        return UpdateFailure(conflictResult);
+                    }
+                }
+
                 changedFields.Add("departureTime");
             }
 

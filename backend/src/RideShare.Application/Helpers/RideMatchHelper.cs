@@ -1,3 +1,4 @@
+using RideShare.Application.DTOs.Common;
 using RideShare.Application.Interfaces;
 using RideShare.Domain.Entities;
 
@@ -9,6 +10,68 @@ internal static class RideMatchHelper
         firstUserId.CompareTo(secondUserId) <= 0
             ? [firstUserId, secondUserId]
             : [secondUserId, firstUserId];
+
+    public static Guid[] GetOrderedParticipantIds(IEnumerable<Guid> userIds) =>
+        userIds
+            .Where(id => id != Guid.Empty)
+            .Distinct()
+            .OrderBy(id => id)
+            .ToArray();
+
+    public static async Task<ServiceResult?> ValidateRescheduleScheduleConflictsAsync(
+        IUnitOfWork unitOfWork,
+        Guid ownerUserId,
+        IEnumerable<Guid> counterpartUserIds,
+        DateTime nextStartAtUtc,
+        TimeSpan conflictWindow,
+        Guid? excludeOfferId,
+        Guid? excludeNeedId,
+        Guid? excludeOfferIdForCounterpartDriver,
+        string counterpartConflictMessage,
+        CancellationToken cancellationToken)
+    {
+        var orderedCounterparts = counterpartUserIds
+            .Where(id => id != Guid.Empty && id != ownerUserId)
+            .Distinct()
+            .OrderBy(id => id)
+            .ToArray();
+
+        var orderedParticipants = GetOrderedParticipantIds(orderedCounterparts.Prepend(ownerUserId));
+        await unitOfWork.Users.LockUsersForUpdateAsync(orderedParticipants, cancellationToken);
+
+        if (await unitOfWork.Transports.HasOverlappingAcceptedMatchAsync(
+                ownerUserId,
+                nextStartAtUtc,
+                conflictWindow,
+                excludeOfferIdForDriver: null,
+                excludeOfferId: excludeOfferId,
+                excludeNeedId: excludeNeedId,
+                cancellationToken: cancellationToken))
+        {
+            return ServiceResult.Conflict(
+                "You already have an accepted ride overlapping this departure time.",
+                ApiErrorCode.ScheduleConflict);
+        }
+
+        foreach (var counterpartUserId in orderedCounterparts)
+        {
+            if (await unitOfWork.Transports.HasOverlappingAcceptedMatchAsync(
+                    counterpartUserId,
+                    nextStartAtUtc,
+                    conflictWindow,
+                    excludeOfferIdForDriver: excludeOfferIdForCounterpartDriver,
+                    excludeOfferId: excludeOfferId,
+                    excludeNeedId: excludeNeedId,
+                    cancellationToken: cancellationToken))
+            {
+                return ServiceResult.Conflict(
+                    counterpartConflictMessage,
+                    ApiErrorCode.ScheduleConflict);
+            }
+        }
+
+        return null;
+    }
 
     public static DateTime ResolveStartAt(Transport transport) =>
         transport.TransportNeed!.IsAd

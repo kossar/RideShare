@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text.Json;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
@@ -295,5 +296,280 @@ public class AdHistoryAndRescheduleTests : IClassFixture<RideShareWebApplication
         var pubNeed = publicNeeds!.Items.Single(i => i.Id == need.Id);
         pubNeed.PendingRequestCount.Should().Be(0);
         pubNeed.UnreadMessageCount.Should().Be(0);
+    }
+
+    private static async Task AssertScheduleConflictAsync(HttpResponseMessage response)
+    {
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        response.Content.Headers.ContentType?.MediaType.Should().Be("application/problem+json");
+        var json = await response.Content.ReadAsStringAsync();
+        using var doc = JsonDocument.Parse(json);
+        doc.RootElement.TryGetProperty("code", out var codeProp).Should().BeTrue();
+        codeProp.GetString().Should().Be(ApiErrorCodes.ScheduleConflict);
+    }
+
+    [Fact]
+    public async Task PutTransportOffer_ReschedulingStartAt_EnforcesScheduleOverlapGuardForDriverAndAcceptedPassengers()
+    {
+        var driver1 = await CreateAuthenticatedClientAsync($"resched_off_drv1_{Guid.NewGuid():N}@test.com");
+        var driver2 = await CreateAuthenticatedClientAsync($"resched_off_drv2_{Guid.NewGuid():N}@test.com");
+        var passenger1 = await CreateAuthenticatedClientAsync($"resched_off_p1_{Guid.NewGuid():N}@test.com");
+        var passenger2 = await CreateAuthenticatedClientAsync($"resched_off_p2_{Guid.NewGuid():N}@test.com");
+        var passenger3 = await CreateAuthenticatedClientAsync($"resched_off_p3_{Guid.NewGuid():N}@test.com");
+
+        var baseDay = DateTime.UtcNow.Date.AddDays(10);
+        var offerAStart = baseDay.AddHours(10);
+        var driver1OtherStart = baseDay.AddHours(16);
+        var passenger2OtherStart = baseDay.AddHours(21);
+
+        // Driver 1 creates Offer A (10:00) with 3 seats
+        var offerAResp = await driver1.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            AvailableSeatCount = 3,
+            Price = 15,
+            AcceptedPaymentMethods = ["Cash"],
+            IsAd = true,
+            StartAt = offerAStart,
+            StartLocation = MakeLocation("Tallinn", "Viru 1"),
+            DestinationLocation = MakeLocation("Tartu", "Raekoja 1"),
+            Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "101RSC" }
+        });
+        offerAResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var offerA = (await offerAResp.Content.ReadFromJsonAsync<TransportOfferModel>())!;
+
+        // Passenger 1 and Passenger 2 both get accepted on Offer A
+        var p1Match = (await (await passenger1.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offerA.Id}",
+            new RequestForOfferRequest { PersonCount = 1 })).Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        (await driver1.PostAsync($"api/v1/Transports/{p1Match.Id}/accept", null))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var p2Match = (await (await passenger2.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offerA.Id}",
+            new RequestForOfferRequest { PersonCount = 1 })).Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        (await driver1.PostAsync($"api/v1/Transports/{p2Match.Id}/accept", null))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Driver 1 also has Offer B (16:00) accepted with Passenger 3
+        var offerBResp = await driver1.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            AvailableSeatCount = 2,
+            Price = 15,
+            AcceptedPaymentMethods = ["Cash"],
+            IsAd = true,
+            StartAt = driver1OtherStart,
+            StartLocation = MakeLocation("Tartu", "Raekoja 1"),
+            DestinationLocation = MakeLocation("Tallinn", "Viru 1"),
+            Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "102RSC" }
+        });
+        offerBResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var offerB = (await offerBResp.Content.ReadFromJsonAsync<TransportOfferModel>())!;
+        var p3Match = (await (await passenger3.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offerB.Id}",
+            new RequestForOfferRequest { PersonCount = 1 })).Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        (await driver1.PostAsync($"api/v1/Transports/{p3Match.Id}/accept", null))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Driver 2 has Offer C (21:00) accepted with Passenger 2
+        var offerCResp = await driver2.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            AvailableSeatCount = 2,
+            Price = 12,
+            AcceptedPaymentMethods = ["Cash"],
+            IsAd = true,
+            StartAt = passenger2OtherStart,
+            StartLocation = MakeLocation("Tartu", "Riia 1"),
+            DestinationLocation = MakeLocation("Pärnu", "Rüütli 1"),
+            Vehicle = new CreateUpdateVehicleModel { Make = "Toyota", Model = "Corolla", Number = "103RSC" }
+        });
+        offerCResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var offerC = (await offerCResp.Content.ReadFromJsonAsync<TransportOfferModel>())!;
+        var p2OtherMatch = (await (await passenger2.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offerC.Id}",
+            new RequestForOfferRequest { PersonCount = 1 })).Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        (await driver2.PostAsync($"api/v1/Transports/{p2OtherMatch.Id}/accept", null))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // 1. Driver 1 reschedules Offer A into Driver 1's own Offer B conflict window (15:00) -> 409 ScheduleConflict
+        offerA.StartAt = driver1OtherStart.AddHours(-1);
+        var driverConflictResp = await driver1.PutAsJsonAsync($"api/v1/TransportOffers/{offerA.Id}", offerA);
+        await AssertScheduleConflictAsync(driverConflictResp);
+
+        // 2. Driver 1 reschedules Offer A into Passenger 2's Offer C conflict window (20:00) -> 409 ScheduleConflict
+        offerA.StartAt = passenger2OtherStart.AddHours(-1);
+        var passengerConflictResp = await driver1.PutAsJsonAsync($"api/v1/TransportOffers/{offerA.Id}", offerA);
+        await AssertScheduleConflictAsync(passengerConflictResp);
+
+        // 3. Driver 1 reschedules Offer A by +30 min (within 2h of Offer A's own original time, no other conflict) -> 204 NoContent (no self-conflict)
+        offerA.StartAt = offerAStart.AddMinutes(30);
+        var smallShiftResp = await driver1.PutAsJsonAsync($"api/v1/TransportOffers/{offerA.Id}", offerA);
+        smallShiftResp.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        // Verify persisted StartAt updated
+        var updatedOffer = await driver1.GetFromJsonAsync<TransportOfferModel>($"api/v1/TransportOffers/{offerA.Id}");
+        updatedOffer!.StartAt.Should().BeCloseTo(offerAStart.AddMinutes(30), TimeSpan.FromSeconds(1));
+    }
+
+    [Fact]
+    public async Task PutTransportNeed_ReschedulingStartAt_EnforcesScheduleOverlapGuardForOwnerAndAcceptedDriver()
+    {
+        var passenger1 = await CreateAuthenticatedClientAsync($"resched_need_p1_{Guid.NewGuid():N}@test.com");
+        var passenger2 = await CreateAuthenticatedClientAsync($"resched_need_p2_{Guid.NewGuid():N}@test.com");
+        var driver1 = await CreateAuthenticatedClientAsync($"resched_need_d1_{Guid.NewGuid():N}@test.com");
+        var driver2 = await CreateAuthenticatedClientAsync($"resched_need_d2_{Guid.NewGuid():N}@test.com");
+
+        var baseDay = DateTime.UtcNow.Date.AddDays(11);
+        var needAStart = baseDay.AddHours(10);
+        var passenger1OtherStart = baseDay.AddHours(16);
+        var driver1OtherStart = baseDay.AddHours(21);
+
+        // Passenger 1 creates Need A (10:00); Driver 1 submits counter-offer and Passenger 1 accepts
+        var needAResp = await passenger1.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            PersonCount = 1,
+            Price = 15,
+            IsAd = true,
+            StartAt = needAStart,
+            StartLocation = MakeLocation("Tallinn", "Viru 1"),
+            DestinationLocation = MakeLocation("Tartu", "Raekoja 1")
+        });
+        needAResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var needA = (await needAResp.Content.ReadFromJsonAsync<TransportNeedModel>())!;
+
+        var d1OfferMatch = (await (await driver1.PostAsJsonAsync(
+            $"api/v1/Transports/offer-for-need/{needA.Id}",
+            new OfferForNeedRequest
+            {
+                AvailableSeatCount = 2,
+                Price = 15,
+                Vehicle = new CreateUpdateVehicleModel { Make = "VW", Model = "Golf", Number = "201RSC" }
+            })).Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        (await passenger1.PostAsync($"api/v1/Transports/{d1OfferMatch.Id}/accept", null))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Passenger 1 also has an accepted ride on Driver 2's Offer B (16:00)
+        var offerBResp = await driver2.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            AvailableSeatCount = 2,
+            Price = 14,
+            AcceptedPaymentMethods = ["Cash"],
+            IsAd = true,
+            StartAt = passenger1OtherStart,
+            StartLocation = MakeLocation("Tartu", "Raekoja 1"),
+            DestinationLocation = MakeLocation("Tallinn", "Viru 1"),
+            Vehicle = new CreateUpdateVehicleModel { Make = "Honda", Model = "Civic", Number = "202RSC" }
+        });
+        offerBResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var offerB = (await offerBResp.Content.ReadFromJsonAsync<TransportOfferModel>())!;
+        var p1OtherMatch = (await (await passenger1.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offerB.Id}",
+            new RequestForOfferRequest { PersonCount = 1 })).Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        (await driver2.PostAsync($"api/v1/Transports/{p1OtherMatch.Id}/accept", null))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Driver 1 also has an accepted ride on Driver 1's Offer C (21:00) with Passenger 2
+        var offerCResp = await driver1.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            AvailableSeatCount = 2,
+            Price = 14,
+            AcceptedPaymentMethods = ["Cash"],
+            IsAd = true,
+            StartAt = driver1OtherStart,
+            StartLocation = MakeLocation("Tartu", "Riia 1"),
+            DestinationLocation = MakeLocation("Narva", "Peetri 1"),
+            Vehicle = new CreateUpdateVehicleModel { Make = "VW", Model = "Golf", Number = "203RSC" }
+        });
+        offerCResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var offerC = (await offerCResp.Content.ReadFromJsonAsync<TransportOfferModel>())!;
+        var p2Match = (await (await passenger2.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offerC.Id}",
+            new RequestForOfferRequest { PersonCount = 1 })).Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        (await driver1.PostAsync($"api/v1/Transports/{p2Match.Id}/accept", null))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // 1. Passenger 1 reschedules Need A into Passenger 1's Offer B conflict window (15:00) -> 409 ScheduleConflict
+        needA.StartAt = passenger1OtherStart.AddHours(-1);
+        var ownerConflictResp = await passenger1.PutAsJsonAsync($"api/v1/TransportNeeds/{needA.Id}", needA);
+        await AssertScheduleConflictAsync(ownerConflictResp);
+
+        // 2. Passenger 1 reschedules Need A into Driver 1's Offer C conflict window (20:00) -> 409 ScheduleConflict
+        needA.StartAt = driver1OtherStart.AddHours(-1);
+        var driverConflictResp = await passenger1.PutAsJsonAsync($"api/v1/TransportNeeds/{needA.Id}", needA);
+        await AssertScheduleConflictAsync(driverConflictResp);
+
+        // 3. Passenger 1 reschedules Need A by +30 min (within 2h of Need A's own original time, no other conflict) -> 204 NoContent (no self-conflict)
+        needA.StartAt = needAStart.AddMinutes(30);
+        var smallShiftResp = await passenger1.PutAsJsonAsync($"api/v1/TransportNeeds/{needA.Id}", needA);
+        smallShiftResp.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        // Verify persisted StartAt updated
+        var updatedNeed = await passenger1.GetFromJsonAsync<TransportNeedModel>($"api/v1/TransportNeeds/{needA.Id}");
+        updatedNeed!.StartAt.Should().BeCloseTo(needAStart.AddMinutes(30), TimeSpan.FromSeconds(1));
+    }
+
+    [Fact]
+    public async Task PutTransportOfferAndNeed_WithoutAcceptedMatches_AllowsReschedulingIntoOtherAcceptedRideWindow()
+    {
+        var user = await CreateAuthenticatedClientAsync($"resched_unmatched_u1_{Guid.NewGuid():N}@test.com");
+        var other = await CreateAuthenticatedClientAsync($"resched_unmatched_u2_{Guid.NewGuid():N}@test.com");
+
+        var baseDay = DateTime.UtcNow.Date.AddDays(12);
+        var acceptedStart = baseDay.AddHours(14);
+
+        // User has an accepted ride at 14:00
+        var acceptedOfferResp = await user.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            AvailableSeatCount = 2,
+            Price = 10,
+            AcceptedPaymentMethods = ["Cash"],
+            IsAd = true,
+            StartAt = acceptedStart,
+            StartLocation = MakeLocation("Tallinn", "Viru 1"),
+            DestinationLocation = MakeLocation("Tartu", "Raekoja 1"),
+            Vehicle = new CreateUpdateVehicleModel { Make = "Ford", Model = "Focus", Number = "301RSC" }
+        });
+        acceptedOfferResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var acceptedOffer = (await acceptedOfferResp.Content.ReadFromJsonAsync<TransportOfferModel>())!;
+        var match = (await (await other.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{acceptedOffer.Id}",
+            new RequestForOfferRequest { PersonCount = 1 })).Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        (await user.PostAsync($"api/v1/Transports/{match.Id}/accept", null))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // User has an unmatched Offer and unmatched Need at 10:00
+        var unmatchedOfferResp = await user.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            AvailableSeatCount = 2,
+            Price = 10,
+            AcceptedPaymentMethods = ["Cash"],
+            IsAd = true,
+            StartAt = baseDay.AddHours(10),
+            StartLocation = MakeLocation("Tallinn", "Viru 2"),
+            DestinationLocation = MakeLocation("Pärnu", "Rüütli 2"),
+            Vehicle = new CreateUpdateVehicleModel { Make = "Ford", Model = "Focus", Number = "302RSC" }
+        });
+        unmatchedOfferResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var unmatchedOffer = (await unmatchedOfferResp.Content.ReadFromJsonAsync<TransportOfferModel>())!;
+
+        var unmatchedNeedResp = await user.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            PersonCount = 1,
+            Price = 10,
+            IsAd = true,
+            StartAt = baseDay.AddHours(10),
+            StartLocation = MakeLocation("Tallinn", "Viru 3"),
+            DestinationLocation = MakeLocation("Pärnu", "Rüütli 3")
+        });
+        unmatchedNeedResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var unmatchedNeed = (await unmatchedNeedResp.Content.ReadFromJsonAsync<TransportNeedModel>())!;
+
+        // Rescheduling unmatched Offer and unmatched Need to 14:30 succeeds (no accepted matches on those listings)
+        unmatchedOffer.StartAt = acceptedStart.AddMinutes(30);
+        (await user.PutAsJsonAsync($"api/v1/TransportOffers/{unmatchedOffer.Id}", unmatchedOffer))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        unmatchedNeed.StartAt = acceptedStart.AddMinutes(30);
+        (await user.PutAsJsonAsync($"api/v1/TransportNeeds/{unmatchedNeed.Id}", unmatchedNeed))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
     }
 }
