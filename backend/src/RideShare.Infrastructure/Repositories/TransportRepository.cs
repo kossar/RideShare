@@ -61,7 +61,15 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
         CancellationToken cancellationToken = default)
     {
         var query = ReadOnlyQueryable.Where(t => t.TransportNeedId == needId);
-        return GetPagedMatchesAsync(query, onlySubmitterUserId, viewerUserId, page, pageSize, status, cancellationToken);
+        return GetPagedMatchesAsync(
+            query,
+            onlySubmitterUserId,
+            viewerUserId,
+            page,
+            pageSize,
+            status,
+            projectPassengerAsSubmitter: false,
+            cancellationToken);
     }
 
     public Task<PagedResult<TransportMatchModel>> GetMatchesForOfferAsync(
@@ -74,7 +82,15 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
         CancellationToken cancellationToken = default)
     {
         var query = ReadOnlyQueryable.Where(t => t.TransportOfferId == offerId);
-        return GetPagedMatchesAsync(query, onlySubmitterUserId, viewerUserId, page, pageSize, status, cancellationToken);
+        return GetPagedMatchesAsync(
+            query,
+            onlySubmitterUserId,
+            viewerUserId,
+            page,
+            pageSize,
+            status,
+            projectPassengerAsSubmitter: true,
+            cancellationToken);
     }
 
     private async Task<PagedResult<TransportMatchModel>> GetPagedMatchesAsync(
@@ -84,6 +100,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
         int page,
         int pageSize,
         ETransportStatus? status,
+        bool projectPassengerAsSubmitter,
         CancellationToken cancellationToken)
     {
         var (normalizedPage, normalizedPageSize) = PaginationParams.Normalize(page, pageSize);
@@ -91,7 +108,13 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
 
         if (onlySubmitterUserId.HasValue)
         {
-            query = query.Where(t => t.UserId == onlySubmitterUserId.Value);
+            var submitterId = onlySubmitterUserId.Value;
+            query = projectPassengerAsSubmitter
+                ? query.Where(t =>
+                    t.TransportOffer != null && t.TransportOffer.UserId == t.UserId && t.TransportNeed != null
+                        ? t.TransportNeed.UserId == submitterId
+                        : t.UserId == submitterId)
+                : query.Where(t => t.UserId == submitterId);
         }
 
         if (status.HasValue)
@@ -113,7 +136,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             .Take(normalizedPageSize);
 
         var nowUtc = _timeProvider.GetUtcNow().UtcDateTime;
-        var items = await ProjectMatches(pagedQuery, viewerUserId, nowUtc, _decisionCutoff.TotalSeconds)
+        var items = await ProjectMatches(pagedQuery, viewerUserId, nowUtc, _decisionCutoff.TotalSeconds, projectPassengerAsSubmitter)
             .OrderBy(m => m.Status == "Submitted" ? 0 : m.Status == "Accepted" ? 1 : 2)
             .ThenByDescending(m => m.CreatedAt)
             .ThenByDescending(m => m.Id)
@@ -2513,7 +2536,8 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
         IQueryable<Transport> query,
         Guid viewerUserId,
         DateTime utcNow,
-        double decisionCutoffSeconds)
+        double decisionCutoffSeconds,
+        bool projectPassengerAsSubmitter = false)
     {
         var noShowCutoff = utcNow.AddHours(-24);
         var disputeCutoff = utcNow.AddHours(-48);
@@ -2528,7 +2552,12 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             Id = t.Id,
             TransportNeedId = t.TransportNeedId,
             TransportOfferId = t.TransportOfferId,
-            SubmitterUserId = t.UserId,
+            SubmitterUserId = projectPassengerAsSubmitter
+                              && t.TransportOffer != null
+                              && t.TransportOffer.UserId == t.UserId
+                              && t.TransportNeed != null
+                ? t.TransportNeed.UserId
+                : t.UserId,
             Status = t.Status.ToString(),
             CreatedAt = t.CreatedAt,
             DecisionCutoffAtUtc = t.Status == ETransportStatus.Submitted
@@ -2569,28 +2598,54 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                         : null
                 }
                 : null,
-            Submitter = t.User != null
-                ? new PosterContactModel
-                {
-                    FirstName = t.User.FirstName,
-                    LastName = t.User.LastName,
-                    AvatarUrl = t.User.AvatarUrl,
-                    Bio = t.User.Bio,
-                    Chattiness = TravelerProfileRules.FormatChattiness(t.User.Chattiness),
-                    MusicPreference = TravelerProfileRules.FormatMusicPreference(t.User.MusicPreference),
-                    SpokenLanguages = TravelerProfileRules.ParseSpokenLanguages(t.User.SpokenLanguages),
-                    Email = t.Status == ETransportStatus.Accepted || t.Status == ETransportStatus.Completed
-                        ? t.User.Email
-                        : null,
-                    PhoneNumber = t.Status == ETransportStatus.Accepted || t.Status == ETransportStatus.Completed
-                        ? t.User.PhoneNumber
-                        : null,
-                    ContactUnlocked = t.Status == ETransportStatus.Accepted || t.Status == ETransportStatus.Completed,
-                    EmailConfirmed = t.User.EmailConfirmed,
-                    ReviewCount = t.User.ReviewsReceived!.Count(r => !r.IsDeleted && r.IsPublished && (r.Transport == null || r.Transport.Status != ETransportStatus.NoShow)),
-                    AverageRating = t.User.ReviewsReceived!.Where(r => !r.IsDeleted && r.IsPublished && (r.Transport == null || r.Transport.Status != ETransportStatus.NoShow)).Average(r => (double?)r.Rating)
-                }
-                : null,
+            Submitter = projectPassengerAsSubmitter
+                        && t.TransportOffer != null
+                        && t.TransportOffer.UserId == t.UserId
+                        && t.TransportNeed != null
+                ? (t.TransportNeed.User != null
+                    ? new PosterContactModel
+                    {
+                        FirstName = t.TransportNeed.User.FirstName,
+                        LastName = t.TransportNeed.User.LastName,
+                        AvatarUrl = t.TransportNeed.User.AvatarUrl,
+                        Bio = t.TransportNeed.User.Bio,
+                        Chattiness = TravelerProfileRules.FormatChattiness(t.TransportNeed.User.Chattiness),
+                        MusicPreference = TravelerProfileRules.FormatMusicPreference(t.TransportNeed.User.MusicPreference),
+                        SpokenLanguages = TravelerProfileRules.ParseSpokenLanguages(t.TransportNeed.User.SpokenLanguages),
+                        Email = t.Status == ETransportStatus.Accepted || t.Status == ETransportStatus.Completed
+                            ? t.TransportNeed.User.Email
+                            : null,
+                        PhoneNumber = t.Status == ETransportStatus.Accepted || t.Status == ETransportStatus.Completed
+                            ? t.TransportNeed.User.PhoneNumber
+                            : null,
+                        ContactUnlocked = t.Status == ETransportStatus.Accepted || t.Status == ETransportStatus.Completed,
+                        EmailConfirmed = t.TransportNeed.User.EmailConfirmed,
+                        ReviewCount = t.TransportNeed.User.ReviewsReceived!.Count(r => !r.IsDeleted && r.IsPublished && (r.Transport == null || r.Transport.Status != ETransportStatus.NoShow)),
+                        AverageRating = t.TransportNeed.User.ReviewsReceived!.Where(r => !r.IsDeleted && r.IsPublished && (r.Transport == null || r.Transport.Status != ETransportStatus.NoShow)).Average(r => (double?)r.Rating)
+                    }
+                    : null)
+                : (t.User != null
+                    ? new PosterContactModel
+                    {
+                        FirstName = t.User.FirstName,
+                        LastName = t.User.LastName,
+                        AvatarUrl = t.User.AvatarUrl,
+                        Bio = t.User.Bio,
+                        Chattiness = TravelerProfileRules.FormatChattiness(t.User.Chattiness),
+                        MusicPreference = TravelerProfileRules.FormatMusicPreference(t.User.MusicPreference),
+                        SpokenLanguages = TravelerProfileRules.ParseSpokenLanguages(t.User.SpokenLanguages),
+                        Email = t.Status == ETransportStatus.Accepted || t.Status == ETransportStatus.Completed
+                            ? t.User.Email
+                            : null,
+                        PhoneNumber = t.Status == ETransportStatus.Accepted || t.Status == ETransportStatus.Completed
+                            ? t.User.PhoneNumber
+                            : null,
+                        ContactUnlocked = t.Status == ETransportStatus.Accepted || t.Status == ETransportStatus.Completed,
+                        EmailConfirmed = t.User.EmailConfirmed,
+                        ReviewCount = t.User.ReviewsReceived!.Count(r => !r.IsDeleted && r.IsPublished && (r.Transport == null || r.Transport.Status != ETransportStatus.NoShow)),
+                        AverageRating = t.User.ReviewsReceived!.Where(r => !r.IsDeleted && r.IsPublished && (r.Transport == null || r.Transport.Status != ETransportStatus.NoShow)).Average(r => (double?)r.Rating)
+                    }
+                    : null),
             CanDecide = t.Status == ETransportStatus.Submitted
                 && t.UserId != viewerUserId
                 && (
