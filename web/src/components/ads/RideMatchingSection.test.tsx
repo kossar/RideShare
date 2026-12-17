@@ -2676,4 +2676,121 @@ describe("RideMatchingSection", () => {
       );
     });
   }, 30000);
+
+  it("renders passenger identity, profile link, contact details, reliability, and stop manifest on the offer page for a linked existing-offer match", async () => {
+    const linkedMatch: TransportMatchModel = {
+      id: "match-linked-524",
+      transportNeedId: "need-524",
+      transportOfferId: "offer-524",
+      submitterUserId: "passenger-524",
+      status: "Accepted",
+      createdAt: "2026-12-16T10:00:00Z",
+      personCount: 2,
+      availableSeatCount: 3,
+      price: 14,
+      acceptedPaymentMethods: ["Cash"],
+      contactUnlocked: true,
+      priorCompletedRidesWithViewer: 2,
+      matchedPickupStop: {
+        orderIndex: -1,
+        city: "Tallinn",
+        address: "Viru 1",
+        isRouteOrigin: true,
+        isRouteDestination: false,
+      },
+      matchedDropoffStop: {
+        stopId: "stop-paide",
+        orderIndex: 0,
+        city: "Paide",
+        address: "Keskväljak 5",
+        estimatedOffsetMinutes: 60,
+        isRouteOrigin: false,
+        isRouteDestination: false,
+      },
+      submitter: {
+        firstName: "Liis",
+        lastName: "Reisija",
+        email: "liis.reisija@rideshare.ee",
+        phoneNumber: "+372 5240 0001",
+        contactUnlocked: true,
+        emailConfirmed: true,
+        reviewCount: 4,
+        averageRating: 4.8,
+        driverReviewCount: 0,
+        passengerReviewCount: 4,
+        passengerAverageRating: 4.8,
+        driverCompletedRidesCount: 0,
+        passengerCompletedRidesCount: 5,
+        acceptedCancellationCount: 0,
+        lateCancellationCount: 0,
+      },
+      canDecide: false,
+      canCancel: true,
+      canComplete: false,
+      canReportNoShow: false,
+      canDisputeNoShow: false,
+      hasDisputedNoShow: false,
+      canReview: false,
+      hasReviewed: false,
+      canConfirmAttendance: false,
+      canCheckIn: false,
+      unreadMessageCount: 0,
+      instantBookFallback: false,
+    };
+
+    vi.spyOn(TransportService, "getForOffer").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: paged([linkedMatch]),
+    });
+
+    render(
+      <MemoryRouter>
+        <RideMatchingSection
+          type="offer"
+          adId="offer-524"
+          adOwnerUserId="driver-524"
+          adOwnerName="Mati Autojuht"
+          isOwner={true}
+          defaultCount={3}
+          remainingSeats={1}
+          defaultPrice={14}
+          startLocation={{
+            id: "loc-start-524",
+            country: "Estonia",
+            city: "Tallinn",
+            address: "Viru 1",
+          }}
+          destinationLocation={{
+            id: "loc-dest-524",
+            country: "Estonia",
+            city: "Tartu",
+            address: "Raekoja 1",
+          }}
+          stopLocations={[
+            {
+              id: "stop-paide",
+              orderIndex: 0,
+              city: "Paide",
+              address: "Keskväljak 5",
+              estimatedOffsetMinutes: 60,
+            },
+          ]}
+          jwt="jwt-driver"
+        />
+      </MemoryRouter>
+    );
+
+    const passengerLink = await screen.findByRole("link", { name: "Liis Reisija" });
+    expect(passengerLink).toHaveAttribute("href", "/users/passenger-524");
+    expect(screen.getByRole("link", { name: "liis.reisija@rideshare.ee" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "+372 5240 0001" })).toBeInTheDocument();
+
+    // Stop-by-stop passenger manifest shows the passenger boarding at Tallinn and alighting at Paide
+    expect(screen.getByText(/\+2 peale: Liis Reisija \(2\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/-2 maha: Liis Reisija \(2\)/i)).toBeInTheDocument();
+
+    // Driver identity must not appear as the passenger on their own offer listing
+    expect(screen.queryByText(/Mati Autojuht/i)).not.toBeInTheDocument();
+  });
 });

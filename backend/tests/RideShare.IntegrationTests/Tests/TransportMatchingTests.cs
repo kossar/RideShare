@@ -1838,6 +1838,212 @@ public class TransportMatchingTests : IClassFixture<RideShareWebApplicationFacto
         p3Overbook.StatusCode.Should().Be(HttpStatusCode.Conflict);
     }
 
+    [Fact]
+    public async Task GetMatchesForOffer_AfterOfferForNeedWithExistingOfferId_ProjectsPassengerSubmitterReliabilityCoTravelerAndPiiMasking()
+    {
+        using var driverClient = CreateClient();
+        using var passengerClient = CreateClient();
+        using var otherDriverClient = CreateClient();
+
+        var driverEmail = $"driver-524-{Guid.NewGuid():N}@rideshare.ee";
+        var passengerEmail = $"passenger-524-{Guid.NewGuid():N}@rideshare.ee";
+        var otherDriverEmail = $"other-driver-524-{Guid.NewGuid():N}@rideshare.ee";
+
+        var driverToken = await RegisterAsync(driverClient, driverEmail, "+372 5240 0002", "Mati", "Autojuht");
+        var passengerToken = await RegisterAsync(passengerClient, passengerEmail, "+372 5240 0001", "Liis", "Reisija");
+        var otherDriverToken = await RegisterAsync(otherDriverClient, otherDriverEmail, "+372 5240 0003", "Toomas", "Kolmas");
+
+        driverClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverToken);
+        passengerClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", passengerToken);
+        otherDriverClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", otherDriverToken);
+
+        Guid driverId;
+        Guid passengerId;
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var driver = await db.Users.SingleAsync(u => u.Email == driverEmail);
+            var passenger = await db.Users.SingleAsync(u => u.Email == passengerEmail);
+            var otherDriver = await db.Users.SingleAsync(u => u.Email == otherDriverEmail);
+            driverId = driver.Id;
+            passengerId = passenger.Id;
+
+            var pastTime = DateTime.UtcNow.AddDays(-5);
+            var locStart = new RideShare.Domain.Entities.Location { UserId = driver.Id, Country = "Estonia", City = "Tallinn", Address = "Viru 1" };
+            var locDest = new RideShare.Domain.Entities.Location { UserId = driver.Id, Country = "Estonia", City = "Tartu", Address = "Raekoja 1" };
+            var driverHistVehicle = new RideShare.Domain.Entities.Vehicle { UserId = driver.Id, Make = "Skoda", Model = "Octavia", Number = "HIST01" };
+            var otherHistVehicle = new RideShare.Domain.Entities.Vehicle { UserId = otherDriver.Id, Make = "Toyota", Model = "Corolla", Number = "HIST02" };
+
+            // Prior completed ride #1: driver drove passenger (co-traveler count = 1, driver completed = 1, passenger completed = 1)
+            var histOffer1 = new RideShare.Domain.Entities.TransportOffer
+            {
+                UserId = driver.Id,
+                StartLocation = locStart,
+                DestinationLocation = locDest,
+                Vehicle = driverHistVehicle,
+                AvailableSeatCount = 3,
+                Price = 10m,
+                IsAd = true,
+                StartAt = pastTime
+            };
+            var histNeed1 = new RideShare.Domain.Entities.TransportNeed
+            {
+                UserId = passenger.Id,
+                StartLocation = locStart,
+                DestinationLocation = locDest,
+                PersonCount = 1,
+                Price = 10m,
+                IsAd = false,
+                StartAt = pastTime
+            };
+            var histTransport1 = new RideShare.Domain.Entities.Transport
+            {
+                UserId = passenger.Id,
+                TransportOffer = histOffer1,
+                TransportNeed = histNeed1
+            };
+            histTransport1.Accept(pastTime);
+            histTransport1.Complete();
+
+            // Prior completed ride #2: otherDriver drove passenger (passenger completed = 2, driver completed remains 1)
+            var histOffer2 = new RideShare.Domain.Entities.TransportOffer
+            {
+                UserId = otherDriver.Id,
+                StartLocation = locStart,
+                DestinationLocation = locDest,
+                Vehicle = otherHistVehicle,
+                AvailableSeatCount = 3,
+                Price = 10m,
+                IsAd = true,
+                StartAt = pastTime.AddDays(-1)
+            };
+            var histNeed2 = new RideShare.Domain.Entities.TransportNeed
+            {
+                UserId = passenger.Id,
+                StartLocation = locStart,
+                DestinationLocation = locDest,
+                PersonCount = 1,
+                Price = 10m,
+                IsAd = false,
+                StartAt = pastTime.AddDays(-1)
+            };
+            var histTransport2 = new RideShare.Domain.Entities.Transport
+            {
+                UserId = passenger.Id,
+                TransportOffer = histOffer2,
+                TransportNeed = histNeed2
+            };
+            histTransport2.Accept(pastTime.AddDays(-1));
+            histTransport2.Complete();
+
+            db.Transports.AddRange(histTransport1, histTransport2);
+            await db.SaveChangesAsync();
+        }
+
+        var departure = DateTime.UtcNow.AddDays(3);
+
+        var offerResp = await driverClient.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Audi", Model = "A4", Color = "Black", DefaultSeatCount = 4, Number = "524ABC" },
+            AvailableSeatCount = 3,
+            Price = 14m,
+            AcceptedPaymentMethods = ["Cash"],
+            IsAd = true,
+            StartAt = departure
+        });
+        offerResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var publicOffer = (await offerResp.Content.ReadFromJsonAsync<TransportOfferModel>())!;
+
+        var needResp = await passengerClient.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1" },
+            PersonCount = 2,
+            Price = 14m,
+            IsAd = true,
+            StartAt = departure
+        });
+        needResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var need = (await needResp.Content.ReadFromJsonAsync<TransportNeedModel>())!;
+
+        var linkResp = await driverClient.PostAsJsonAsync(
+            $"api/v1/Transports/offer-for-need/{need.Id}",
+            new OfferForNeedRequest { ExistingOfferId = publicOffer.Id });
+        linkResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var linkedMatch = (await linkResp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+
+        // Submitted state: GET /for-offer/{offerId} must project the passenger as Submitter with PII masked
+        var pendingOfferMatchesResp = await driverClient.GetAsync($"api/v1/Transports/for-offer/{publicOffer.Id}");
+        pendingOfferMatchesResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var pendingOfferMatches = (await pendingOfferMatchesResp.Content.ReadFromJsonAsync<PagedResult<TransportMatchModel>>())!;
+        pendingOfferMatches.Items.Should().ContainSingle(m => m.Id == linkedMatch.Id);
+
+        var pendingMatch = pendingOfferMatches.Items.Single();
+        pendingMatch.SubmitterUserId.Should().Be(passengerId);
+        pendingMatch.SubmitterUserId.Should().NotBe(driverId);
+        pendingMatch.Submitter.Should().NotBeNull();
+        pendingMatch.Submitter!.FirstName.Should().Be("Liis");
+        pendingMatch.Submitter.LastName.Should().Be("Reisija");
+        pendingMatch.ContactUnlocked.Should().BeFalse();
+        pendingMatch.Submitter.ContactUnlocked.Should().BeFalse();
+        pendingMatch.Submitter.Email.Should().BeNull();
+        pendingMatch.Submitter.PhoneNumber.Should().BeNull();
+        pendingMatch.Vehicle.Should().NotBeNull();
+        pendingMatch.Vehicle!.Number.Should().BeNull();
+        pendingMatch.Submitter.PassengerCompletedRidesCount.Should().Be(2);
+        pendingMatch.Submitter.DriverCompletedRidesCount.Should().Be(0);
+        pendingMatch.PriorCompletedRidesWithViewer.Should().Be(1);
+        pendingMatch.CanDecide.Should().BeFalse();
+
+        // Passenger (non-owner) viewing the offer sees their linked match; unrelated user sees none
+        var passengerOfferMatchesResp = await passengerClient.GetAsync($"api/v1/Transports/for-offer/{publicOffer.Id}");
+        passengerOfferMatchesResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var passengerOfferMatches = (await passengerOfferMatchesResp.Content.ReadFromJsonAsync<PagedResult<TransportMatchModel>>())!;
+        passengerOfferMatches.Items.Should().ContainSingle(m => m.Id == linkedMatch.Id);
+        passengerOfferMatches.Items[0].SubmitterUserId.Should().Be(passengerId);
+        passengerOfferMatches.Items[0].CanDecide.Should().BeTrue();
+
+        var unrelatedOfferMatchesResp = await otherDriverClient.GetAsync($"api/v1/Transports/for-offer/{publicOffer.Id}");
+        unrelatedOfferMatchesResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var unrelatedOfferMatches = (await unrelatedOfferMatchesResp.Content.ReadFromJsonAsync<PagedResult<TransportMatchModel>>())!;
+        unrelatedOfferMatches.Items.Should().BeEmpty();
+
+        // Need side still projects the driver as Submitter
+        var needMatchesResp = await passengerClient.GetAsync($"api/v1/Transports/for-need/{need.Id}");
+        needMatchesResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var needMatches = (await needMatchesResp.Content.ReadFromJsonAsync<PagedResult<TransportMatchModel>>())!;
+        var needMatch = needMatches.Items.Single(m => m.Id == linkedMatch.Id);
+        needMatch.SubmitterUserId.Should().Be(driverId);
+        needMatch.Submitter!.FirstName.Should().Be("Mati");
+        needMatch.CanDecide.Should().BeTrue();
+
+        // Passenger accepts the linked offer
+        var acceptResp = await passengerClient.PostAsync($"api/v1/Transports/{linkedMatch.Id}/accept", null);
+        acceptResp.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Accepted state: GET /for-offer/{offerId} unlocks passenger's PII and vehicle number
+        var acceptedOfferMatchesResp = await driverClient.GetAsync($"api/v1/Transports/for-offer/{publicOffer.Id}");
+        acceptedOfferMatchesResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var acceptedOfferMatches = (await acceptedOfferMatchesResp.Content.ReadFromJsonAsync<PagedResult<TransportMatchModel>>())!;
+        var acceptedMatch = acceptedOfferMatches.Items.Single(m => m.Id == linkedMatch.Id);
+
+        acceptedMatch.SubmitterUserId.Should().Be(passengerId);
+        acceptedMatch.Submitter.Should().NotBeNull();
+        acceptedMatch.Submitter!.FirstName.Should().Be("Liis");
+        acceptedMatch.Submitter.LastName.Should().Be("Reisija");
+        acceptedMatch.ContactUnlocked.Should().BeTrue();
+        acceptedMatch.Submitter.ContactUnlocked.Should().BeTrue();
+        acceptedMatch.Submitter.Email.Should().Be(passengerEmail);
+        acceptedMatch.Submitter.PhoneNumber.Should().Be("+372 5240 0001");
+        acceptedMatch.Vehicle.Should().NotBeNull();
+        acceptedMatch.Vehicle!.Number.Should().Be("524ABC");
+        acceptedMatch.Submitter.PassengerCompletedRidesCount.Should().Be(2);
+        acceptedMatch.Submitter.DriverCompletedRidesCount.Should().Be(0);
+        acceptedMatch.PriorCompletedRidesWithViewer.Should().Be(1);
+    }
+
     private sealed class MutableTimeProvider : TimeProvider
     {
         private DateTimeOffset _utcNow = DateTimeOffset.UtcNow;
