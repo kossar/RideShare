@@ -36,7 +36,11 @@ export type TokenRefreshResult =
   | { status: "rejected" }
   | { status: "aborted" };
 
-export type TokenRefreshHandler = () => Promise<TokenRefreshResult | string | null>;
+export type TokenRefreshHandler = (
+  failedToken?: string
+) => Promise<TokenRefreshResult | string | null>;
+
+export type UnauthorizedHandler = (failedToken?: string) => void;
 
 export function normalizeTokenRefreshResult(
   result: TokenRefreshResult | string | null | undefined
@@ -75,9 +79,9 @@ export interface IPagedResult<T> {
 }
 
 export abstract class BaseService {
-  private static onUnauthorized?: () => void;
+  private static onUnauthorized?: UnauthorizedHandler;
   private static onTokenRefresh?: TokenRefreshHandler;
-  private static refreshPromise: Promise<TokenRefreshResult> | null = null;
+  private static refreshPromises = new Map<string, Promise<TokenRefreshResult>>();
   private static onConnectivityChange?: (unreachable: boolean) => void;
 
   protected static axios = (() => {
@@ -114,12 +118,14 @@ export abstract class BaseService {
           const originalConfig = error.config as
             (AxiosRequestConfig & { _retry?: boolean }) | undefined;
           const hadAuthHeader = Boolean(BaseService.getAuthorizationHeader(originalConfig));
+          const failedToken = BaseService.getBearerToken(originalConfig);
           const requestUrl = originalConfig?.url ?? "";
+          const isLogoutEndpoint = requestUrl.includes("Account/Logout");
           const isAuthEndpoint =
             requestUrl.includes("Account/Refresh") ||
             requestUrl.includes("Account/Login") ||
             requestUrl.includes("Account/Register") ||
-            requestUrl.includes("Account/Logout");
+            isLogoutEndpoint;
 
           if (
             status === 401 &&
@@ -130,7 +136,7 @@ export abstract class BaseService {
             BaseService.onTokenRefresh
           ) {
             originalConfig._retry = true;
-            const refreshResult = await BaseService.runSingleFlightRefresh();
+            const refreshResult = await BaseService.runSingleFlightRefresh(failedToken);
             if (refreshResult.status === "refreshed") {
               const headers = AxiosHeaders.from(originalConfig.headers as AxiosHeaders);
               headers.set("Authorization", `Bearer ${refreshResult.token}`);
@@ -138,13 +144,13 @@ export abstract class BaseService {
               return BaseService.axios.request(originalConfig);
             }
             if (refreshResult.status === "rejected") {
-              BaseService.onUnauthorized?.();
+              BaseService.onUnauthorized?.(failedToken);
             }
             return Promise.reject(error);
           }
 
-          if (status === 401 && hadAuthHeader) {
-            BaseService.onUnauthorized?.();
+          if (status === 401 && hadAuthHeader && !isLogoutEndpoint) {
+            BaseService.onUnauthorized?.(failedToken);
           }
         }
         return Promise.reject(error);
@@ -165,31 +171,47 @@ export abstract class BaseService {
     return (headers as Record<string, unknown>).Authorization;
   }
 
-  private static async runSingleFlightRefresh(): Promise<TokenRefreshResult> {
-    if (!this.onTokenRefresh) {
-      return { status: "rejected" };
+  private static getBearerToken(config?: AxiosRequestConfig): string | undefined {
+    const rawHeader = this.getAuthorizationHeader(config);
+    if (typeof rawHeader !== "string") {
+      return undefined;
     }
-    if (!this.refreshPromise) {
-      this.refreshPromise = (async () => {
-        try {
-          return normalizeTokenRefreshResult(await this.onTokenRefresh!());
-        } catch {
-          return { status: "transient_error" };
-        } finally {
-          this.refreshPromise = null;
-        }
-      })();
-    }
-    return this.refreshPromise;
+    const match = /^Bearer\s+(.+)$/i.exec(rawHeader.trim());
+    return match?.[1]?.trim() || undefined;
   }
 
-  static setUnauthorizedHandler(handler?: () => void): void {
+  private static async runSingleFlightRefresh(failedToken?: string): Promise<TokenRefreshResult> {
+    const handler = this.onTokenRefresh;
+    if (!handler) {
+      return { status: "rejected" };
+    }
+    const key = failedToken ?? "";
+    const existing = this.refreshPromises.get(key);
+    if (existing) {
+      return existing;
+    }
+    const promise = (async (): Promise<TokenRefreshResult> => {
+      try {
+        return normalizeTokenRefreshResult(await handler(failedToken));
+      } catch {
+        return { status: "transient_error" };
+      }
+    })().finally(() => {
+      if (this.refreshPromises.get(key) === promise) {
+        this.refreshPromises.delete(key);
+      }
+    });
+    this.refreshPromises.set(key, promise);
+    return promise;
+  }
+
+  static setUnauthorizedHandler(handler?: UnauthorizedHandler): void {
     this.onUnauthorized = handler;
   }
 
   static setTokenRefreshHandler(handler?: TokenRefreshHandler): void {
     this.onTokenRefresh = handler;
-    this.refreshPromise = null;
+    this.refreshPromises.clear();
   }
 
   static setConnectivityHandler(handler?: (unreachable: boolean) => void): void {

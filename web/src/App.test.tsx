@@ -425,3 +425,161 @@ test("wires RealtimeService refresh and unauthorized handlers with single-flight
   expect(setRtRefreshSpy).toHaveBeenLastCalledWith(undefined);
   expect(setRtUnauthorizedSpy).toHaveBeenLastCalledWith(undefined);
 });
+
+test("aborts stale-session 401 refresh and ignores stale unauthorized callbacks after logout and login as another user", async () => {
+  const user = userEvent.setup();
+  saveAuthState(
+    {
+      token: "userA-jwt",
+      refreshToken: "userA-rt",
+      firstname: "Mari",
+      lastname: "Tamm",
+    },
+    true
+  );
+
+  const refreshSpy = vi.spyOn(AccountService, "refreshToken");
+  vi.spyOn(AccountService, "logout").mockResolvedValue({ ok: true, statusCode: 204 });
+  vi.spyOn(AccountService, "login").mockResolvedValue({
+    token: "userB-jwt",
+    refreshToken: "userB-rt",
+    firstname: "Jüri",
+    lastname: "Kask",
+  });
+
+  render(
+    <MemoryRouter>
+      <App />
+    </MemoryRouter>
+  );
+
+  expect(await screen.findByRole("main")).toBeInTheDocument();
+  const refreshHandler =
+    mockedSetTokenRefreshHandler.mock.calls[
+      mockedSetTokenRefreshHandler.mock.calls.length - 1
+    ]?.[0];
+  const mockedSetUnauthorizedHandler = vi.mocked(BaseService.setUnauthorizedHandler);
+  const unauthorizedHandler =
+    mockedSetUnauthorizedHandler.mock.calls[
+      mockedSetUnauthorizedHandler.mock.calls.length - 1
+    ]?.[0];
+  expect(refreshHandler).toBeDefined();
+  expect(unauthorizedHandler).toBeDefined();
+
+  // Log out User A
+  await user.click(screen.getByRole("button", { name: /Kasutaja menüü/i }));
+  await user.click(screen.getByRole("menuitem", { name: /Logi välja/i }));
+  expect(loadAuthState()).toEqual(EMPTY_AUTH);
+
+  // Delayed 401 from User A while logged out -> aborted, no refresh call
+  await expect(refreshHandler!("userA-jwt")).resolves.toEqual({ status: "aborted" });
+  expect(refreshSpy).not.toHaveBeenCalled();
+
+  // Log in as User B
+  await user.click(screen.getAllByRole("link", { name: /Logi sisse/i })[0]);
+  await user.type(await screen.findByLabelText(/E-mail/i), "juri@rideshare.ee");
+  await user.type(screen.getByLabelText(/Parool/i), "Password1!");
+  await user.click(screen.getByRole("button", { name: /Logi sisse/i }));
+
+  await waitFor(() =>
+    expect(loadAuthState()).toMatchObject({
+      token: "userB-jwt",
+      refreshToken: "userB-rt",
+      firstname: "Jüri",
+      lastname: "Kask",
+    })
+  );
+
+  // Delayed 401 from User A after User B logged in -> aborted without refreshing User B or clearing auth
+  await expect(refreshHandler!("userA-jwt")).resolves.toEqual({ status: "aborted" });
+  expect(refreshSpy).not.toHaveBeenCalled();
+
+  // Stale unauthorized callback for User A's token -> ignored, User B remains signed in
+  act(() => {
+    unauthorizedHandler!("userA-jwt");
+  });
+  expect(loadAuthState()).toMatchObject({
+    token: "userB-jwt",
+    refreshToken: "userB-rt",
+    firstname: "Jüri",
+    lastname: "Kask",
+  });
+  expect(screen.getByRole("button", { name: /Kasutaja menüü/i })).toBeInTheDocument();
+});
+
+test("reuses active refreshed token for late 401s from the same session without re-refreshing, then clears tracking on logout", async () => {
+  const user = userEvent.setup();
+  saveAuthState(
+    {
+      token: "userA-jwt-1",
+      refreshToken: "userA-rt-1",
+      firstname: "Mari",
+      lastname: "Tamm",
+    },
+    true
+  );
+
+  const refreshSpy = vi.spyOn(AccountService, "refreshToken").mockResolvedValueOnce({
+    ok: true,
+    statusCode: 200,
+    data: {
+      token: "userA-jwt-2",
+      refreshToken: "userA-rt-2",
+      expiresAt: "2026-12-16T12:00:00Z",
+      userId: "user-1",
+      firstName: "Mari",
+      lastName: "Tamm",
+      roles: [],
+    },
+  });
+  vi.spyOn(AccountService, "logout").mockResolvedValue({ ok: true, statusCode: 204 });
+  vi.spyOn(AccountService, "login").mockResolvedValue({
+    token: "userB-jwt",
+    refreshToken: "userB-rt",
+    firstname: "Jüri",
+    lastname: "Kask",
+  });
+
+  render(
+    <MemoryRouter>
+      <App />
+    </MemoryRouter>
+  );
+
+  expect(await screen.findByRole("main")).toBeInTheDocument();
+  const refreshHandler =
+    mockedSetTokenRefreshHandler.mock.calls[
+      mockedSetTokenRefreshHandler.mock.calls.length - 1
+    ]?.[0];
+  expect(refreshHandler).toBeDefined();
+
+  // First 401 with userA-jwt-1 refreshes to userA-jwt-2
+  await act(async () => {
+    await expect(refreshHandler!("userA-jwt-1")).resolves.toEqual({
+      status: "refreshed",
+      token: "userA-jwt-2",
+    });
+  });
+  expect(refreshSpy).toHaveBeenCalledTimes(1);
+
+  // Late 401 from another request in the same session carrying userA-jwt-1 reuses userA-jwt-2
+  await expect(refreshHandler!("userA-jwt-1")).resolves.toEqual({
+    status: "refreshed",
+    token: "userA-jwt-2",
+  });
+  expect(refreshSpy).toHaveBeenCalledTimes(1);
+
+  // After logout + login as User B, neither userA-jwt-1 nor userA-jwt-2 can refresh or reuse User B's token
+  await user.click(screen.getByRole("button", { name: /Kasutaja menüü/i }));
+  await user.click(screen.getByRole("menuitem", { name: /Logi välja/i }));
+  await user.click(screen.getAllByRole("link", { name: /Logi sisse/i })[0]);
+  await user.type(await screen.findByLabelText(/E-mail/i), "juri@rideshare.ee");
+  await user.type(screen.getByLabelText(/Parool/i), "Password1!");
+  await user.click(screen.getByRole("button", { name: /Logi sisse/i }));
+
+  await waitFor(() => expect(loadAuthState().token).toBe("userB-jwt"));
+
+  await expect(refreshHandler!("userA-jwt-1")).resolves.toEqual({ status: "aborted" });
+  await expect(refreshHandler!("userA-jwt-2")).resolves.toEqual({ status: "aborted" });
+  expect(refreshSpy).toHaveBeenCalledTimes(1);
+});
