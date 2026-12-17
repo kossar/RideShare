@@ -124,19 +124,6 @@ public class ConfirmedCoPassengersTests : IClassFixture<RideShareWebApplicationF
         var offer = await offerResp.Content.ReadFromJsonAsync<TransportOfferModel>();
         var paideStopId = offer!.StopLocations!.Single().Id!.Value;
 
-        // Seed published and unpublished reviews for Kati (p1), and mark Mati (p2) emailConfirmed = false
-        using (var scope = _factory.Services.CreateScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var r1 = new Review(driverId, p1Id, Guid.NewGuid(), 5);
-            r1.Publish(DateTime.UtcNow.AddDays(-2));
-            var r2 = new Review(p2Id, p1Id, Guid.NewGuid(), 4);
-            r2.Publish(DateTime.UtcNow.AddDays(-1));
-            var unpublished = new Review(driverId, p2Id, Guid.NewGuid(), 1);
-            db.Reviews.AddRange(r1, r2, unpublished);
-            await db.SaveChangesAsync();
-        }
-
         // p1 books Tallinn -> Paide (1 seat) and driver accepts
         var m1Resp = await p1Client.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer.Id}", new RequestForOfferRequest
         {
@@ -156,6 +143,19 @@ public class ConfirmedCoPassengersTests : IClassFixture<RideShareWebApplicationF
         m2Resp.StatusCode.Should().Be(HttpStatusCode.Created);
         var m2 = await m2Resp.Content.ReadFromJsonAsync<TransportMatchModel>();
         (await driverClient.PostAsync($"api/v1/Transports/{m2!.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Seed published and unpublished reviews for Kati (p1) and Mati (p2) linked to persisted transports
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var r1 = new Review(driverId, p1Id, m1.Id, 5);
+            r1.Publish(DateTime.UtcNow.AddDays(-2));
+            var r2 = new Review(p2Id, p1Id, m1.Id, 4);
+            r2.Publish(DateTime.UtcNow.AddDays(-1));
+            var unpublished = new Review(driverId, p2Id, m2.Id, 1);
+            db.Reviews.AddRange(r1, r2, unpublished);
+            await db.SaveChangesAsync();
+        }
 
         // p3 submits (stays Submitted -> must NOT appear)
         var m3Resp = await p3Client.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer.Id}", new RequestForOfferRequest

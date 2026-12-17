@@ -1002,10 +1002,10 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
             PosterAvatarUrl = to.User != null ? to.User.AvatarUrl : null,
             PosterEmailConfirmed = to.User != null && to.User.EmailConfirmed,
             PosterReviewCount = to.User != null
-                ? to.User.ReviewsReceived!.Count(r => !r.IsDeleted && r.IsPublished)
+                ? to.User.ReviewsReceived!.Count(r => !r.IsDeleted && r.IsPublished && (r.Transport == null || r.Transport.Status != ETransportStatus.NoShow))
                 : 0,
             PosterAverageRating = to.User != null
-                ? to.User.ReviewsReceived!.Where(r => !r.IsDeleted && r.IsPublished).Average(r => (double?)r.Rating)
+                ? to.User.ReviewsReceived!.Where(r => !r.IsDeleted && r.IsPublished && (r.Transport == null || r.Transport.Status != ETransportStatus.NoShow)).Average(r => (double?)r.Rating)
                 : null,
             VehicleMake = to.Vehicle != null ? to.Vehicle.Make : null,
             VehicleModel = to.Vehicle != null ? to.Vehicle.Model : null,
@@ -1101,8 +1101,8 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                         PhoneNumber = contactUnlocked ? to.User.PhoneNumber : null,
                         ContactUnlocked = contactUnlocked,
                         EmailConfirmed = to.User.EmailConfirmed,
-                        ReviewCount = to.User.ReviewsReceived!.Count(r => !r.IsDeleted && r.IsPublished),
-                        AverageRating = to.User.ReviewsReceived!.Where(r => !r.IsDeleted && r.IsPublished).Average(r => (double?)r.Rating)
+                        ReviewCount = to.User.ReviewsReceived!.Count(r => !r.IsDeleted && r.IsPublished && (r.Transport == null || r.Transport.Status != ETransportStatus.NoShow)),
+                        AverageRating = to.User.ReviewsReceived!.Where(r => !r.IsDeleted && r.IsPublished && (r.Transport == null || r.Transport.Status != ETransportStatus.NoShow)).Average(r => (double?)r.Rating)
                     },
                 AvailableSeatCount = to.AvailableSeatCount,
                 RemainingSeatCount = Math.Max(
@@ -1326,6 +1326,7 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                         .AsNoTracking()
                         .Where(r => !r.IsDeleted
                                     && r.IsPublished
+                                    && (r.Transport == null || r.Transport.Status != ETransportStatus.NoShow)
                                     && visiblePassengerIds.Contains(r.RevieweeId))
                         .GroupBy(r => r.RevieweeId)
                         .Select(g => new

@@ -2587,8 +2587,8 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                         : null,
                     ContactUnlocked = t.Status == ETransportStatus.Accepted || t.Status == ETransportStatus.Completed,
                     EmailConfirmed = t.User.EmailConfirmed,
-                    ReviewCount = t.User.ReviewsReceived!.Count(r => !r.IsDeleted && r.IsPublished),
-                    AverageRating = t.User.ReviewsReceived!.Where(r => !r.IsDeleted && r.IsPublished).Average(r => (double?)r.Rating)
+                    ReviewCount = t.User.ReviewsReceived!.Count(r => !r.IsDeleted && r.IsPublished && (r.Transport == null || r.Transport.Status != ETransportStatus.NoShow)),
+                    AverageRating = t.User.ReviewsReceived!.Where(r => !r.IsDeleted && r.IsPublished && (r.Transport == null || r.Transport.Status != ETransportStatus.NoShow)).Average(r => (double?)r.Rating)
                 }
                 : null,
             CanDecide = t.Status == ETransportStatus.Submitted
