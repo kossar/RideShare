@@ -806,6 +806,55 @@ public class AccountServiceTests
     }
 
     [Fact]
+    public async Task ChangePasswordAsync_RejectsInvalidOrLockedOutCurrentPassword_WithLockoutTrackingAndSessionRevocation()
+    {
+        var user = CreateUser("chgpwd-lockout@rideshare.ee");
+        const string initialHash = "initial-password-hash";
+        const string initialStamp = "stamp-owner";
+        user.PasswordHash = initialHash;
+        user.SecurityStamp = initialStamp;
+        var harness = CreateHarness(user);
+
+        // 1. Invalid CurrentPassword -> 400 BadRequest (invalid_credentials), verified with lockoutOnFailure: true outside transaction
+        harness.SignInManager.SignInResultOverride = SignInResult.Failed;
+        var invalidResult = await harness.ProfileService.ChangePasswordAsync(user.Id, new ChangePasswordRequest
+        {
+            CurrentPassword = "WrongPassword1!",
+            NewPassword = "NewPassword2!",
+            ConfirmNewPassword = "NewPassword2!"
+        });
+        invalidResult.Outcome.Should().Be(ServiceOutcome.BadRequest);
+        invalidResult.ErrorCode.Should().Be(ApiErrorCodes.InvalidCredentials);
+        harness.SignInManager.LastLockoutOnFailure.Should().BeTrue();
+        harness.UnitOfWork.TransactionCount.Should().Be(0);
+        harness.UnitOfWork.RolledBackTransactionCount.Should().Be(0);
+        user.PasswordHash.Should().Be(initialHash);
+        user.SecurityStamp.Should().Be(initialStamp);
+        harness.UnitOfWork.RefreshTokenRepo.RevokedAllUsers.Should().BeEmpty();
+        harness.UnitOfWork.UserDeviceRepo.SoftDeletedUsers.Should().BeEmpty();
+        harness.RealtimeRevoker.DisconnectedUsers.Should().BeEmpty();
+
+        // 2. LockedOut -> 423 Locked (account_locked), revokes sessions + push devices + SignalR connections outside transaction
+        harness.SignInManager.SignInResultOverride = SignInResult.LockedOut;
+        var lockedOutResult = await harness.ProfileService.ChangePasswordAsync(user.Id, new ChangePasswordRequest
+        {
+            CurrentPassword = "WrongPassword5!",
+            NewPassword = "NewPassword2!",
+            ConfirmNewPassword = "NewPassword2!"
+        });
+        lockedOutResult.Outcome.Should().Be(ServiceOutcome.LockedOut);
+        lockedOutResult.ErrorCode.Should().Be(ApiErrorCodes.AccountLocked);
+        harness.SignInManager.LastLockoutOnFailure.Should().BeTrue();
+        harness.UnitOfWork.TransactionCount.Should().Be(0);
+        harness.UnitOfWork.RolledBackTransactionCount.Should().Be(0);
+        user.PasswordHash.Should().Be(initialHash);
+        user.SecurityStamp.Should().Be(initialStamp);
+        harness.UnitOfWork.RefreshTokenRepo.RevokedAllUsers.Should().ContainSingle().Which.Should().Be(user.Id);
+        harness.UnitOfWork.UserDeviceRepo.SoftDeletedUsers.Should().ContainSingle().Which.Should().Be(user.Id);
+        harness.RealtimeRevoker.DisconnectedUsers.Should().ContainSingle().Which.Should().Be(user.Id);
+    }
+
+    [Fact]
     public async Task ChangePasswordAsync_PreservesExplicitOrExistingSessionDeviceName()
     {
         var user = CreateUser("user@rideshare.ee");

@@ -119,27 +119,14 @@ public sealed class AccountProfileService : IAccountProfileService
                     ApiErrorCode.ValidationFailed);
             }
 
-            // Verify outside the profile update transaction so AccessFailedCount / LockoutEnd persist on failure.
-            var passwordOutcome = await _identityGateway.CheckPasswordSignInAsync(
+            var passwordFailure = await VerifyCurrentPasswordWithLockoutAsync<UserProfile>(
                 currentUser.Id,
                 dto.CurrentPassword,
-                lockoutOnFailure: true,
+                "Profile email change",
                 cancellationToken);
-            if (passwordOutcome == PasswordSignInOutcome.LockedOut)
+            if (passwordFailure != null)
             {
-                await _sessionRevocationService.RevokeAllUserSessionsAsync(currentUser.Id, cancellationToken);
-                _logger.LogWarning("Profile email change blocked: user {UserId} is locked out", currentUser.Id);
-                return ServiceResult.LockedOut<UserProfile>(
-                    "Account is temporarily locked due to multiple failed password attempts.",
-                    ApiErrorCode.AccountLocked);
-            }
-
-            if (passwordOutcome != PasswordSignInOutcome.Succeeded)
-            {
-                _logger.LogWarning("Profile email change rejected due to invalid current password for user {UserId}", currentUser.Id);
-                return ServiceResult.BadRequest<UserProfile>(
-                    "Incorrect current password.",
-                    ApiErrorCode.InvalidCredentials);
+                return passwordFailure;
             }
 
             emailChangeAuthorized = true;
@@ -240,6 +227,22 @@ public sealed class AccountProfileService : IAccountProfileService
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
+
+        var currentUser = await _identityGateway.FindByIdAsync(userId, cancellationToken);
+        if (currentUser == null || currentUser.IsDeleted)
+        {
+            return ServiceResult.NotFound<JwtResponse>("User profile not found.");
+        }
+
+        var passwordFailure = await VerifyCurrentPasswordWithLockoutAsync<JwtResponse>(
+            currentUser.Id,
+            dto.CurrentPassword,
+            "Password change",
+            cancellationToken);
+        if (passwordFailure != null)
+        {
+            return passwordFailure;
+        }
 
         var txResult = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
@@ -378,6 +381,38 @@ public sealed class AccountProfileService : IAccountProfileService
 
         _logger.LogInformation("Deleted avatar for user {UserId}", userId);
         return ServiceResult.Ok();
+    }
+
+    private async Task<ServiceResult<T>?> VerifyCurrentPasswordWithLockoutAsync<T>(
+        Guid userId,
+        string currentPassword,
+        string operationName,
+        CancellationToken cancellationToken) where T : notnull
+    {
+        // Verify outside the mutation transaction so AccessFailedCount / LockoutEnd persist on failure.
+        var passwordOutcome = await _identityGateway.CheckPasswordSignInAsync(
+            userId,
+            currentPassword,
+            lockoutOnFailure: true,
+            cancellationToken);
+        if (passwordOutcome == PasswordSignInOutcome.LockedOut)
+        {
+            await _sessionRevocationService.RevokeAllUserSessionsAsync(userId, CancellationToken.None);
+            _logger.LogWarning("{Operation} blocked: user {UserId} is locked out", operationName, userId);
+            return ServiceResult.LockedOut<T>(
+                "Account is temporarily locked due to multiple failed password attempts.",
+                ApiErrorCode.AccountLocked);
+        }
+
+        if (passwordOutcome != PasswordSignInOutcome.Succeeded)
+        {
+            _logger.LogWarning("{Operation} rejected due to invalid current password for user {UserId}", operationName, userId);
+            return ServiceResult.BadRequest<T>(
+                "Incorrect current password.",
+                ApiErrorCode.InvalidCredentials);
+        }
+
+        return null;
     }
 
     private async Task DeleteStoredFileSafelyAsync(string fileUrlOrKey)
