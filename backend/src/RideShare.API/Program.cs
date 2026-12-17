@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.IdentityModel.Tokens.Jwt;
-using System.Net;
 using System.Text;
 using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
@@ -197,22 +196,10 @@ builder.Services
         };
     });
 
+var forwardedHeadersSettings = ForwardedHeadersConfiguration.Parse(builder.Configuration);
 builder.Services.Configure<ForwardedHeadersOptions>(options =>
 {
-    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
-    options.ForwardLimit = 2;
-
-    var knownProxies = builder.Configuration.GetSection("ForwardedHeaders:KnownProxies").Get<string[]>();
-    if (knownProxies != null)
-    {
-        foreach (var proxy in knownProxies)
-        {
-            if (IPAddress.TryParse(proxy, out var ip))
-            {
-                options.KnownProxies.Add(ip);
-            }
-        }
-    }
+    ForwardedHeadersConfiguration.Apply(options, forwardedHeadersSettings);
 });
 
 var rateLimitingEnabled = builder.Configuration.GetValue("RateLimiting:Enabled", true);
