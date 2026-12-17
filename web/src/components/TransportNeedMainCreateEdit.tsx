@@ -2,18 +2,16 @@ import { Box, TextField, Typography } from "@mui/material";
 import { AdapterDateFns } from "@mui/x-date-pickers/AdapterDateFnsV3";
 import { LocalizationProvider } from "@mui/x-date-pickers/LocalizationProvider";
 import { DateTimePicker } from "@mui/x-date-pickers/DateTimePicker";
-import { enUS } from "date-fns/locale/en-US";
-import { et } from "date-fns/locale/et";
 import { useTranslation } from "react-i18next";
 import { parseOptionalNumberInput } from "../helpers/adWizardHelpers";
-import { normalizeLanguage } from "../i18n";
+import { getDateFnsLocale } from "../helpers/dateLocale";
 import { ITransportNeedCreateEditProps } from "../types/ITransportNeedCreateEditProps";
 import DepartureTimePresets from "./ads/DepartureTimePresets";
 import RidePreferencesFields from "./ads/RidePreferencesFields";
 
 const TransportNeedMainCreateEdit = (props: ITransportNeedCreateEditProps) => {
   const { t, i18n } = useTranslation();
-  const dateLocale = normalizeLanguage(i18n.language) === "en" ? enUS : et;
+  const dateLocale = getDateFnsLocale(i18n.language);
 
   return (
     <Box

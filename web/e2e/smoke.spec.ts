@@ -240,11 +240,15 @@ test.describe("RideShare browser click-through smoke suite", () => {
     await expect(page.locator("p", { hasText: "Põltsamaa" })).toBeVisible();
     await expect(page.getByText("rideshare@info.ee")).toBeVisible();
 
-    // Language switcher ET -> EN -> ET without reload
+    // Language switcher ET -> EN -> UK -> RU -> ET without reload
     await page.getByRole("button", { name: "Lülitu inglise keelele" }).click();
     await expect(page.getByRole("link", { name: "Ride requests" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Ride offers" })).toBeVisible();
-    await page.getByRole("button", { name: "Switch to Estonian" }).click();
+    await page.getByRole("button", { name: "Switch to Ukrainian" }).click();
+    await expect(page.getByRole("link", { name: "Запити поїздок" })).toBeVisible();
+    await page.getByRole("button", { name: "Перемкнути на російську" }).click();
+    await expect(page.getByRole("link", { name: "Запросы поездок" })).toBeVisible();
+    await page.getByRole("button", { name: "Переключить на эстонский" }).click();
     await expect(page.getByRole("link", { name: "Soovid" })).toBeVisible();
 
     // Theme toggle Light <-> Dark
@@ -749,6 +753,8 @@ test.describe("RideShare browser click-through smoke suite", () => {
           page.getByRole("button", { name: /Lülitu (tumedale|heledale) režiimile/i }),
           page.getByRole("button", { name: "Lülitu eesti keelele" }),
           page.getByRole("button", { name: "Lülitu inglise keelele" }),
+          page.getByRole("button", { name: "Lülitu ukraina keelele" }),
+          page.getByRole("button", { name: "Lülitu vene keelele" }),
         ];
         if (authenticated) {
           controls.push(header.getByRole("button", { name: /Teavitused/i }));

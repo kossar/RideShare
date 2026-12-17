@@ -60,6 +60,8 @@
     "languageSwitcher": "Language selection",
     "switchToEstonian": "Switch to Estonian",
     "switchToEnglish": "Switch to English",
+    "switchToUkrainian": "Switch to Ukrainian",
+    "switchToRussian": "Switch to Russian",
     "skipToContent": "Skip to main content",
     "switchToDarkMode": "Switch to dark mode",
     "switchToLightMode": "Switch to light mode"
@@ -136,6 +138,8 @@
     "saveFailed": "Failed to save profile.",
     "deleteFailed": "Failed to delete account.",
     "saveSuccess": "Profile changes have been saved.",
+    "preferredLocaleLabel": "Preferred language",
+    "preferredLocaleHelper": "Used for the app interface, emails, and ride notifications.",
     "emailChangeCurrentPassword": "Current password (confirm email change)",
     "emailChangePasswordHint": "Enter your current password to confirm changing your email address.",
     "emailVerifiedBadge": "Verified email",

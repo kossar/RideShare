@@ -19,8 +19,6 @@ import {
 import { AdapterDateFns } from "@mui/x-date-pickers/AdapterDateFnsV3";
 import { DateTimePicker } from "@mui/x-date-pickers/DateTimePicker";
 import { LocalizationProvider } from "@mui/x-date-pickers/LocalizationProvider";
-import { enUS } from "date-fns/locale/en-US";
-import { et } from "date-fns/locale/et";
 import { useEffect, useMemo, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { useTranslation } from "react-i18next";
@@ -28,7 +26,7 @@ import { useNavigate } from "react-router-dom";
 import { z } from "zod";
 import { useSnackbar } from "../../context/SnackbarContext";
 import { getDeparturePresetDate } from "../../helpers/adWizardHelpers";
-import { normalizeLanguage } from "../../i18n";
+import { getDateFnsLocale } from "../../helpers/dateLocale";
 import { isEmailVerificationRequiredError } from "../../services/BaseService";
 import { TransportService } from "../../services/TransportService";
 import EmailVerificationRequiredBanner from "../EmailVerificationRequiredBanner";
@@ -60,7 +58,7 @@ const CloneRideDialog = ({ target, jwt, onClose, onCloned }: CloneRideDialogProp
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const { showSnackbar } = useSnackbar();
-  const dateLocale = normalizeLanguage(i18n.language) === "en" ? enUS : et;
+  const dateLocale = getDateFnsLocale(i18n.language);
 
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [emailVerificationRequired, setEmailVerificationRequired] = useState(false);

@@ -198,8 +198,160 @@ public class LocalizationAndDateRangeTests
         offerValidator.Validate(offerWithUnspecified).IsValid.Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData("et", "et")]
+    [InlineData("et-EE", "et")]
+    [InlineData("et_EE", "et")]
+    [InlineData("en", "en-GB")]
+    [InlineData("en-GB", "en-GB")]
+    [InlineData("en-US", "en-GB")]
+    [InlineData("uk", "uk")]
+    [InlineData("uk-UA", "uk")]
+    [InlineData("uk_UA", "uk")]
+    [InlineData("UK-ee", "uk")]
+    [InlineData("ru", "ru")]
+    [InlineData("ru-RU", "ru")]
+    [InlineData("ru_EE", "ru")]
+    [InlineData("RU", "ru")]
+    public void SupportedLocales_NormalizeOrNull_AcceptsAllSupportedLocales(string raw, string expected)
+    {
+        SupportedLocales.NormalizeOrNull(raw).Should().Be(expected);
+        SupportedLocales.IsValidOrEmpty(raw).Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData("de")]
+    [InlineData("fr-FR")]
+    [InlineData("xx-INVALID")]
+    [InlineData("ukr")]
+    [InlineData("rus")]
+    public void SupportedLocales_NormalizeOrNull_RejectsUnsupportedLocales(string raw)
+    {
+        SupportedLocales.NormalizeOrNull(raw).Should().BeNull();
+        SupportedLocales.IsValidOrEmpty(raw).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("et", "et-EE", "Europe/Tallinn")]
+    [InlineData("uk", "uk-UA", "Europe/Tallinn")]
+    [InlineData("uk-UA", "uk-UA", "Europe/Tallinn")]
+    [InlineData("ru", "ru-RU", "Europe/Tallinn")]
+    [InlineData("ru-RU", "ru-RU", "Europe/Tallinn")]
+    [InlineData("en-GB", "en-GB", "UTC")]
+    public void SupportedLocales_ResolvesCultureAndDisplayTimeZone(
+        string locale,
+        string expectedCulture,
+        string expectedTimeZoneId)
+    {
+        SupportedLocales.GetCultureInfo(locale).Name.Should().Be(expectedCulture);
+        var tz = SupportedLocales.GetDisplayTimeZone(locale);
+        if (expectedTimeZoneId == "UTC")
+        {
+            tz.Should().Be(TimeZoneInfo.Utc);
+        }
+        else
+        {
+            tz.BaseUtcOffset.Should().Be(TimeSpan.FromHours(2));
+        }
+    }
+
+    [Theory]
+    [InlineData("uk")]
+    [InlineData("uk-UA")]
+    [InlineData("ru")]
+    [InlineData("ru-RU")]
+    public void LocaleValidators_AcceptUkrainianAndRussianLocales(string locale)
+    {
+        var registerValidator = new RegisterValidator();
+        var regResult = registerValidator.Validate(new RideShare.Application.DTOs.Identity.Register
+        {
+            Email = "user@test.ee",
+            FirstName = "Olena",
+            LastName = "Kovalenko",
+            Password = "Password1!",
+            PasswordConfirmation = "Password1!",
+            PreferredLocale = locale
+        });
+        regResult.IsValid.Should().BeTrue();
+
+        var profileValidator = new UpdateProfileRequestValidator();
+        var profileResult = profileValidator.Validate(new RideShare.Application.DTOs.Identity.UpdateProfileRequest
+        {
+            FirstName = "Olena",
+            LastName = "Kovalenko",
+            Email = "user@test.ee",
+            PreferredLocale = locale
+        });
+        profileResult.IsValid.Should().BeTrue();
+
+        var deviceValidator = new RegisterDeviceRequestValidator();
+        var deviceResult = deviceValidator.Validate(new RegisterDeviceRequest
+        {
+            Platform = "iOS",
+            PushToken = "token-123",
+            Locale = locale
+        });
+        deviceResult.IsValid.Should().BeTrue();
+    }
+
     [Fact]
-    public void NotificationLocalizer_RendersLocalizedEstonianAndEnglishMessagesWithoutHardcodedUtcOrEuroPrefix()
+    public void NotificationLocalizer_RendersAllKeysInAllFourSupportedLocales()
+    {
+        var sampleParams = new Dictionary<string, string>
+        {
+            ["originCity"] = "Tallinn",
+            ["destinationCity"] = "Narva",
+            ["startAtUtc"] = "2027-07-10T09:00:00.0000000Z",
+            ["decisionCutoffAtUtc"] = "2027-07-10T08:00:00.0000000Z",
+            ["price"] = "12.5",
+            ["count"] = "2",
+            ["remainingSeats"] = "2",
+            ["pendingCount"] = "2",
+            ["reason"] = "Plans changed",
+            ["reasonKey"] = "listingDeletedByOwner",
+            ["note"] = "Verified",
+            ["untilUtc"] = "2027-07-20 12:00 UTC",
+            ["senderName"] = "Olena",
+            ["preview"] = "Привіт!",
+            ["cutoffMinutes"] = "60",
+            ["counterpartName"] = "Dmytro",
+            ["changedFields"] = "departureTime,price",
+            ["leadMinutes"] = "1440",
+            ["actorRole"] = "Driver",
+            ["actorName"] = "Dmytro",
+            ["checkInStatus"] = "RunningLate",
+            ["delayMinutes"] = "10"
+        };
+
+        foreach (var key in Enum.GetValues<NotificationContentKey>())
+        {
+            var template = new NotificationTemplate(key, sampleParams);
+            var et = NotificationLocalizer.Render(template, SupportedLocales.Estonian);
+            var en = NotificationLocalizer.Render(template, SupportedLocales.EnglishUk);
+            var uk = NotificationLocalizer.Render(template, SupportedLocales.Ukrainian);
+            var ru = NotificationLocalizer.Render(template, SupportedLocales.Russian);
+
+            et.Title.Should().NotBeNullOrWhiteSpace($"key {key} et title");
+            et.Body.Should().NotBeNullOrWhiteSpace($"key {key} et body");
+            en.Title.Should().NotBeNullOrWhiteSpace($"key {key} en title");
+            en.Body.Should().NotBeNullOrWhiteSpace($"key {key} en body");
+            uk.Title.Should().NotBeNullOrWhiteSpace($"key {key} uk title");
+            uk.Body.Should().NotBeNullOrWhiteSpace($"key {key} uk body");
+            ru.Title.Should().NotBeNullOrWhiteSpace($"key {key} ru title");
+            ru.Body.Should().NotBeNullOrWhiteSpace($"key {key} ru body");
+
+            uk.Title.Should().NotBe(en.Title, $"key {key} uk title should be translated");
+            ru.Title.Should().NotBe(en.Title, $"key {key} ru title should be translated");
+            if (key != NotificationContentKey.ChatMessageReceived)
+            {
+                uk.Body.Should().NotBe(en.Body, $"key {key} uk body should be translated");
+                ru.Body.Should().NotBe(en.Body, $"key {key} ru body should be translated");
+            }
+        }
+    }
+
+    [Fact]
+    public void NotificationLocalizer_RendersLocalizedEstonianEnglishUkrainianAndRussianMessages()
     {
         var alertTemplate = new NotificationTemplate(
             NotificationContentKey.AlertMatchedOffer,
@@ -223,6 +375,18 @@ public class LocalizationAndDateRangeTests
         enAlert.Title.Should().Be("New ride offer: Tallinn → Tartu");
         enAlert.Body.Should().Contain("2027-07-10 09:00 (UTC)");
         enAlert.Body.Should().Contain("€12.5");
+
+        var ukAlert = NotificationLocalizer.Render(alertTemplate, "uk-UA");
+        ukAlert.Title.Should().Be("Нова пропозиція поїздки: Tallinn → Tartu");
+        ukAlert.Body.Should().Contain("10.07.2027 12:00 (UTC+03:00)");
+        ukAlert.Body.Should().Contain("12,5 €");
+        ukAlert.Body.Should().Contain("2 місця");
+
+        var ruAlert = NotificationLocalizer.Render(alertTemplate, "ru-RU");
+        ruAlert.Title.Should().Be("Новое предложение поездки: Tallinn → Tartu");
+        ruAlert.Body.Should().Contain("10.07.2027 12:00 (UTC+03:00)");
+        ruAlert.Body.Should().Contain("12,5 €");
+        ruAlert.Body.Should().Contain("2 места");
     }
 
     [Fact]

@@ -17,8 +17,6 @@ import {
 import { AdapterDateFns } from "@mui/x-date-pickers/AdapterDateFnsV3";
 import { DateTimePicker } from "@mui/x-date-pickers/DateTimePicker";
 import { LocalizationProvider } from "@mui/x-date-pickers/LocalizationProvider";
-import { enUS } from "date-fns/locale/en-US";
-import { et } from "date-fns/locale/et";
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { useTranslation } from "react-i18next";
@@ -37,7 +35,7 @@ import {
   formatVehicleTitle,
 } from "../../helpers/adWizardHelpers";
 import { computeOfferEditSeatFloor, getOrderedBookedStopIds } from "../../helpers/multiStopHelpers";
-import { normalizeLanguage } from "../../i18n";
+import { getDateFnsLocale } from "../../helpers/dateLocale";
 import { BaseService } from "../../services/BaseService";
 import { createEditAdSchema, type EditAdFormValues } from "../../validation/schemas";
 import LocationAutocomplete from "../LocationAutocomplete";
@@ -123,7 +121,7 @@ export interface AdEditFormProps {
 const AdEditForm = ({ ad, isNeed, onSave, onCancel }: AdEditFormProps) => {
   const { t, i18n } = useTranslation();
   const { auth } = useContext(AppContext);
-  const dateLocale = normalizeLanguage(i18n.language) === "en" ? enUS : et;
+  const dateLocale = getDateFnsLocale(i18n.language);
   const offerAd = !isNeed ? (ad as TransportOfferModel) : null;
   const { occupiedSeats, minEditableSeats } = useMemo(
     () =>

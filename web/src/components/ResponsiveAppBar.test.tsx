@@ -70,6 +70,31 @@ describe("ResponsiveAppBar language switcher", () => {
     expect(window.localStorage.getItem(LANGUAGE_STORAGE_KEY)).toBe("et");
   });
 
+  it("switches UI copy to Ukrainian (UK) and Russian (RU) and persists preference", async () => {
+    await setAppLanguage("et");
+    renderAppBar();
+
+    const ukButton = screen.getByRole("button", { name: "Lülitu ukraina keelele" });
+    fireEvent.click(ukButton);
+
+    await waitFor(() => {
+      expect(screen.getAllByText("Головна").length).toBeGreaterThan(0);
+      expect(screen.getAllByText("Запити поїздок").length).toBeGreaterThan(0);
+    });
+    expect(window.localStorage.getItem(LANGUAGE_STORAGE_KEY)).toBe("uk");
+    expect(ukButton).toHaveAttribute("aria-pressed", "true");
+
+    const ruButton = screen.getByRole("button", { name: "Перемкнути на російську" });
+    fireEvent.click(ruButton);
+
+    await waitFor(() => {
+      expect(screen.getAllByText("Главная").length).toBeGreaterThan(0);
+      expect(screen.getAllByText("Запросы поездок").length).toBeGreaterThan(0);
+    });
+    expect(window.localStorage.getItem(LANGUAGE_STORAGE_KEY)).toBe("ru");
+    expect(ruButton).toHaveAttribute("aria-pressed", "true");
+  });
+
   it("updates active form validation errors live when switching languages", async () => {
     await setAppLanguage("et");
     render(

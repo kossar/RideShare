@@ -29,7 +29,7 @@ public class RegisterDeviceRequestValidator : AbstractValidator<RegisterDeviceRe
         RuleFor(x => x.Locale)
             .MaximumLength(16)
             .Must(SupportedLocales.IsValidOrEmpty)
-            .WithMessage("Locale must be a supported locale (e.g. 'et' or 'en-GB').")
+            .WithMessage("Locale must be a supported locale (e.g. 'et', 'en-GB', 'uk', or 'ru').")
             .When(x => x.Locale != null);
     }
 

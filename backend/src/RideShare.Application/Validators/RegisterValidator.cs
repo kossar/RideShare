@@ -43,7 +43,7 @@ public class RegisterValidator : AbstractValidator<Register>
         RuleFor(x => x.PreferredLocale)
             .MaximumLength(16)
             .Must(SupportedLocales.IsValidOrEmpty)
-            .WithMessage("PreferredLocale must be a supported locale (e.g. 'et' or 'en-GB').")
+            .WithMessage("PreferredLocale must be a supported locale (e.g. 'et', 'en-GB', 'uk', or 'ru').")
             .When(x => x.PreferredLocale != null);
     }
 }

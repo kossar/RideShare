@@ -7,6 +7,7 @@ import { vi } from "vitest";
 import { AppContextProvider } from "../../context/AppContext";
 import { EMPTY_AUTH } from "../../helpers/authStorage";
 import { ToTextHelper } from "../../helpers/ToTextHelper";
+import { LANGUAGE_STORAGE_KEY, setAppLanguage } from "../../i18n";
 import { AccountService } from "../../services/AccountService";
 import { BaseService } from "../../services/BaseService";
 import { NotificationService } from "../../services/NotificationService";
@@ -37,8 +38,10 @@ describe("Profile page", () => {
     });
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     vi.restoreAllMocks();
+    window.localStorage.removeItem(LANGUAGE_STORAGE_KEY);
+    await setAppLanguage("et");
   });
 
   it("loads profile, updates fields, and refreshes auth context", async () => {
@@ -1304,7 +1307,7 @@ describe("Profile page", () => {
 
     expect(await screen.findByText(/Tutvustus ei tohi ületada 300 tähemärki/i)).toBeInTheDocument();
     expect(updateSpy).not.toHaveBeenCalled();
-  });
+  }, 30_000);
 
   it("edits and saves traveler bio, chattiness, music preference, and spoken languages", async () => {
     vi.spyOn(AccountService, "getProfile").mockResolvedValue({
@@ -1391,6 +1394,77 @@ describe("Profile page", () => {
         },
         "jwt-123"
       );
+    });
+  }, 30_000);
+
+  it("saves preferredLocale in profile and switches UI language to Ukrainian", async () => {
+    vi.spyOn(AccountService, "getProfile").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        id: "user-1",
+        firstName: "Olena",
+        lastName: "Kovalenko",
+        email: "olena@rideshare.ee",
+        phoneNumber: "+372 5551 0000",
+        preferredLocale: "et",
+        createdAt: "2026-01-01T00:00:00Z",
+        emailConfirmed: true,
+        roles: [],
+        reviewCount: 0,
+        upcomingMatchCount: 0,
+      },
+    });
+
+    const updateSpy = vi.spyOn(AccountService, "updateProfile").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        id: "user-1",
+        firstName: "Olena",
+        lastName: "Kovalenko",
+        email: "olena@rideshare.ee",
+        phoneNumber: "+372 5551 0000",
+        preferredLocale: "uk",
+        createdAt: "2026-01-01T00:00:00Z",
+        emailConfirmed: true,
+        roles: [],
+        reviewCount: 0,
+        upcomingMatchCount: 0,
+      },
+    });
+
+    render(
+      <MemoryRouter>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-123", firstname: "Olena", lastname: "Kovalenko" },
+            setState: vi.fn(),
+          }}
+        >
+          <Profile />
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    const localeSelect = await screen.findByLabelText(/Eelistatud keel/i);
+    fireEvent.mouseDown(localeSelect);
+    fireEvent.click(await screen.findByRole("option", { name: "Українська" }));
+
+    fireEvent.click(screen.getByRole("button", { name: /Salvesta muudatused/i }));
+
+    await waitFor(() => {
+      expect(updateSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          preferredLocale: "uk",
+        }),
+        "jwt-123"
+      );
+    });
+
+    await waitFor(() => {
+      expect(window.localStorage.getItem("rideshare.lang")).toBe("uk");
+      expect(screen.getByText(/Зміни профілю збережено/i)).toBeInTheDocument();
     });
   }, 30_000);
 });
