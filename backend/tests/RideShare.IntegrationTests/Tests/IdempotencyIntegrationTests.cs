@@ -942,9 +942,7 @@ public class IdempotencyIntegrationTests : IClassFixture<RideShareWebApplication
             .OfType<IdempotencyCleanupBackgroundService>()
             .Single();
 
-        (await cleanupService.RunSweepOnceAsync()).Should().Be(2);
-        (await cleanupService.RunSweepOnceAsync()).Should().Be(2);
-        (await cleanupService.RunSweepOnceAsync()).Should().Be(1);
+        (await cleanupService.RunSweepOnceAsync()).Should().Be(5);
         (await cleanupService.RunSweepOnceAsync()).Should().Be(0);
 
         using (var scope = isolatedFactory.Services.CreateScope())

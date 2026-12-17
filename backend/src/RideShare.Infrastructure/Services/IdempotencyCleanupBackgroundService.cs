@@ -11,6 +11,9 @@ namespace RideShare.Infrastructure.Services;
 public sealed class IdempotencyCleanupBackgroundService : BackgroundService
 {
     private static readonly TimeSpan MinPollingInterval = TimeSpan.FromMilliseconds(50);
+    private const int DefaultBatchSize = 500;
+    private const int MaxBatchSize = 5000;
+    public const int MaxBatchesPerSweep = 100;
 
     private readonly IIdempotencyStore _idempotencyStore;
     private readonly IOptions<IdempotencyCleanupOptions> _options;
@@ -53,16 +56,39 @@ public sealed class IdempotencyCleanupBackgroundService : BackgroundService
 
     public async Task<int> RunSweepOnceAsync(CancellationToken cancellationToken = default)
     {
+        var totalDeleted = 0;
+
         try
         {
             var opts = _options.Value;
-            var deleted = await _idempotencyStore.PurgeExpiredAsync(opts.BatchSize, cancellationToken);
-            if (deleted > 0)
+            var effectiveBatchSize = opts.BatchSize <= 0
+                ? DefaultBatchSize
+                : Math.Min(opts.BatchSize, MaxBatchSize);
+
+            for (var batchIndex = 0; batchIndex < MaxBatchesPerSweep; batchIndex++)
             {
-                _logger.LogInformation("Purged {DeletedCount} expired idempotency record(s).", deleted);
+                cancellationToken.ThrowIfCancellationRequested();
+
+                var deleted = await _idempotencyStore.PurgeExpiredAsync(effectiveBatchSize, cancellationToken);
+                if (deleted <= 0)
+                {
+                    break;
+                }
+
+                totalDeleted += deleted;
+
+                if (deleted < effectiveBatchSize)
+                {
+                    break;
+                }
             }
 
-            return deleted;
+            if (totalDeleted > 0)
+            {
+                _logger.LogInformation("Purged {DeletedCount} expired idempotency record(s).", totalDeleted);
+            }
+
+            return totalDeleted;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -70,8 +96,11 @@ public sealed class IdempotencyCleanupBackgroundService : BackgroundService
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Idempotency cleanup background sweep failed.");
-            return 0;
+            _logger.LogWarning(
+                ex,
+                "Idempotency cleanup background sweep failed after purging {DeletedCount} expired record(s).",
+                totalDeleted);
+            return totalDeleted;
         }
     }
 }
