@@ -15,7 +15,7 @@ Follow this repeatable loop for `/ticket` (auto-picks the next ready issue) or `
 1. Check open PRs (`.\scripts\next-issue.ps1` or `gh pr list --state open --json number,title,headRefName,baseRefName,mergeable,mergeStateStatus,reviewDecision,statusCheckRollup`, excluding Dependabot). Fix any PR with merge conflicts (`CONFLICTING`/`DIRTY`), failing CI checks, or `CHANGES_REQUESTED` before starting a new issue.
 2. Select the target issue:
    - If the user passed an issue number (`#<N>`), read it with `gh issue view <N> --repo kossar/RideShare`.
-   - If no issue number was given, list open `status:ready` issues (`gh issue list --repo kossar/RideShare --state open --label "status:ready" --json number,title,labels,milestone --limit 50`) and pick the highest-priority issue in the earliest open milestone (`priority:P0-critical` → `priority:P1-high` → `priority:P2-medium` → `priority:P3-low`, breaking ties by lowest issue number), then read it with `gh issue view <N> --repo kossar/RideShare`.
+   - If no issue number was given, run `.\scripts\next-issue.ps1` (or apply the identical rule over `gh issue list --repo kossar/RideShare --state open --label "status:ready" --json number,title,labels,milestone --limit 200`): **critical/high security & bug fixes always come first** across all milestones (`P0-critical` security/bug → `P0-critical` other → `P1-high` security/bug → remaining issues ordered by lowest numeric milestone, priority, type, and lowest issue number), then read it with `gh issue view <N> --repo kossar/RideShare`.
 3. Swap label `status:ready` → `status:in-progress` and branch from updated `develop`:
    `git checkout develop && git pull origin develop && git checkout -b issue-<N>-<short-slug>`.
 
