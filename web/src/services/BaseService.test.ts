@@ -768,4 +768,254 @@ describe("BaseService error handling", () => {
       axiosInstance.defaults.adapter = originalAdapter;
     }
   });
+
+  it("does not invoke onUnauthorized or token refresh on 401 responses from Account/Logout", async () => {
+    const axiosInstance = (
+      BaseService as unknown as { axios: { defaults: { adapter?: AxiosAdapter } } }
+    ).axios;
+    const originalAdapter = axiosInstance.defaults.adapter;
+
+    saveAuthState(
+      {
+        token: "user-b-jwt",
+        refreshToken: "user-b-rt",
+        firstname: "Jüri",
+        lastname: "Kask",
+      },
+      true
+    );
+
+    const refreshHandler = vi.fn();
+    const unauthorizedHandler = vi.fn(() => {
+      clearAuthState();
+    });
+    BaseService.setTokenRefreshHandler(refreshHandler);
+    BaseService.setUnauthorizedHandler(unauthorizedHandler);
+
+    axiosInstance.defaults.adapter = async (config) => {
+      throw new AxiosError("Unauthorized", "ERR_BAD_REQUEST", config, undefined, {
+        status: 401,
+        statusText: "Unauthorized",
+        headers: new AxiosHeaders(),
+        config,
+        data: {},
+      });
+    };
+
+    try {
+      const logoutRes = await AccountService.logout("user-a-rt", "user-a-expired-jwt");
+      expect(logoutRes.ok).toBe(false);
+      expect(logoutRes.statusCode).toBe(401);
+      expect(refreshHandler).not.toHaveBeenCalled();
+      expect(unauthorizedHandler).not.toHaveBeenCalled();
+      expect(loadAuthState()).toMatchObject({
+        token: "user-b-jwt",
+        refreshToken: "user-b-rt",
+      });
+    } finally {
+      axiosInstance.defaults.adapter = originalAdapter;
+    }
+  });
+
+  it("does not retry delayed User A 401 with User B token or log out User B after logout/re-login", async () => {
+    const axiosInstance = (
+      BaseService as unknown as { axios: { defaults: { adapter?: AxiosAdapter } } }
+    ).axios;
+    const originalAdapter = axiosInstance.defaults.adapter;
+
+    saveAuthState(
+      {
+        token: "user-a-jwt",
+        refreshToken: "user-a-rt",
+        firstname: "Mari",
+        lastname: "Tamm",
+      },
+      true
+    );
+
+    const refreshSpy = vi.spyOn(AccountService, "refreshToken");
+    const unauthorizedHandler = vi.fn((failedToken?: string) => {
+      const current = loadAuthState();
+      if (failedToken && current.token !== failedToken) {
+        return;
+      }
+      clearAuthState();
+    });
+
+    BaseService.setUnauthorizedHandler(unauthorizedHandler);
+    BaseService.setTokenRefreshHandler(async (failedToken?: string) => {
+      const current = loadAuthState();
+      if (failedToken && (!current.token || current.token !== failedToken)) {
+        return { status: "aborted" };
+      }
+      if (!current.refreshToken) {
+        return { status: "rejected" };
+      }
+      const res = await AccountService.refreshToken(current.refreshToken);
+      if (res.ok && res.data?.token) {
+        return { status: "refreshed", token: res.data.token };
+      }
+      return isTerminalRefreshFailure(res.statusCode)
+        ? { status: "rejected" }
+        : { status: "transient_error" };
+    });
+
+    let rejectUserARequest!: () => void;
+    const seenAuthHeadersForProfile: string[] = [];
+
+    axiosInstance.defaults.adapter = async (config) => {
+      const authHeader =
+        typeof config.headers?.get === "function"
+          ? String(config.headers.get("Authorization") ?? "")
+          : String((config.headers as Record<string, unknown> | undefined)?.Authorization ?? "");
+
+      if (config.url?.includes("Account/Profile")) {
+        seenAuthHeadersForProfile.push(authHeader);
+        return await new Promise((_, reject) => {
+          rejectUserARequest = () =>
+            reject(
+              new AxiosError("Unauthorized", "ERR_BAD_REQUEST", config, undefined, {
+                status: 401,
+                statusText: "Unauthorized",
+                headers: new AxiosHeaders(),
+                config,
+                data: {},
+              })
+            );
+        });
+      }
+
+      if (config.url?.includes("Account/Logout")) {
+        throw new AxiosError("Unauthorized", "ERR_BAD_REQUEST", config, undefined, {
+          status: 401,
+          statusText: "Unauthorized",
+          headers: new AxiosHeaders(),
+          config,
+          data: {},
+        });
+      }
+
+      return {
+        data: {},
+        status: 200,
+        statusText: "OK",
+        headers: new AxiosHeaders(),
+        config,
+      };
+    };
+
+    try {
+      // 1. User A starts an authenticated request
+      const userARequestPromise = BaseService.getResource("Account/Profile", "user-a-jwt");
+      await vi.waitFor(() => {
+        expect(seenAuthHeadersForProfile).toEqual(["Bearer user-a-jwt"]);
+      });
+
+      // 2. User A logs out (local state cleared + Account/Logout returns 401) and User B logs in
+      clearAuthState();
+      const logoutRes = await AccountService.logout("user-a-rt", "user-a-jwt");
+      expect(logoutRes.statusCode).toBe(401);
+
+      saveAuthState(
+        {
+          token: "user-b-jwt",
+          refreshToken: "user-b-rt",
+          firstname: "Jüri",
+          lastname: "Kask",
+        },
+        true
+      );
+
+      // 3. User A's delayed 401 finally arrives
+      rejectUserARequest();
+      const userARes = await userARequestPromise;
+
+      expect(userARes.ok).toBe(false);
+      expect(userARes.statusCode).toBe(401);
+      expect(seenAuthHeadersForProfile).toEqual(["Bearer user-a-jwt"]);
+      expect(refreshSpy).not.toHaveBeenCalled();
+      expect(unauthorizedHandler).not.toHaveBeenCalled();
+      expect(loadAuthState()).toMatchObject({
+        token: "user-b-jwt",
+        refreshToken: "user-b-rt",
+      });
+    } finally {
+      refreshSpy.mockRestore();
+      axiosInstance.defaults.adapter = originalAdapter;
+    }
+  });
+
+  it("isolates in-flight single-flight refresh promises by failed bearer token across sessions", async () => {
+    const axiosInstance = (
+      BaseService as unknown as { axios: { defaults: { adapter?: AxiosAdapter } } }
+    ).axios;
+    const originalAdapter = axiosInstance.defaults.adapter;
+
+    let releaseUserBRefresh!: (result: { status: "refreshed"; token: string }) => void;
+    const refreshHandler = vi.fn((failedToken?: string) => {
+      if (failedToken === "user-b-jwt") {
+        return new Promise<{ status: "refreshed"; token: string }>((resolve) => {
+          releaseUserBRefresh = resolve;
+        });
+      }
+      return Promise.resolve({ status: "aborted" as const });
+    });
+    const unauthorizedHandler = vi.fn();
+    BaseService.setTokenRefreshHandler(refreshHandler);
+    BaseService.setUnauthorizedHandler(unauthorizedHandler);
+
+    const seenRequests: Array<{ url: string; auth: string }> = [];
+    axiosInstance.defaults.adapter = async (config) => {
+      const auth =
+        typeof config.headers?.get === "function"
+          ? String(config.headers.get("Authorization") ?? "")
+          : String((config.headers as Record<string, unknown> | undefined)?.Authorization ?? "");
+      seenRequests.push({ url: config.url ?? "", auth });
+
+      if (auth === "Bearer user-b-fresh-jwt") {
+        return {
+          data: { ok: true },
+          status: 200,
+          statusText: "OK",
+          headers: new AxiosHeaders(),
+          config,
+        };
+      }
+
+      throw new AxiosError("Unauthorized", "ERR_BAD_REQUEST", config, undefined, {
+        status: 401,
+        statusText: "Unauthorized",
+        headers: new AxiosHeaders(),
+        config,
+        data: {},
+      });
+    };
+
+    try {
+      // User B starts a 401 refresh that stays in flight
+      const userBPromise = BaseService.getResource("Account/Sessions", "user-b-jwt");
+      await vi.waitFor(() => {
+        expect(refreshHandler).toHaveBeenCalledWith("user-b-jwt");
+      });
+
+      // Delayed 401 from User A arrives while User B's refresh is still pending
+      const userARes = await BaseService.getResource("Account/Profile", "user-a-jwt");
+      expect(userARes.ok).toBe(false);
+      expect(userARes.statusCode).toBe(401);
+      expect(refreshHandler).toHaveBeenCalledWith("user-a-jwt");
+
+      // Release User B's refresh -> User B succeeds, User A was never retried with User B's token
+      releaseUserBRefresh({ status: "refreshed", token: "user-b-fresh-jwt" });
+      const userBRes = await userBPromise;
+      expect(userBRes.ok).toBe(true);
+      expect(unauthorizedHandler).not.toHaveBeenCalled();
+      expect(seenRequests).toEqual([
+        { url: "Account/Sessions", auth: "Bearer user-b-jwt" },
+        { url: "Account/Profile", auth: "Bearer user-a-jwt" },
+        { url: "Account/Sessions", auth: "Bearer user-b-fresh-jwt" },
+      ]);
+    } finally {
+      axiosInstance.defaults.adapter = originalAdapter;
+    }
+  });
 });

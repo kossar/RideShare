@@ -55,10 +55,12 @@ function App() {
   const [auth, setAuth] = useState<IAuth>(() => loadAuthState());
   const authRef = useRef(auth);
   authRef.current = auth;
+  const refreshedSessionTokensRef = useRef<Set<string>>(new Set());
   const [serverUnreachable, setServerUnreachable] = useState(false);
   const [connectivityRetryTick, setConnectivityRetryTick] = useState(0);
 
   const setState = useCallback((nextAuth: IAuth, rememberMe?: boolean): void => {
+    refreshedSessionTokensRef.current.clear();
     authRef.current = nextAuth;
     setAuth(nextAuth);
     saveAuthState(nextAuth, rememberMe);
@@ -67,7 +69,14 @@ function App() {
   const getAuth = useCallback((): IAuth => authRef.current, []);
 
   useEffect(() => {
-    const handleUnauthorized = () => {
+    const handleUnauthorized = (failedToken?: string) => {
+      if (failedToken) {
+        const currentToken = authRef.current.token;
+        if (!currentToken || currentToken !== failedToken) {
+          return;
+        }
+      }
+      refreshedSessionTokensRef.current.clear();
       authRef.current = EMPTY_AUTH;
       setAuth(EMPTY_AUTH);
       saveAuthState(EMPTY_AUTH);
@@ -76,8 +85,19 @@ function App() {
     let inFlightRefresh: Promise<TokenRefreshResult> | null = null;
     let inFlightRefreshToken: string | undefined;
 
-    const handleTokenRefresh: TokenRefreshHandler = async () => {
+    const handleTokenRefresh: TokenRefreshHandler = async (failedToken?: string) => {
       const currentAuth = authRef.current;
+      if (failedToken) {
+        if (!currentAuth.token) {
+          return { status: "aborted" };
+        }
+        if (currentAuth.token !== failedToken) {
+          if (refreshedSessionTokensRef.current.has(failedToken)) {
+            return { status: "refreshed", token: currentAuth.token };
+          }
+          return { status: "aborted" };
+        }
+      }
       if (!currentAuth.token || !currentAuth.refreshToken) {
         return { status: "rejected" };
       }
@@ -85,12 +105,17 @@ function App() {
         return inFlightRefresh;
       }
 
+      const tokenForFlight = currentAuth.token;
       const refreshTokenForFlight = currentAuth.refreshToken;
       const refreshWork = (async (): Promise<TokenRefreshResult> => {
         try {
           const result = await AccountService.refreshToken(refreshTokenForFlight);
           const latestAuth = authRef.current;
-          if (!latestAuth.token || latestAuth.refreshToken !== refreshTokenForFlight) {
+          if (
+            !latestAuth.token ||
+            latestAuth.token !== tokenForFlight ||
+            latestAuth.refreshToken !== refreshTokenForFlight
+          ) {
             return { status: "aborted" };
           }
           if (result.ok && result.data?.token) {
@@ -100,7 +125,16 @@ function App() {
               firstname: result.data.firstName ?? currentAuth.firstname,
               lastname: result.data.lastName ?? currentAuth.lastname,
             };
-            setState(nextAuth);
+            if (refreshedSessionTokensRef.current.size >= 10) {
+              const oldest = refreshedSessionTokensRef.current.values().next().value;
+              if (oldest !== undefined) {
+                refreshedSessionTokensRef.current.delete(oldest);
+              }
+            }
+            refreshedSessionTokensRef.current.add(tokenForFlight);
+            authRef.current = nextAuth;
+            setAuth(nextAuth);
+            saveAuthState(nextAuth);
             return { status: "refreshed", token: result.data.token };
           }
           if (isTerminalRefreshFailure(result.statusCode)) {
@@ -138,7 +172,7 @@ function App() {
       RealtimeService.setUnauthorizedHandler(undefined);
       RealtimeService.setTokenRefreshHandler(undefined);
     };
-  }, [setState]);
+  }, []);
 
   const appState = useMemo(
     () => ({ auth, setState, getAuth, serverUnreachable, connectivityRetryTick }),
