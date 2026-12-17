@@ -49,6 +49,7 @@ When triggered (manually or on a recurring schedule):
    - Follow `.agents/skills/code-review/SKILL.md` against `.agents/review/checklist.md` using a fresh read-only reviewer (subagent or alternate model).
    - Fix all `Blocker` and `Major` findings and re-run `scripts/verify.ps1` before pushing.
 7. **Open PR, verify mergeability, & merge into `develop`**:
+   - **Every PR must be linked to a GitHub issue** (`Closes #<N>` in the PR body) — never open an unlinked PR. If no issue exists yet, create and milestone it first.
    - Push branch and open a PR targeting `develop` with `Closes #<N>` in the body.
    - Note: GitHub Actions CI is intentionally scoped to PRs targeting `master` (milestone promotions) to conserve Actions minutes; normal ticket PRs into `develop` rely on local `.\scripts\verify.ps1` + independent code review.
    - **Do not stop before a `develop` ticket PR is cleanly merged**:
