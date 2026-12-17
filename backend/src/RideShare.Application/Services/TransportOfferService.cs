@@ -23,6 +23,7 @@ public class TransportOfferService : ITransportOfferService
     private readonly IRealtimeNotifier _realtimeNotifier;
     private readonly INotificationService? _notificationService;
     private readonly IUserBlockPolicy _userBlockPolicy;
+    private readonly TimeSpan _scheduleConflictWindow;
 
     public TransportOfferService(
         IUnitOfWork unitOfWork,
@@ -32,7 +33,8 @@ public class TransportOfferService : ITransportOfferService
         TimeProvider? timeProvider = null,
         IRealtimeNotifier? realtimeNotifier = null,
         INotificationService? notificationService = null,
-        IUserBlockPolicy? userBlockPolicy = null)
+        IUserBlockPolicy? userBlockPolicy = null,
+        ScheduleConflictOptions? scheduleConflictOptions = null)
     {
         _unitOfWork = unitOfWork;
         _savedAlertService = savedAlertService;
@@ -42,6 +44,7 @@ public class TransportOfferService : ITransportOfferService
         _realtimeNotifier = realtimeNotifier ?? NullRealtimeNotifier.Instance;
         _notificationService = notificationService;
         _userBlockPolicy = userBlockPolicy ?? new UserBlockPolicy(unitOfWork);
+        _scheduleConflictWindow = (scheduleConflictOptions ?? new ScheduleConflictOptions()).ResolveDepartureWindow();
     }
 
     public Task<PagedResult<TransportAdListModel>> GetPublicAdsAsync(
@@ -540,6 +543,26 @@ public class TransportOfferService : ITransportOfferService
             var startTimeChanged = Math.Abs((existing.StartAt - normalizedStartAt).TotalMilliseconds) >= 1;
             if (startTimeChanged)
             {
+                var acceptedMatches = await _unitOfWork.Transports.GetAcceptedOfferMatchesAsync(existing.Id, ct);
+                if (acceptedMatches.Count > 0)
+                {
+                    var conflictResult = await RideMatchHelper.ValidateRescheduleScheduleConflictsAsync(
+                        _unitOfWork,
+                        existing.UserId,
+                        acceptedMatches.Select(m => m.PassengerUserId),
+                        normalizedStartAt,
+                        _scheduleConflictWindow,
+                        excludeOfferId: existing.Id,
+                        excludeNeedId: null,
+                        excludeOfferIdForCounterpartDriver: null,
+                        "An accepted passenger already has an accepted ride overlapping this departure time.",
+                        ct);
+                    if (conflictResult != null)
+                    {
+                        return UpdateFailure(conflictResult);
+                    }
+                }
+
                 changedFields.Add("departureTime");
             }
 

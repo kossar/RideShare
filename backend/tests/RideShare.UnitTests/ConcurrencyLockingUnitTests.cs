@@ -1418,6 +1418,175 @@ public class ConcurrencyLockingUnitTests
         uow.SaveChangesCount.Should().Be(1);
     }
 
+    [Fact]
+    public async Task TransportOfferService_UpdateAsync_ReschedulingWithAcceptedMatches_LocksUsersDeterministicallyAfterOfferAndEnforcesConflictWindow()
+    {
+        var ownerId = Guid.Parse("00000000-0000-0000-0000-000000000020");
+        var passengerHigh = Guid.Parse("00000000-0000-0000-0000-000000000030");
+        var passengerLow = Guid.Parse("00000000-0000-0000-0000-000000000010");
+        var now = new DateTime(2026, 6, 1, 10, 0, 0, DateTimeKind.Utc);
+        var originalStart = now.AddDays(2);
+        var rescheduledStart = now.AddDays(3);
+
+        var startLoc = new Location { Id = Guid.NewGuid(), UserId = ownerId, Country = "Estonia", City = "Tallinn", Address = "Viru 1" };
+        var destLoc = new Location { Id = Guid.NewGuid(), UserId = ownerId, Country = "Estonia", City = "Tartu", Address = "Raekoja 1" };
+        var vehicle = new Vehicle { Id = Guid.NewGuid(), UserId = ownerId, Make = "Skoda", Model = "Octavia", Number = "501AAA" };
+        var offer = new TransportOffer
+        {
+            Id = Guid.NewGuid(),
+            UserId = ownerId,
+            IsAd = true,
+            AvailableSeatCount = 3,
+            Price = 15m,
+            StartAt = originalStart,
+            StartLocationId = startLoc.Id,
+            StartLocation = startLoc,
+            DestinationLocationId = destLoc.Id,
+            DestinationLocation = destLoc,
+            VehicleId = vehicle.Id,
+            Vehicle = vehicle
+        };
+
+        var events = new List<string>();
+        var uow = new LockingTestUnitOfWork
+        {
+            OfferRepo =
+            {
+                Offer = offer,
+                OnLock = _ => events.Add("lock-offer")
+            },
+            UserRepo =
+            {
+                OnLockUsers = ids => events.Add($"lock-users:{string.Join(",", ids)}")
+            },
+            TransportRepo =
+            {
+                AcceptedOfferMatches =
+                [
+                    new AcceptedOfferMatchInfo(Guid.NewGuid(), passengerHigh, originalStart),
+                    new AcceptedOfferMatchInfo(Guid.NewGuid(), passengerLow, originalStart)
+                ],
+                OverlappingUserIds = { passengerHigh },
+                OnOverlapCheck = uid => events.Add($"check-overlap:{uid}")
+            }
+        };
+
+        var customWindow = TimeSpan.FromMinutes(90);
+        var service = new TransportOfferService(
+            uow,
+            new NoOpSavedAlertService(),
+            new NoOpMatchLifecycleService(),
+            NullLogger<TransportOfferService>.Instance,
+            timeProvider: new FixedTimeProvider(now),
+            scheduleConflictOptions: new ScheduleConflictOptions { DepartureWindow = customWindow });
+
+        var result = await service.UpdateAsync(offer.Id, new UpdateTransportOfferRequest
+        {
+            AvailableSeatCount = 3,
+            Price = 15m,
+            AcceptedPaymentMethods = ["Cash"],
+            StartAt = rescheduledStart,
+            StartLocationId = startLoc.Id,
+            DestinationLocationId = destLoc.Id,
+            VehicleId = vehicle.Id
+        }, ownerId);
+
+        result.Outcome.Should().Be(ServiceOutcome.Conflict);
+        result.ErrorCode.Should().Be(ApiErrorCodes.ScheduleConflict);
+        uow.SaveChangesCount.Should().Be(0);
+
+        events[0].Should().Be("lock-offer");
+        events[1].Should().Be($"lock-users:{passengerLow},{ownerId},{passengerHigh}");
+        uow.TransportRepo.OverlapChecks.Should().OnlyContain(c =>
+            c.StartAtUtc == rescheduledStart
+            && c.ConflictWindow == customWindow
+            && c.ExcludeOfferId == offer.Id
+            && c.ExcludeNeedId == null);
+    }
+
+    [Fact]
+    public async Task TransportNeedService_UpdateAsync_ReschedulingWithAcceptedMatch_LocksUsersDeterministicallyAfterNeedAndEnforcesConflictWindow()
+    {
+        var ownerId = Guid.Parse("00000000-0000-0000-0000-000000000040");
+        var driverId = Guid.Parse("00000000-0000-0000-0000-000000000015");
+        var now = new DateTime(2026, 6, 1, 10, 0, 0, DateTimeKind.Utc);
+        var originalStart = now.AddDays(2);
+        var rescheduledStart = now.AddDays(3);
+
+        var startLoc = new Location { Id = Guid.NewGuid(), UserId = ownerId, Country = "Estonia", City = "Tallinn", Address = "Viru 1" };
+        var destLoc = new Location { Id = Guid.NewGuid(), UserId = ownerId, Country = "Estonia", City = "Tartu", Address = "Raekoja 1" };
+        var need = new TransportNeed
+        {
+            Id = Guid.NewGuid(),
+            UserId = ownerId,
+            IsAd = true,
+            PersonCount = 1,
+            Price = 15m,
+            StartAt = originalStart,
+            StartLocationId = startLoc.Id,
+            StartLocation = startLoc,
+            DestinationLocationId = destLoc.Id,
+            DestinationLocation = destLoc
+        };
+
+        var events = new List<string>();
+        var uow = new LockingTestUnitOfWork
+        {
+            NeedRepo =
+            {
+                Need = need,
+                OnLock = _ => events.Add("lock-need")
+            },
+            UserRepo =
+            {
+                OnLockUsers = ids => events.Add($"lock-users:{string.Join(",", ids)}")
+            },
+            TransportRepo =
+            {
+                AcceptedMatchForNeed = new AcceptedNeedMatchInfo(
+                    Guid.NewGuid(),
+                    Guid.NewGuid(),
+                    OfferIsAd: false,
+                    OfferAvailableSeatCount: 3,
+                    PickupStopId: null,
+                    DropoffStopId: null,
+                    OfferUserId: driverId),
+                OverlappingUserIds = { driverId },
+                OnOverlapCheck = uid => events.Add($"check-overlap:{uid}")
+            }
+        };
+
+        var customWindow = TimeSpan.FromMinutes(75);
+        var service = new TransportNeedService(
+            uow,
+            new NoOpSavedAlertService(),
+            new NoOpMatchLifecycleService(),
+            NullLogger<TransportNeedService>.Instance,
+            timeProvider: new FixedTimeProvider(now),
+            scheduleConflictOptions: new ScheduleConflictOptions { DepartureWindow = customWindow });
+
+        var result = await service.UpdateAsync(need.Id, new UpdateTransportNeedRequest
+        {
+            PersonCount = 1,
+            Price = 15m,
+            StartAt = rescheduledStart,
+            StartLocationId = startLoc.Id,
+            DestinationLocationId = destLoc.Id
+        }, ownerId);
+
+        result.Outcome.Should().Be(ServiceOutcome.Conflict);
+        result.ErrorCode.Should().Be(ApiErrorCodes.ScheduleConflict);
+        uow.SaveChangesCount.Should().Be(0);
+
+        events[0].Should().Be("lock-need");
+        events[1].Should().Be($"lock-users:{driverId},{ownerId}");
+        uow.TransportRepo.OverlapChecks.Should().OnlyContain(c =>
+            c.StartAtUtc == rescheduledStart
+            && c.ConflictWindow == customWindow
+            && c.ExcludeOfferId == null
+            && c.ExcludeNeedId == need.Id);
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(-30)]
@@ -2025,6 +2194,35 @@ public class ConcurrencyLockingUnitTests
         public int GetConfirmedNoShowCountCalls { get; private set; }
         public int GetLateCancellationCountCalls { get; private set; }
         public int GetReliabilityMetricsCalls { get; private set; }
+        public List<AcceptedOfferMatchInfo> AcceptedOfferMatches { get; set; } = [];
+        public HashSet<Guid> OverlappingUserIds { get; } = [];
+        public Action<Guid>? OnOverlapCheck { get; set; }
+        public List<(Guid UserId, DateTime StartAtUtc, TimeSpan ConflictWindow, Guid? ExcludeOfferIdForDriver, Guid? ExcludeOfferId, Guid? ExcludeNeedId)> OverlapChecks { get; } = [];
+
+        public Task<bool> HasOverlappingAcceptedMatchAsync(
+            Guid userId,
+            DateTime startAtUtc,
+            TimeSpan conflictWindow,
+            Guid? excludeOfferIdForDriver = null,
+            CancellationToken cancellationToken = default) =>
+            HasOverlappingAcceptedMatchAsync(userId, startAtUtc, conflictWindow, excludeOfferIdForDriver, null, null, cancellationToken);
+
+        public Task<bool> HasOverlappingAcceptedMatchAsync(
+            Guid userId,
+            DateTime startAtUtc,
+            TimeSpan conflictWindow,
+            Guid? excludeOfferIdForDriver,
+            Guid? excludeOfferId,
+            Guid? excludeNeedId,
+            CancellationToken cancellationToken = default)
+        {
+            OnOverlapCheck?.Invoke(userId);
+            OverlapChecks.Add((userId, startAtUtc, conflictWindow, excludeOfferIdForDriver, excludeOfferId, excludeNeedId));
+            return Task.FromResult(OverlappingUserIds.Contains(userId));
+        }
+
+        public Task<IReadOnlyList<AcceptedOfferMatchInfo>> GetAcceptedOfferMatchesAsync(Guid offerId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<AcceptedOfferMatchInfo>>(AcceptedOfferMatches);
 
         public Task<bool> HasActiveSubmissionForNeedAsync(Guid needId, Guid userId, CancellationToken cancellationToken = default) => Task.FromResult(false);
         public Task<bool> HasActiveSubmissionForOfferAsync(Guid offerId, Guid userId, CancellationToken cancellationToken = default) => Task.FromResult(false);
@@ -2213,6 +2411,7 @@ public class ConcurrencyLockingUnitTests
     private sealed class StubUserRepository : IUserRepository
     {
         public bool EmailConfirmed { get; set; } = true;
+        public Action<IReadOnlyCollection<Guid>>? OnLockUsers { get; set; }
 
         public Task<PublicUserBasicInfo?> GetPublicProfileInfoAsync(Guid userId, CancellationToken cancellationToken = default) =>
             Task.FromResult<PublicUserBasicInfo?>(new PublicUserBasicInfo(userId, "Pas", DateTime.UtcNow.AddDays(-10), EmailConfirmed));
@@ -2221,6 +2420,12 @@ public class ConcurrencyLockingUnitTests
 
         public Task<bool> IsEmailConfirmedAsync(Guid userId, CancellationToken cancellationToken = default) =>
             Task.FromResult(EmailConfirmed);
+
+        public Task LockUsersForUpdateAsync(IReadOnlyCollection<Guid> userIds, CancellationToken cancellationToken = default)
+        {
+            OnLockUsers?.Invoke(userIds);
+            return Task.CompletedTask;
+        }
     }
 
     private sealed class StubReviewRepository : IReviewRepository

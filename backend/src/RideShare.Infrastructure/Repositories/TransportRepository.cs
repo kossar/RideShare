@@ -466,6 +466,23 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
         DateTime startAtUtc,
         TimeSpan conflictWindow,
         Guid? excludeOfferIdForDriver = null,
+        CancellationToken cancellationToken = default) =>
+        HasOverlappingAcceptedMatchAsync(
+            userId,
+            startAtUtc,
+            conflictWindow,
+            excludeOfferIdForDriver,
+            excludeOfferId: null,
+            excludeNeedId: null,
+            cancellationToken: cancellationToken);
+
+    public Task<bool> HasOverlappingAcceptedMatchAsync(
+        Guid userId,
+        DateTime startAtUtc,
+        TimeSpan conflictWindow,
+        Guid? excludeOfferIdForDriver,
+        Guid? excludeOfferId,
+        Guid? excludeNeedId,
         CancellationToken cancellationToken = default)
     {
         if (conflictWindow < TimeSpan.Zero)
@@ -494,8 +511,20 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
 
         if (excludeOfferIdForDriver.HasValue)
         {
-            var excludedOfferId = excludeOfferIdForDriver.Value;
-            query = query.Where(t => t.TransportOfferId != excludedOfferId || t.TransportOffer!.UserId != userId);
+            var excludedDriverOfferId = excludeOfferIdForDriver.Value;
+            query = query.Where(t => t.TransportOfferId != excludedDriverOfferId || t.TransportOffer!.UserId != userId);
+        }
+
+        if (excludeOfferId.HasValue)
+        {
+            var excludedOffer = excludeOfferId.Value;
+            query = query.Where(t => t.TransportOfferId != excludedOffer);
+        }
+
+        if (excludeNeedId.HasValue)
+        {
+            var excludedNeed = excludeNeedId.Value;
+            query = query.Where(t => t.TransportNeedId != excludedNeed);
         }
 
         return query.AnyAsync(cancellationToken);
@@ -538,7 +567,8 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                 t.TransportOffer!.IsAd,
                 t.TransportOffer.AvailableSeatCount,
                 t.PickupStopId,
-                t.DropoffStopId))
+                t.DropoffStopId,
+                t.TransportOffer.UserId))
             .FirstOrDefaultAsync(cancellationToken);
     }
 

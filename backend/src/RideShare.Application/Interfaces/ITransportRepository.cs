@@ -88,7 +88,8 @@ public sealed record AcceptedNeedMatchInfo(
     bool OfferIsAd,
     int OfferAvailableSeatCount,
     Guid? PickupStopId,
-    Guid? DropoffStopId);
+    Guid? DropoffStopId,
+    Guid OfferUserId = default);
 
 public sealed record OfferBroadcastInfo(
     Guid OfferId,
@@ -224,6 +225,20 @@ public interface ITransportRepository
         Guid? excludeOfferIdForDriver = null,
         CancellationToken cancellationToken = default) =>
         Task.FromResult(false);
+    Task<bool> HasOverlappingAcceptedMatchAsync(
+        Guid userId,
+        DateTime startAtUtc,
+        TimeSpan conflictWindow,
+        Guid? excludeOfferIdForDriver,
+        Guid? excludeOfferId,
+        Guid? excludeNeedId,
+        CancellationToken cancellationToken = default) =>
+        HasOverlappingAcceptedMatchAsync(
+            userId,
+            startAtUtc,
+            conflictWindow,
+            excludeOfferIdForDriver,
+            cancellationToken);
     Task<bool> HasAcceptedMatchForNeedAsync(Guid needId, CancellationToken cancellationToken = default);
     Task<int?> GetAcceptedOfferSeatCountForNeedAsync(Guid needId, CancellationToken cancellationToken = default);
     async Task<AcceptedNeedMatchInfo?> GetAcceptedMatchForNeedAsync(Guid needId, CancellationToken cancellationToken = default)
