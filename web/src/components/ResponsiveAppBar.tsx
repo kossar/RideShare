@@ -156,6 +156,17 @@ const ResponsiveAppBar = () => {
 
   const themeToggleLabel = isDark ? t("nav.switchToLightMode") : t("nav.switchToDarkMode");
 
+  const languageOptions: ReadonlyArray<{
+    code: SupportedLanguage;
+    label: string;
+    ariaLabel: string;
+  }> = [
+    { code: "et", label: "ET", ariaLabel: t("nav.switchToEstonian") },
+    { code: "en", label: "EN", ariaLabel: t("nav.switchToEnglish") },
+    { code: "uk", label: "UK", ariaLabel: t("nav.switchToUkrainian") },
+    { code: "ru", label: "RU", ariaLabel: t("nav.switchToRussian") },
+  ];
+
   const renderLanguageSwitcher = () => (
     <ButtonGroup
       size="small"
@@ -164,45 +175,33 @@ const ResponsiveAppBar = () => {
       aria-label={t("nav.languageSwitcher")}
       sx={{
         "& .MuiButton-root": {
-          minWidth: 36,
-          px: 1,
+          minWidth: { xs: 28, sm: 34 },
+          px: { xs: 0.5, sm: 0.9 },
           py: 0.35,
+          fontSize: { xs: "0.7rem", sm: "0.8125rem" },
           borderColor: "divider",
         },
       }}
     >
-      <Button
-        type="button"
-        aria-label={t("nav.switchToEstonian")}
-        aria-pressed={currentLang === "et"}
-        onClick={() => handleLanguageChange("et")}
-        sx={{
-          bgcolor:
-            currentLang === "et"
-              ? alpha(theme.palette.primary.main, isDark ? 0.22 : 0.12)
-              : "transparent",
-          color: currentLang === "et" ? "primary.main" : "text.secondary",
-          fontWeight: currentLang === "et" ? 700 : 500,
-        }}
-      >
-        ET
-      </Button>
-      <Button
-        type="button"
-        aria-label={t("nav.switchToEnglish")}
-        aria-pressed={currentLang === "en"}
-        onClick={() => handleLanguageChange("en")}
-        sx={{
-          bgcolor:
-            currentLang === "en"
-              ? alpha(theme.palette.primary.main, isDark ? 0.22 : 0.12)
-              : "transparent",
-          color: currentLang === "en" ? "primary.main" : "text.secondary",
-          fontWeight: currentLang === "en" ? 700 : 500,
-        }}
-      >
-        EN
-      </Button>
+      {languageOptions.map(({ code, label, ariaLabel }) => (
+        <Button
+          key={code}
+          type="button"
+          aria-label={ariaLabel}
+          aria-pressed={currentLang === code}
+          onClick={() => handleLanguageChange(code)}
+          sx={{
+            bgcolor:
+              currentLang === code
+                ? alpha(theme.palette.primary.main, isDark ? 0.22 : 0.12)
+                : "transparent",
+            color: currentLang === code ? "primary.main" : "text.secondary",
+            fontWeight: currentLang === code ? 700 : 500,
+          }}
+        >
+          {label}
+        </Button>
+      ))}
     </ButtonGroup>
   );
 

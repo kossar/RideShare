@@ -1,6 +1,6 @@
 import Axios, { AxiosError, AxiosHeaders, AxiosRequestConfig, AxiosResponse } from "axios";
 import { CApiBaseUrl } from "../configuration";
-import i18n from "../i18n";
+import i18n, { normalizeLanguage, toBackendLocale } from "../i18n";
 import { IFetchResponse } from "../types/IFetchResponse";
 import { IMessages } from "../types/IMessages";
 
@@ -86,6 +86,15 @@ export abstract class BaseService {
       headers: {
         "Content-Type": "application/json",
       },
+    });
+
+    instance.interceptors.request.use((config) => {
+      const headers = AxiosHeaders.from(config.headers as AxiosHeaders);
+      if (!headers.has("Accept-Language")) {
+        headers.set("Accept-Language", toBackendLocale(normalizeLanguage(i18n.language)));
+      }
+      config.headers = headers;
+      return config;
     });
 
     instance.interceptors.response.use(

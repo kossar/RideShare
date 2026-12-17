@@ -86,7 +86,97 @@ public class LocalizationTimezoneIntegrationTests : IClassFixture<RideShareWebAp
 
         options.RequestCultureProviders.Should().Contain(p => p is AcceptLanguageHeaderRequestCultureProvider);
         options.SupportedUICultures.Should().NotBeNull();
-        options.SupportedUICultures!.Select(c => c.Name).Should().Contain(["et", "en-GB"]);
+        options.SupportedUICultures!.Select(c => c.Name).Should().Contain(["et", "en-GB", "uk", "ru"]);
+    }
+
+    [Theory]
+    [InlineData("uk-UA,uk;q=0.9", "uk", "Підтвердіть вашу електронну адресу", "Нова пропозиція поїздки")]
+    [InlineData("ru-RU,ru;q=0.9", "ru", "Подтвердите ваш адрес электронной почты", "Новое предложение поездки")]
+    public async Task AcceptLanguageNegotiation_SupportsUkrainianAndRussianForRegistrationEmailsAndNotifications(
+        string acceptLanguageHeader,
+        string expectedCanonicalLocale,
+        string expectedVerificationSubjectFragment,
+        string expectedOfferTitle)
+    {
+        var (factory, emailRecorder, pushRecorder) = CreateFactoryWithRecorders();
+        using var _f = factory;
+        using var passenger = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var driver = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        passenger.DefaultRequestHeaders.AcceptLanguage.ParseAdd(acceptLanguageHeader);
+        var pEmail = $"loc-p-{Guid.NewGuid():N}@rideshare.ee";
+        var pReg = await passenger.PostAsJsonAsync("api/v1/Account/Register", new Register
+        {
+            Email = pEmail,
+            Password = "Password1!",
+            PasswordConfirmation = "Password1!",
+            FirstName = "Olena",
+            LastName = "Kovalenko"
+        });
+        pReg.StatusCode.Should().Be(HttpStatusCode.OK);
+        await factory.ConfirmUserEmailAsync(pEmail);
+        var pJwt = (await pReg.Content.ReadFromJsonAsync<JwtResponse>())!;
+        passenger.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", pJwt.Token);
+
+        var profile = await (await passenger.GetAsync("api/v1/Account/Profile")).Content.ReadFromJsonAsync<UserProfile>();
+        profile!.PreferredLocale.Should().Be(expectedCanonicalLocale);
+
+        // Verification email rendered in Ukrainian or Russian
+        emailRecorder.Sent.Should().Contain(e =>
+            e.ToEmail == pEmail && e.Subject.Contains(expectedVerificationSubjectFragment));
+
+        // Register a device in the same locale
+        var pushToken = $"push-{expectedCanonicalLocale}-{Guid.NewGuid():N}";
+        (await passenger.PostAsJsonAsync("api/v1/Devices", new RegisterDeviceRequest
+        {
+            Platform = "Android",
+            PushToken = pushToken,
+            Locale = expectedCanonicalLocale
+        })).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Driver submits an offer on passenger's ride need
+        var dEmail = $"loc-d-{Guid.NewGuid():N}@rideshare.ee";
+        var dReg = await driver.PostAsJsonAsync("api/v1/Account/Register", new Register
+        {
+            Email = dEmail,
+            Password = "Password1!",
+            PasswordConfirmation = "Password1!",
+            FirstName = "Marten",
+            LastName = "Tamm",
+            PreferredLocale = "et"
+        });
+        dReg.StatusCode.Should().Be(HttpStatusCode.OK);
+        await factory.ConfirmUserEmailAsync(dEmail);
+        var dJwt = (await dReg.Content.ReadFromJsonAsync<JwtResponse>())!;
+        driver.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", dJwt.Token);
+
+        var needResp = await passenger.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Narva", Address = "Peetri plats 1" },
+            PersonCount = 1,
+            Price = 15m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(4)
+        });
+        needResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var need = await needResp.Content.ReadFromJsonAsync<TransportNeedModel>();
+
+        (await driver.PostAsJsonAsync($"api/v1/Transports/offer-for-need/{need!.Id}", new OfferForNeedRequest
+        {
+            Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "222UK" },
+            AvailableSeatCount = 2,
+            Price = 15m
+        })).StatusCode.Should().Be(HttpStatusCode.Created);
+
+        var pNotifs = await (await passenger.GetAsync("api/v1/Notifications")).Content.ReadFromJsonAsync<NotificationsResponse>();
+        pNotifs!.Items.Should().ContainSingle(n => n.Type == "OfferReceived" && n.Title == expectedOfferTitle);
+
+        pushRecorder.Sent.Should().ContainSingle(p =>
+            p.PushToken == pushToken && p.NotificationType == "OfferReceived" && p.Title == expectedOfferTitle);
+
+        emailRecorder.Sent.Should().Contain(e =>
+            e.ToEmail == pEmail && e.Subject.Contains(expectedOfferTitle));
     }
 
     [Fact]

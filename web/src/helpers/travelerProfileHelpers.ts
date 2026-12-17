@@ -1,4 +1,5 @@
 import type { TFunction } from "i18next";
+import { normalizeLanguage } from "../i18n";
 
 export const MAX_BIO_LENGTH = 300;
 export const MAX_SPOKEN_LANGUAGES = 10;
@@ -64,7 +65,7 @@ function getLocalizedLanguageDisplayName(code: string, uiLang: string): string |
   }
 
   try {
-    const displayLocale = uiLang.toLowerCase().startsWith("et") ? "et" : "en";
+    const displayLocale = normalizeLanguage(uiLang);
     const displayNames = new Intl.DisplayNames([displayLocale], { type: "language" });
     const resolved = displayNames.of(normalized);
     if (!resolved || resolved.toLowerCase() === normalized) {

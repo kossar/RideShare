@@ -60,6 +60,7 @@ export default defineConfig({
     globals: true,
     environment: "jsdom",
     pool: "vmThreads",
+    maxWorkers: 4,
     setupFiles: "./src/setupTests.ts",
     testTimeout: 15000,
     exclude: ["**/node_modules/**", "**/dist/**", "**/e2e/**", "**/e2e-fullstack/**"],

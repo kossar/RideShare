@@ -64,6 +64,7 @@ export function createProfileSchema(t: TFunction = defaultT, currentEmail?: stri
       email: z.string().trim().email(t("validation.emailInvalid")).max(128),
       currentPassword: z.string().max(128).optional(),
       phoneNumber: z.string().trim().max(64, t("validation.phoneTooLong")).optional(),
+      preferredLocale: z.enum(["", "et", "en-GB", "uk", "ru"]).optional(),
       bio: z.string().trim().max(300, t("validation.bioTooLong")).optional(),
       chattiness: z.enum(["", "Quiet", "Moderate", "Chatty"]).optional(),
       musicPreference: z.enum(["", "NoMusic", "DriversChoice", "OpenToRequests"]).optional(),

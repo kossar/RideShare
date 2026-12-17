@@ -420,7 +420,11 @@ builder.Services.Configure<RequestLocalizationOptions>(options =>
         new CultureInfo("et"),
         new CultureInfo("et-EE"),
         new CultureInfo("en-GB"),
-        new CultureInfo("en")
+        new CultureInfo("en"),
+        new CultureInfo("uk"),
+        new CultureInfo("uk-UA"),
+        new CultureInfo("ru"),
+        new CultureInfo("ru-RU")
     };
     options.SupportedCultures = appSupportedCultures;
     options.SupportedUICultures = appSupportedCultures;

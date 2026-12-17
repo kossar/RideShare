@@ -60,6 +60,8 @@
     "languageSwitcher": "Keele valik",
     "switchToEstonian": "Lülitu eesti keelele",
     "switchToEnglish": "Lülitu inglise keelele",
+    "switchToUkrainian": "Lülitu ukraina keelele",
+    "switchToRussian": "Lülitu vene keelele",
     "skipToContent": "Liigu põhisisu juurde",
     "switchToDarkMode": "Lülitu tumedale režiimile",
     "switchToLightMode": "Lülitu heledale režiimile"
@@ -136,6 +138,8 @@
     "saveFailed": "Profiili salvestamine ebaõnnestus.",
     "deleteFailed": "Konto kustutamine ebaõnnestus.",
     "saveSuccess": "Profiili andmed on salvestatud.",
+    "preferredLocaleLabel": "Eelistatud keel",
+    "preferredLocaleHelper": "Kasutatakse rakenduse liideses, e-kirjades ja sõiduteavitustes.",
     "emailChangeCurrentPassword": "Praegune parool (kinnita e-maili muutus)",
     "emailChangePasswordHint": "Sisesta oma praegune parool e-maili aadressi muutmise kinnitamiseks.",
     "emailVerifiedBadge": "E-mail kinnitatud",

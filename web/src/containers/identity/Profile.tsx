@@ -57,7 +57,12 @@ import {
   MAX_SPOKEN_LANGUAGES,
   MUSIC_PREFERENCE_OPTIONS,
 } from "../../helpers/travelerProfileHelpers";
-import { normalizeLanguage } from "../../i18n";
+import {
+  BACKEND_LOCALE_OPTIONS,
+  normalizeBackendLocale,
+  normalizeLanguage,
+  setAppLanguage,
+} from "../../i18n";
 import { AccountService } from "../../services/AccountService";
 import { createProfileSchema, ProfileFormValues } from "../../validation/schemas";
 
@@ -134,6 +139,7 @@ const Profile = () => {
       email: "",
       currentPassword: "",
       phoneNumber: "",
+      preferredLocale: "",
       bio: "",
       chattiness: "",
       musicPreference: "",
@@ -201,6 +207,7 @@ const Profile = () => {
         email: loadedEmail,
         currentPassword: "",
         phoneNumber: result.data.phoneNumber ?? "",
+        preferredLocale: normalizeBackendLocale(result.data.preferredLocale),
         bio: result.data.bio ?? "",
         chattiness: result.data.chattiness ?? "",
         musicPreference: result.data.musicPreference ?? "",
@@ -238,6 +245,7 @@ const Profile = () => {
         email: values.email.trim(),
         ...(emailChanged ? { currentPassword: values.currentPassword ?? "" } : {}),
         phoneNumber: values.phoneNumber?.trim() || null,
+        ...(values.preferredLocale ? { preferredLocale: values.preferredLocale } : {}),
         bio: values.bio?.trim() || null,
         chattiness: values.chattiness ? (values.chattiness as Chattiness) : null,
         musicPreference: values.musicPreference
@@ -270,6 +278,9 @@ const Profile = () => {
         email: updatedEmail,
         currentPassword: "",
         phoneNumber: result.data.phoneNumber ?? "",
+        preferredLocale: normalizeBackendLocale(
+          result.data.preferredLocale ?? values.preferredLocale
+        ),
         bio: result.data.bio ?? "",
         chattiness: result.data.chattiness ?? "",
         musicPreference: result.data.musicPreference ?? "",
@@ -283,6 +294,12 @@ const Profile = () => {
       });
       setResendSuccess(false);
       setResendErrors([]);
+      const savedLocale = normalizeBackendLocale(
+        result.data.preferredLocale ?? values.preferredLocale
+      );
+      if (savedLocale) {
+        void setAppLanguage(normalizeLanguage(savedLocale));
+      }
       setSaveSuccess(true);
     } else {
       setBackendErrors(result.messages ?? [t("profile.saveFailed")]);
@@ -709,6 +726,31 @@ const Profile = () => {
                   {...register("currentPassword")}
                 />
               ) : null}
+
+              <Controller
+                name="preferredLocale"
+                control={control}
+                render={({ field }) => (
+                  <TextField
+                    select
+                    id="profile-preferredLocale"
+                    label={t("profile.preferredLocaleLabel")}
+                    variant="standard"
+                    fullWidth
+                    value={field.value ?? ""}
+                    onChange={field.onChange}
+                    onBlur={field.onBlur}
+                    helperText={t("profile.preferredLocaleHelper")}
+                  >
+                    <MenuItem value="">{t("profile.traveler.notSpecified")}</MenuItem>
+                    {BACKEND_LOCALE_OPTIONS.map((option) => (
+                      <MenuItem key={option.value} value={option.value}>
+                        {option.label}
+                      </MenuItem>
+                    ))}
+                  </TextField>
+                )}
+              />
 
               <Divider sx={{ my: 3 }} />
 

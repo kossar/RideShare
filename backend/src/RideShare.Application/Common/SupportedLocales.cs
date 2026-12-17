@@ -7,8 +7,10 @@ public static class SupportedLocales
     public const string DefaultLocale = "en-GB";
     public const string Estonian = "et";
     public const string EnglishUk = "en-GB";
+    public const string Ukrainian = "uk";
+    public const string Russian = "ru";
 
-    public static readonly IReadOnlyList<string> CanonicalLocales = [EnglishUk, Estonian];
+    public static readonly IReadOnlyList<string> CanonicalLocales = [EnglishUk, Estonian, Ukrainian, Russian];
 
     public static bool IsValidOrEmpty(string? raw)
     {
@@ -40,6 +42,18 @@ public static class SupportedLocales
             return EnglishUk;
         }
 
+        if (trimmed.Equals("uk", StringComparison.OrdinalIgnoreCase)
+            || trimmed.StartsWith("uk-", StringComparison.OrdinalIgnoreCase))
+        {
+            return Ukrainian;
+        }
+
+        if (trimmed.Equals("ru", StringComparison.OrdinalIgnoreCase)
+            || trimmed.StartsWith("ru-", StringComparison.OrdinalIgnoreCase))
+        {
+            return Russian;
+        }
+
         return null;
     }
 
@@ -60,15 +74,19 @@ public static class SupportedLocales
     public static CultureInfo GetCultureInfo(string? locale)
     {
         var effective = ResolveEffectiveLocale(locale);
-        return effective == Estonian
-            ? CultureInfo.GetCultureInfo("et-EE")
-            : CultureInfo.GetCultureInfo("en-GB");
+        return effective switch
+        {
+            Estonian => CultureInfo.GetCultureInfo("et-EE"),
+            Ukrainian => CultureInfo.GetCultureInfo("uk-UA"),
+            Russian => CultureInfo.GetCultureInfo("ru-RU"),
+            _ => CultureInfo.GetCultureInfo("en-GB")
+        };
     }
 
     public static TimeZoneInfo GetDisplayTimeZone(string? locale)
     {
         var effective = ResolveEffectiveLocale(locale);
-        if (effective == Estonian)
+        if (effective is Estonian or Ukrainian or Russian)
         {
             try
             {

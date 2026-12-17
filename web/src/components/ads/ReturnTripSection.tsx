@@ -2,10 +2,8 @@ import { Box, Checkbox, Divider, FormControlLabel } from "@mui/material";
 import { AdapterDateFns } from "@mui/x-date-pickers/AdapterDateFnsV3";
 import { DateTimePicker } from "@mui/x-date-pickers/DateTimePicker";
 import { LocalizationProvider } from "@mui/x-date-pickers/LocalizationProvider";
-import { enUS } from "date-fns/locale/en-US";
-import { et } from "date-fns/locale/et";
 import { useTranslation } from "react-i18next";
-import { normalizeLanguage } from "../../i18n";
+import { getDateFnsLocale } from "../../helpers/dateLocale";
 
 export interface ReturnTripSectionProps {
   enabled: boolean;
@@ -23,7 +21,7 @@ const ReturnTripSection = ({
   errorText,
 }: ReturnTripSectionProps) => {
   const { t, i18n } = useTranslation();
-  const dateLocale = normalizeLanguage(i18n.language) === "en" ? enUS : et;
+  const dateLocale = getDateFnsLocale(i18n.language);
 
   return (
     <Box sx={{ mt: 3, px: 2 }}>
