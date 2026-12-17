@@ -179,6 +179,7 @@ public class OfferWaitlistRepository : BaseRepository<OfferWaitlistEntry>, IOffe
             .Where(w => w.NotifiedAt == null
                         && ((w.UserId == userAId && w.TransportOffer != null && w.TransportOffer.UserId == userBId)
                             || (w.UserId == userBId && w.TransportOffer != null && w.TransportOffer.UserId == userAId)))
+            .OrderBy(w => w.Id)
             .ToListAsync(cancellationToken);
 
         foreach (var entry in entries)

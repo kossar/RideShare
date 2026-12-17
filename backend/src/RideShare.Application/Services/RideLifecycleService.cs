@@ -171,6 +171,17 @@ public class RideLifecycleService : IRideLifecycleService
                     RideMatchHelper.GetOrderedParticipantIds(driverUserId, passengerUserId),
                     ct);
 
+                var postLockBlockFailure = await _userBlockPolicy.EnsureNotBlockedAsync<TransportMatchModel>(
+                    actingUserId,
+                    counterpartUserId,
+                    "You cannot accept this request because this user has blocked you.",
+                    "You cannot accept a request from a user you have blocked.",
+                    ct);
+                if (postLockBlockFailure != null)
+                {
+                    return postLockBlockFailure;
+                }
+
                 var participantChecks = actingUserId == driverUserId
                     ? new (Guid UserId, Guid? ExcludeOfferId, string Message)[]
                     {

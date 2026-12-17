@@ -4,6 +4,7 @@ using RideShare.Application.Common;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Identity;
 using RideShare.Application.DTOs.Transport;
+using RideShare.Application.Helpers;
 using RideShare.Application.Interfaces;
 using RideShare.Domain.Entities;
 using RideShare.Domain.Enums;
@@ -72,61 +73,36 @@ public class UserBlockService : IUserBlockService
             return ServiceResult.Conflict<BlockedUserModel>("You have already blocked this user.");
         }
 
-        (ServiceResult<BlockedUserModel>? Failure, Guid BlockId, IReadOnlyList<ActiveMatchCascadeInfo> CancelledMatches, bool HasUpcomingAcceptedRide) outcome;
+        (ServiceResult<BlockedUserModel>? Failure, Guid BlockId) blockOutcome;
         try
         {
-            outcome = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
+            blockOutcome = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
             {
+                await _unitOfWork.Users.LockUsersForUpdateAsync(
+                    RideMatchHelper.GetOrderedParticipantIds(blockerId, request.BlockedUserId),
+                    ct);
+
+                if (!await _unitOfWork.UserBlocks.ActiveUserExistsAsync(request.BlockedUserId, ct))
+                {
+                    return (
+                        Failure: ServiceResult.NotFound<BlockedUserModel>("User not found."),
+                        BlockId: Guid.Empty);
+                }
+
                 if (await _unitOfWork.UserBlocks.IsBlockedAsync(blockerId, request.BlockedUserId, ct))
                 {
                     return (
                         Failure: ServiceResult.Conflict<BlockedUserModel>("You have already blocked this user."),
-                        BlockId: Guid.Empty,
-                        CancelledMatches: Array.Empty<ActiveMatchCascadeInfo>(),
-                        HasUpcomingAcceptedRide: false);
+                        BlockId: Guid.Empty);
                 }
 
                 var entity = UserBlock.Create(blockerId, request.BlockedUserId);
-
                 _unitOfWork.UserBlocks.Add(entity);
-
-                var submittedMatches = await _unitOfWork.Transports.GetSubmittedMatchInfosBetweenUsersAsync(
-                    blockerId,
-                    request.BlockedUserId,
-                    ct);
-                IReadOnlyList<ActiveMatchCascadeInfo> cancelledMatches = Array.Empty<ActiveMatchCascadeInfo>();
-                if (submittedMatches.Count > 0)
-                {
-                    var cancelledIds = await _unitOfWork.Transports.CancelMatchesAsync(
-                        submittedMatches.Select(m => m.TransportId).ToArray(),
-                        [ETransportStatus.Submitted],
-                        BlockCancellationReason,
-                        ct);
-                    cancelledMatches = submittedMatches
-                        .Where(m => cancelledIds.Contains(m.TransportId))
-                        .ToList();
-                }
-
-                var now = _timeProvider.GetUtcNow().UtcDateTime;
-                await _unitOfWork.OfferWaitlists.SoftDeleteBetweenUsersAsync(
-                    blockerId,
-                    request.BlockedUserId,
-                    now,
-                    ct);
-
-                var hasUpcomingAcceptedRide = await _unitOfWork.Transports.HasUpcomingAcceptedMatchBetweenUsersAsync(
-                    blockerId,
-                    request.BlockedUserId,
-                    now,
-                    ct);
-
                 await _unitOfWork.SaveChangesAsync(ct);
 
                 return (
                     Failure: (ServiceResult<BlockedUserModel>?)null,
-                    BlockId: entity.Id,
-                    CancelledMatches: cancelledMatches,
-                    HasUpcomingAcceptedRide: hasUpcomingAcceptedRide);
+                    BlockId: entity.Id);
             }, cancellationToken);
         }
         catch (UniqueConstraintViolationException)
@@ -134,13 +110,56 @@ public class UserBlockService : IUserBlockService
             return ServiceResult.Conflict<BlockedUserModel>("You have already blocked this user.");
         }
 
-        if (outcome.Failure != null)
+        if (blockOutcome.Failure != null)
         {
-            return outcome.Failure;
+            return blockOutcome.Failure;
         }
 
+        // Cleanup runs in a second transaction after committing UserBlock so Transaction 1 only holds
+        // leaf-level User locks (preserving TransportNeed/TransportOffer -> Transports -> User lock order),
+        // while any concurrent match/waitlist operation either committed before the User lock or sees the
+        // committed UserBlock after acquiring the User lock.
+        var cleanupOutcome = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
+        {
+            var submittedMatches = await _unitOfWork.Transports.GetSubmittedMatchInfosBetweenUsersAsync(
+                blockerId,
+                request.BlockedUserId,
+                ct);
+            IReadOnlyList<ActiveMatchCascadeInfo> cancelledMatches = Array.Empty<ActiveMatchCascadeInfo>();
+            if (submittedMatches.Count > 0)
+            {
+                var cancelledIds = await _unitOfWork.Transports.CancelMatchesAsync(
+                    submittedMatches.Select(m => m.TransportId).ToArray(),
+                    [ETransportStatus.Submitted],
+                    BlockCancellationReason,
+                    ct);
+                cancelledMatches = submittedMatches
+                    .Where(m => cancelledIds.Contains(m.TransportId))
+                    .ToList();
+            }
+
+            var now = _timeProvider.GetUtcNow().UtcDateTime;
+            await _unitOfWork.OfferWaitlists.SoftDeleteBetweenUsersAsync(
+                blockerId,
+                request.BlockedUserId,
+                now,
+                ct);
+
+            var hasUpcomingAcceptedRide = await _unitOfWork.Transports.HasUpcomingAcceptedMatchBetweenUsersAsync(
+                blockerId,
+                request.BlockedUserId,
+                now,
+                ct);
+
+            await _unitOfWork.SaveChangesAsync(ct);
+
+            return (
+                CancelledMatches: cancelledMatches,
+                HasUpcomingAcceptedRide: hasUpcomingAcceptedRide);
+        }, CancellationToken.None);
+
         var occurredAt = _timeProvider.GetUtcNow().UtcDateTime;
-        foreach (var match in outcome.CancelledMatches)
+        foreach (var match in cleanupOutcome.CancelledMatches)
         {
             await _postCommitDispatcher.BroadcastMatchStatusChangedSafelyAsync(
                 [match.Passenger.UserId, match.Driver.UserId],
@@ -154,8 +173,8 @@ public class UserBlockService : IUserBlockService
                 CancellationToken.None);
         }
 
-        var dto = await _unitOfWork.UserBlocks.GetDtoByIdAsync(outcome.BlockId, blockerId, CancellationToken.None);
-        dto!.HasUpcomingAcceptedRide = outcome.HasUpcomingAcceptedRide;
+        var dto = await _unitOfWork.UserBlocks.GetDtoByIdAsync(blockOutcome.BlockId, blockerId, CancellationToken.None);
+        dto!.HasUpcomingAcceptedRide = cleanupOutcome.HasUpcomingAcceptedRide;
         return ServiceResult.Ok(dto);
     }
 

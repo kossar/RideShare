@@ -237,6 +237,21 @@ public class RideMatchingService : IRideMatchingService
                         stops,
                         boardIndex);
 
+                    await _unitOfWork.Users.LockUsersForUpdateAsync(
+                        RideMatchHelper.GetOrderedParticipantIds(driverUserId, need.UserId),
+                        ct);
+
+                    var postLockLinkedBlockFailure = await _userBlockPolicy.EnsureNotBlockedAsync<TransportMatchModel>(
+                        driverUserId,
+                        need.UserId,
+                        "You cannot submit an offer because this user has blocked you.",
+                        "You cannot submit an offer to a user you have blocked.",
+                        ct);
+                    if (postLockLinkedBlockFailure != null)
+                    {
+                        return (Failure: postLockLinkedBlockFailure, CommitInfo: (SubmissionCommitInfo?)null);
+                    }
+
                     var linkedTransport = new Transport
                     {
                         UserId = driverUserId,
@@ -315,6 +330,21 @@ public class RideMatchingService : IRideMatchingService
                     return (
                         Failure: ServiceResult.BadRequest<TransportMatchModel>("Either VehicleId or Vehicle details must be provided."),
                         CommitInfo: (SubmissionCommitInfo?)null);
+                }
+
+                await _unitOfWork.Users.LockUsersForUpdateAsync(
+                    RideMatchHelper.GetOrderedParticipantIds(driverUserId, need.UserId),
+                    ct);
+
+                var postLockBlockFailure = await _userBlockPolicy.EnsureNotBlockedAsync<TransportMatchModel>(
+                    driverUserId,
+                    need.UserId,
+                    "You cannot submit an offer because this user has blocked you.",
+                    "You cannot submit an offer to a user you have blocked.",
+                    ct);
+                if (postLockBlockFailure != null)
+                {
+                    return (Failure: postLockBlockFailure, CommitInfo: (SubmissionCommitInfo?)null);
                 }
 
                 var counterOffer = new TransportOffer
@@ -496,11 +526,23 @@ public class RideMatchingService : IRideMatchingService
                 var instantBookFallback = false;
                 string? instantBookFallbackReason = null;
 
+                await _unitOfWork.Users.LockUsersForUpdateAsync(
+                    RideMatchHelper.GetOrderedParticipantIds(offer.UserId, passengerUserId),
+                    ct);
+
+                var postLockBlockFailure = await _userBlockPolicy.EnsureNotBlockedAsync<TransportMatchModel>(
+                    passengerUserId,
+                    offer.UserId,
+                    "You cannot request a seat because this user has blocked you.",
+                    "You cannot request a seat from a user you have blocked.",
+                    ct);
+                if (postLockBlockFailure != null)
+                {
+                    return (Failure: postLockBlockFailure, CommitInfo: (SubmissionCommitInfo?)null);
+                }
+
                 if (offer.InstantBookEnabled)
                 {
-                    await _unitOfWork.Users.LockUsersForUpdateAsync(
-                        RideMatchHelper.GetOrderedParticipantIds(offer.UserId, passengerUserId),
-                        ct);
                     (status, instantBookFallback, instantBookFallbackReason) =
                         await EvaluateInstantBookEligibilityAsync(offer, passengerUserId, request.Price, expectedFare, ct);
                 }

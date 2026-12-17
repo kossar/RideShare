@@ -2058,6 +2058,300 @@ public class ConcurrencyLockingUnitTests
         uowMissing.SaveChangesCount.Should().Be(0);
     }
 
+    [Fact]
+    public async Task UserBlockService_BlockUserAsync_LocksOrderedUsersInFirstTx_AndCleansUpInSecondTx()
+    {
+        var userHigh = Guid.Parse("ffffffff-ffff-ffff-ffff-ffffffffffff");
+        var userLow = Guid.Parse("00000000-0000-0000-0000-000000000001");
+        var events = new List<string>();
+        var submittedMatch = new ActiveMatchCascadeInfo(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            IsNeedAd: false,
+            "Tallinn",
+            "Tartu",
+            new ActiveMatchParticipantInfo(userLow, "low@test.com", "Low", false),
+            new ActiveMatchParticipantInfo(userHigh, "high@test.com", "High", false));
+
+        var uow = new LockingTestUnitOfWork
+        {
+            UserRepo =
+            {
+                OnLockUsers = ids => events.Add($"lock-users:{string.Join(",", ids)}")
+            },
+            UserBlockRepo =
+            {
+                ActiveUserExists = true,
+                OnAdd = _ => events.Add("add-block")
+            },
+            TransportRepo =
+            {
+                SubmittedMatchesBetweenUsers = [submittedMatch],
+                HasUpcomingAcceptedRideBetweenUsers = false,
+                CancelMatchesHandler = (ids, _, _) =>
+                {
+                    events.Add("cancel-submitted");
+                    return Task.FromResult<IReadOnlySet<Guid>>(ids.ToHashSet());
+                }
+            },
+            OnSaveChanges = () => events.Add("save-changes")
+        };
+
+        var service = new UserBlockService(uow);
+        var result = await service.BlockUserAsync(
+            userHigh,
+            new CreateUserBlockRequest { BlockedUserId = userLow });
+
+        result.Outcome.Should().Be(ServiceOutcome.Success);
+        uow.TransactionCount.Should().Be(2);
+        events.Should().Equal(
+            $"lock-users:{userLow},{userHigh}",
+            "add-block",
+            "save-changes",
+            "cancel-submitted",
+            "save-changes");
+    }
+
+    [Fact]
+    public async Task RideMatchingService_OfferForNeedAndRequestForOffer_LockUsersAfterListing_AndRejectBlockCommittedBeforeUserLock()
+    {
+        var ownerId = Guid.NewGuid();
+        var actorId = Guid.NewGuid();
+        var orderedPair = new[] { ownerId, actorId }.OrderBy(id => id).ToArray();
+        var now = new DateTime(2026, 12, 16, 12, 0, 0, DateTimeKind.Utc);
+        var timeProvider = new FixedTimeProvider(now);
+
+        // Case 1: RequestForOfferAsync (non-Instant-Book) locks TransportOffer -> Users, then re-checks block
+        var reqEvents = new List<string>();
+        var reqBlockedAfterLock = false;
+        var offer = new TransportOffer
+        {
+            Id = Guid.NewGuid(),
+            UserId = ownerId,
+            IsAd = true,
+            AvailableSeatCount = 3,
+            Price = 15m,
+            StartAt = now.AddDays(2)
+        };
+        var uowReq = new LockingTestUnitOfWork
+        {
+            OfferRepo =
+            {
+                Offer = offer,
+                OnLock = _ => reqEvents.Add("lock-offer")
+            },
+            UserRepo =
+            {
+                OnLockUsers = ids =>
+                {
+                    reqEvents.Add($"lock-users:{string.Join(",", ids)}");
+                    reqBlockedAfterLock = true;
+                }
+            },
+            UserBlockRepo =
+            {
+                IsBlockedHandler = (blocker, blocked) => reqBlockedAfterLock && blocker == ownerId && blocked == actorId
+            }
+        };
+
+        var reqService = new RideMatchingService(uowReq, new NoOpNotificationService(), timeProvider: timeProvider);
+        var reqResult = await reqService.RequestForOfferAsync(
+            offer.Id,
+            new RequestForOfferRequest { PersonCount = 1, Price = 15m },
+            actorId);
+
+        reqResult.Outcome.Should().Be(ServiceOutcome.Forbidden);
+        reqEvents.Should().Equal("lock-offer", $"lock-users:{string.Join(",", orderedPair)}");
+        uowReq.TransportRepo.AddedTransport.Should().BeNull();
+        uowReq.SaveChangesCount.Should().Be(0);
+
+        // Case 2: OfferForNeedAsync locks TransportNeed -> Users, then re-checks block
+        var offerEvents = new List<string>();
+        var offerBlockedAfterLock = false;
+        var need = new TransportNeed
+        {
+            Id = Guid.NewGuid(),
+            UserId = ownerId,
+            IsAd = true,
+            PersonCount = 1,
+            Price = 15m,
+            StartAt = now.AddDays(2)
+        };
+        var uowOffer = new LockingTestUnitOfWork
+        {
+            NeedRepo =
+            {
+                Need = need,
+                OnLock = _ => offerEvents.Add("lock-need")
+            },
+            UserRepo =
+            {
+                OnLockUsers = ids =>
+                {
+                    offerEvents.Add($"lock-users:{string.Join(",", ids)}");
+                    offerBlockedAfterLock = true;
+                }
+            },
+            UserBlockRepo =
+            {
+                IsBlockedHandler = (blocker, blocked) => offerBlockedAfterLock && blocker == ownerId && blocked == actorId
+            }
+        };
+
+        var offerService = new RideMatchingService(uowOffer, new NoOpNotificationService(), timeProvider: timeProvider);
+        var offerResult = await offerService.OfferForNeedAsync(
+            need.Id,
+            new OfferForNeedRequest
+            {
+                AvailableSeatCount = 3,
+                Price = 15m,
+                Vehicle = new RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel
+                {
+                    Make = "Volvo",
+                    Model = "V60",
+                    Number = "123BLK"
+                }
+            },
+            actorId);
+
+        offerResult.Outcome.Should().Be(ServiceOutcome.Forbidden);
+        offerEvents.Should().Equal("lock-need", $"lock-users:{string.Join(",", orderedPair)}");
+        uowOffer.TransportRepo.AddedTransport.Should().BeNull();
+        uowOffer.SaveChangesCount.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task RideLifecycleService_AcceptAsync_ReChecksBlockAfterLockingUsers_AndRejectsConcurrentlyBlockedPair()
+    {
+        var driverId = Guid.NewGuid();
+        var passengerId = Guid.NewGuid();
+        var orderedPair = new[] { driverId, passengerId }.OrderBy(id => id).ToArray();
+        var now = new DateTime(2026, 12, 16, 12, 0, 0, DateTimeKind.Utc);
+        var timeProvider = new FixedTimeProvider(now);
+        var events = new List<string>();
+        var blockedAfterUserLock = false;
+
+        var offer = new TransportOffer
+        {
+            Id = Guid.NewGuid(),
+            UserId = driverId,
+            IsAd = true,
+            AvailableSeatCount = 3,
+            Price = 15m,
+            StartAt = now.AddDays(2)
+        };
+        var need = new TransportNeed
+        {
+            Id = Guid.NewGuid(),
+            UserId = passengerId,
+            IsAd = false,
+            PersonCount = 1,
+            Price = 15m,
+            StartAt = now.AddDays(2)
+        };
+        var transport = new Transport
+        {
+            Id = Guid.NewGuid(),
+            UserId = passengerId,
+            TransportOfferId = offer.Id,
+            TransportOffer = offer,
+            TransportNeedId = need.Id,
+            TransportNeed = need
+        };
+
+        var uow = new LockingTestUnitOfWork
+        {
+            TransportRepo =
+            {
+                DecisionTransport = transport,
+                OnLockParent = _ => events.Add("lock-parent")
+            },
+            UserRepo =
+            {
+                OnLockUsers = ids =>
+                {
+                    events.Add($"lock-users:{string.Join(",", ids)}");
+                    blockedAfterUserLock = true;
+                }
+            },
+            UserBlockRepo =
+            {
+                IsBlockedHandler = (blocker, blocked) => blockedAfterUserLock && blocker == passengerId && blocked == driverId
+            }
+        };
+
+        var service = new RideLifecycleService(uow, new NoOpNotificationService(), timeProvider: timeProvider);
+        var result = await service.AcceptAsync(transport.Id, driverId);
+
+        result.Outcome.Should().Be(ServiceOutcome.Forbidden);
+        events.Should().Equal("lock-parent", $"lock-users:{string.Join(",", orderedPair)}");
+        transport.Status.Should().Be(ETransportStatus.Submitted);
+    }
+
+    [Fact]
+    public async Task TransportOfferService_JoinWaitlistAsync_LocksUsersAfterOffer_AndRejectsBlockCommittedBeforeUserLock()
+    {
+        var driverId = Guid.NewGuid();
+        var passengerId = Guid.NewGuid();
+        var orderedPair = new[] { driverId, passengerId }.OrderBy(id => id).ToArray();
+        var now = new DateTime(2026, 12, 16, 12, 0, 0, DateTimeKind.Utc);
+        var timeProvider = new FixedTimeProvider(now);
+        var events = new List<string>();
+        var blockedAfterUserLock = false;
+
+        var offer = new TransportOffer
+        {
+            Id = Guid.NewGuid(),
+            UserId = driverId,
+            IsAd = true,
+            AvailableSeatCount = 1,
+            Price = 15m,
+            StartAt = now.AddDays(2)
+        };
+
+        var uow = new LockingTestUnitOfWork
+        {
+            OfferRepo =
+            {
+                Offer = offer,
+                OnLock = _ => events.Add("lock-offer")
+            },
+            TransportRepo =
+            {
+                AcceptedSeatsForOffer = 1
+            },
+            UserRepo =
+            {
+                OnLockUsers = ids =>
+                {
+                    events.Add($"lock-users:{string.Join(",", ids)}");
+                    blockedAfterUserLock = true;
+                }
+            },
+            UserBlockRepo =
+            {
+                IsBlockedHandler = (blocker, blocked) => blockedAfterUserLock && blocker == driverId && blocked == passengerId
+            }
+        };
+
+        var service = new TransportOfferService(
+            uow,
+            new NoOpSavedAlertService(),
+            new NoOpMatchLifecycleService(),
+            NullLogger<TransportOfferService>.Instance,
+            timeProvider);
+
+        var result = await service.JoinWaitlistAsync(
+            offer.Id,
+            new JoinOfferWaitlistRequest { RequestedSeats = 1 },
+            passengerId);
+
+        result.Outcome.Should().Be(ServiceOutcome.Forbidden);
+        events.Should().Equal("lock-offer", $"lock-users:{string.Join(",", orderedPair)}");
+        uow.SaveChangesCount.Should().Be(0);
+    }
+
     private sealed class FixedTimeProvider(DateTime utcNow) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() =>
@@ -2437,8 +2731,15 @@ public class ConcurrencyLockingUnitTests
                     Price = AddedTransport.TransportNeed?.Price ?? 15m,
                     ContactUnlocked = AddedTransport.Status == ETransportStatus.Accepted
                 });
-        public Task<Transport?> GetByIdForDecisionAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task LockParentListingForDecisionAsync(Transport transport, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Transport? DecisionTransport { get; set; }
+        public Action<Transport>? OnLockParent { get; set; }
+        public Task<Transport?> GetByIdForDecisionAsync(Guid id, CancellationToken cancellationToken = default) =>
+            Task.FromResult(DecisionTransport);
+        public Task LockParentListingForDecisionAsync(Transport transport, CancellationToken cancellationToken = default)
+        {
+            OnLockParent?.Invoke(transport);
+            return Task.CompletedTask;
+        }
         public Task<bool> TryTransitionDecisionStatusAsync(Transport transport, ETransportStatus expectedStatus, ETransportStatus newStatus, string? cancellationReason = null, DateTime? respondedAtUtc = null, Guid? cancelledByUserId = null, DateTime? cancelledAtUtc = null, bool? isLateCancellation = null, bool? wasAccepted = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<TransportChatAccessInfo?> GetChatAccessInfoAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<TransportReviewAccessInfo?> GetReviewAccessInfoAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
@@ -2597,8 +2898,11 @@ public class ConcurrencyLockingUnitTests
     private sealed class StubUserBlockRepository : IUserBlockRepository
     {
         public bool ActiveUserExists { get; set; }
+        public Func<Guid, Guid, bool>? IsBlockedHandler { get; set; }
+        public Action<UserBlock>? OnAdd { get; set; }
         public List<UserBlock> AddedBlocks { get; } = [];
-        public Task<bool> IsBlockedAsync(Guid blockerId, Guid blockedUserId, CancellationToken cancellationToken = default) => Task.FromResult(false);
+        public Task<bool> IsBlockedAsync(Guid blockerId, Guid blockedUserId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(IsBlockedHandler?.Invoke(blockerId, blockedUserId) ?? false);
         public Task<IReadOnlySet<Guid>> GetMutuallyBlockedUserIdsAsync(Guid actingUserId, IReadOnlyCollection<Guid> candidateUserIds, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid>());
         public Task<PagedResult<BlockedUserModel>> GetPagedByBlockerAsync(Guid blockerId, int page, int pageSize, CancellationToken cancellationToken = default) => throw new NotSupportedException();
@@ -2613,6 +2917,7 @@ public class ConcurrencyLockingUnitTests
             {
                 userBlock.Id = Guid.NewGuid();
             }
+            OnAdd?.Invoke(userBlock);
             AddedBlocks.Add(userBlock);
             return userBlock;
         }
