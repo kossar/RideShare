@@ -37,6 +37,7 @@ public class TransportOfferModel
     public int ActiveMatchCount { get; set; }
     public bool IsOnWaitlist { get; set; }
     public int WaitlistCount { get; set; }
+    public int? WaitlistRequestedSeats { get; set; }
     public List<Guid>? BookedStopIds { get; set; }
     public PosterContactModel? Poster { get; set; }
     public List<ConfirmedPassengerModel>? ConfirmedPassengers { get; set; }

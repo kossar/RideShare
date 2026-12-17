@@ -1,4 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
+import NotificationsActiveOutlinedIcon from "@mui/icons-material/NotificationsActiveOutlined";
 import {
   Alert,
   Box,
@@ -14,7 +15,7 @@ import {
   TextField,
   Typography,
 } from "@mui/material";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { useTranslation } from "react-i18next";
 import type { StopLocationModel } from "../../api/types";
@@ -52,6 +53,11 @@ export interface RequestForOfferFormProps {
   initialPrice?: number;
   initialDescription?: string | null;
   isEditing?: boolean;
+  isOnWaitlist?: boolean;
+  waitlistRequestedSeats?: number | null;
+  waitlistBusy?: boolean;
+  onJoinWaitlist?: (requestedSeats: number) => Promise<void> | void;
+  onLeaveWaitlist?: () => Promise<void> | void;
   onSubmit: (values: RequestFormValues) => Promise<void>;
   onCancel: () => void;
 }
@@ -79,6 +85,11 @@ const RequestForOfferForm = ({
   initialPrice,
   initialDescription,
   isEditing = false,
+  isOnWaitlist = false,
+  waitlistRequestedSeats = null,
+  waitlistBusy = false,
+  onJoinWaitlist,
+  onLeaveWaitlist,
   onSubmit,
   onCancel,
 }: RequestForOfferFormProps) => {
@@ -200,6 +211,26 @@ const RequestForOfferForm = ({
 
   const displaySeatCount =
     Number.isInteger(watchedPersonCount) && watchedPersonCount >= 1 ? watchedPersonCount : 1;
+  const maxWaitlistSeats = Math.max(1, totalSeatCapacity);
+  const [waitlistSeats, setWaitlistSeats] = useState<number>(() =>
+    Math.min(maxWaitlistSeats, Math.max(1, displaySeatCount))
+  );
+
+  useEffect(() => {
+    setWaitlistSeats(Math.min(maxWaitlistSeats, Math.max(1, displaySeatCount)));
+  }, [displaySeatCount, maxWaitlistSeats]);
+
+  const isSegmentFull = segmentMaxSeats <= 0;
+  const hasInsufficientSeats =
+    segmentMaxSeats > 0 && segmentMaxSeats < maxWaitlistSeats && displaySeatCount > segmentMaxSeats;
+  const showWaitlistControls =
+    !isEditing &&
+    Boolean(onJoinWaitlist && onLeaveWaitlist) &&
+    (isOnWaitlist || isSegmentFull || hasInsufficientSeats);
+  const waitlistSeatOptions = useMemo(
+    () => Array.from({ length: maxWaitlistSeats }, (_, idx) => idx + 1),
+    [maxWaitlistSeats]
+  );
 
   const errorsRef = useRef(errors);
   errorsRef.current = errors;
@@ -447,6 +478,66 @@ const RequestForOfferForm = ({
             {...register("description")}
           />
         </Grid>
+        {showWaitlistControls ? (
+          <Grid item xs={12}>
+            <Stack spacing={1.25} alignItems="flex-start" data-testid="form-waitlist-panel">
+              <Alert severity={isOnWaitlist ? "success" : "info"} sx={{ width: "100%" }}>
+                {isOnWaitlist
+                  ? t("matching.waitlistJoinedSeatsNotice", {
+                      count: waitlistRequestedSeats ?? 1,
+                    })
+                  : isSegmentFull
+                    ? t("matching.waitlistSegmentFullNotice")
+                    : t("matching.waitlistInsufficientSeatsNotice", {
+                        remaining: segmentMaxSeats,
+                      })}
+              </Alert>
+              <Stack
+                direction={{ xs: "column", sm: "row" }}
+                spacing={1.25}
+                alignItems={{ xs: "stretch", sm: "center" }}
+                sx={{ width: { xs: "100%", sm: "auto" } }}
+              >
+                {!isOnWaitlist ? (
+                  <FormControl size="small" sx={{ minWidth: 140 }}>
+                    <InputLabel id="request-waitlist-seats-label">
+                      {t("matching.waitlistSeatsLabel")}
+                    </InputLabel>
+                    <Select
+                      labelId="request-waitlist-seats-label"
+                      id="request-waitlist-seats-select"
+                      label={t("matching.waitlistSeatsLabel")}
+                      value={waitlistSeats}
+                      disabled={waitlistBusy}
+                      inputProps={{ "data-testid": "offer-waitlist-seats-select" }}
+                      onChange={(e) => setWaitlistSeats(Number(e.target.value))}
+                    >
+                      {waitlistSeatOptions.map((seatOption) => (
+                        <MenuItem key={seatOption} value={seatOption}>
+                          {t("matching.waitlistSeatOption", { count: seatOption })}
+                        </MenuItem>
+                      ))}
+                    </Select>
+                  </FormControl>
+                ) : null}
+                <Button
+                  type="button"
+                  data-testid="offer-waitlist-toggle"
+                  variant={isOnWaitlist ? "outlined" : "contained"}
+                  color={isOnWaitlist ? "inherit" : "primary"}
+                  size="medium"
+                  disabled={waitlistBusy}
+                  startIcon={<NotificationsActiveOutlinedIcon fontSize="small" />}
+                  onClick={() =>
+                    void (isOnWaitlist ? onLeaveWaitlist?.() : onJoinWaitlist?.(waitlistSeats))
+                  }
+                >
+                  {isOnWaitlist ? t("matching.waitlistLeave") : t("matching.waitlistJoin")}
+                </Button>
+              </Stack>
+            </Stack>
+          </Grid>
+        ) : null}
       </Grid>
       <Stack direction="row" spacing={1.5} sx={{ mt: 1.5 }}>
         <Button

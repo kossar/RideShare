@@ -1412,18 +1412,22 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                     cancellationToken);
             }
 
-            var activeWaitlistUserIds = await ReadOnlyQueryableFor<OfferWaitlistEntry>()
+            var activeWaitlistEntries = await ReadOnlyQueryableFor<OfferWaitlistEntry>()
                 .Where(w => w.TransportOfferId == id
                             && w.NotifiedAt == null
                             && w.User != null
                             && !w.User.IsDeleted
                             && (!w.User.LockoutEnabled || w.User.LockoutEnd == null || w.User.LockoutEnd <= nowOffset))
-                .Select(w => w.UserId)
-                .Distinct()
+                .Select(w => new { w.UserId, w.RequestedSeats })
                 .ToListAsync(cancellationToken);
 
-            if (activeWaitlistUserIds.Count > 0)
+            if (activeWaitlistEntries.Count > 0)
             {
+                var activeWaitlistUserIds = activeWaitlistEntries
+                    .Select(w => w.UserId)
+                    .Distinct()
+                    .ToList();
+
                 var waitlistBlockedIds = await DbContext.UserBlocks
                     .AsNoTracking()
                     .Where(b => !b.IsDeleted
@@ -1433,17 +1437,25 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                     .ToListAsync(cancellationToken);
 
                 var blockedSet = waitlistBlockedIds.Count > 0 ? waitlistBlockedIds.ToHashSet() : null;
-                var visibleWaitlistUserIds = blockedSet == null
-                    ? activeWaitlistUserIds
-                    : activeWaitlistUserIds.Where(uid => !blockedSet.Contains(uid)).ToList();
+                var visibleWaitlistEntries = blockedSet == null
+                    ? activeWaitlistEntries
+                    : activeWaitlistEntries.Where(w => !blockedSet.Contains(w.UserId)).ToList();
 
-                dto.WaitlistCount = visibleWaitlistUserIds.Count;
-                dto.IsOnWaitlist = hasViewer && visibleWaitlistUserIds.Contains(viewerId);
+                dto.WaitlistCount = visibleWaitlistEntries
+                    .Select(w => w.UserId)
+                    .Distinct()
+                    .Count();
+                var viewerWaitlistEntry = hasViewer
+                    ? visibleWaitlistEntries.FirstOrDefault(w => w.UserId == viewerId)
+                    : null;
+                dto.IsOnWaitlist = viewerWaitlistEntry != null;
+                dto.WaitlistRequestedSeats = viewerWaitlistEntry?.RequestedSeats;
             }
             else
             {
                 dto.WaitlistCount = 0;
                 dto.IsOnWaitlist = false;
+                dto.WaitlistRequestedSeats = null;
             }
         }
 

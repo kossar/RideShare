@@ -3046,6 +3046,8 @@ export interface components {
             isOnWaitlist: boolean;
             /** Format: int32 */
             waitlistCount: number;
+            /** Format: int32 */
+            waitlistRequestedSeats?: number | null;
             bookedStopIds?: string[] | null;
             poster?: components["schemas"]["RideShare.Application.DTOs.Ad.PosterContactModel"] | null;
             confirmedPassengers?: components["schemas"]["RideShare.Application.DTOs.TransportOffer.ConfirmedPassengerModel"][] | null;

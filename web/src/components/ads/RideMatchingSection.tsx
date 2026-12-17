@@ -5,8 +5,12 @@ import {
   Box,
   Button,
   Chip,
+  FormControl,
+  InputLabel,
+  MenuItem,
   Pagination,
   Paper,
+  Select,
   Skeleton,
   Stack,
   Typography,
@@ -25,6 +29,7 @@ import type {
 } from "../../api/types";
 import { CVehicles } from "../../configuration";
 import { getUserIdFromToken } from "../../helpers/authStorage";
+import { getSegmentRemainingSeats } from "../../helpers/multiStopHelpers";
 import { useScrollOnError } from "../../hooks/useScrollOnError";
 import {
   BaseService,
@@ -112,6 +117,7 @@ export interface RideMatchingSectionProps {
   formOpenTrigger?: number;
   isOnWaitlist?: boolean;
   waitlistCount?: number;
+  waitlistRequestedSeats?: number | null;
   jwt: string;
   onMatchesChanged?: () => void;
   onActiveMatchCountChange?: (count: number) => void;
@@ -143,6 +149,7 @@ const RideMatchingSection = ({
   formOpenTrigger = 0,
   isOnWaitlist = false,
   waitlistCount = 0,
+  waitlistRequestedSeats = null,
   jwt,
   onMatchesChanged,
   onActiveMatchCountChange,
@@ -161,12 +168,45 @@ const RideMatchingSection = ({
     }
     return remainingSeats;
   }, [isNeed, legRemainingSeatCounts, remainingSeats]);
+  const selectedSegmentRemainingSeats = useMemo(() => {
+    if (isNeed) return undefined;
+    if (orderedStops.length > 0 && legRemainingSeatCounts && legRemainingSeatCounts.length > 0) {
+      const pickupIdx = selectedPickupStopId
+        ? orderedStops.findIndex((s) => s.id === selectedPickupStopId)
+        : -1;
+      const boardIdx = pickupIdx >= 0 ? 1 + pickupIdx : 0;
+      const dropoffIdx = selectedDropoffStopId
+        ? orderedStops.findIndex((s) => s.id === selectedDropoffStopId)
+        : -1;
+      const alightIdx =
+        dropoffIdx >= 0 && 1 + dropoffIdx > boardIdx ? 1 + dropoffIdx : orderedStops.length + 1;
+      return getSegmentRemainingSeats(legRemainingSeatCounts, boardIdx, alightIdx, defaultCount);
+    }
+    return maxAvailableLegSeats;
+  }, [
+    defaultCount,
+    isNeed,
+    legRemainingSeatCounts,
+    maxAvailableLegSeats,
+    orderedStops,
+    selectedDropoffStopId,
+    selectedPickupStopId,
+  ]);
   const isOfferFull =
     !isNeed && typeof maxAvailableLegSeats === "number" && maxAvailableLegSeats <= 0;
+  const isSelectedSegmentFull =
+    !isNeed &&
+    typeof selectedSegmentRemainingSeats === "number" &&
+    selectedSegmentRemainingSeats <= 0;
   const maxRequestSeats =
     !isNeed && typeof maxAvailableLegSeats === "number"
       ? Math.max(1, maxAvailableLegSeats)
       : defaultCount;
+  const maxWaitlistSeats = Math.max(1, defaultCount);
+  const waitlistSeatOptions = useMemo(
+    () => Array.from({ length: maxWaitlistSeats }, (_, idx) => idx + 1),
+    [maxWaitlistSeats]
+  );
   const [matches, setMatches] = useState<TransportMatchModel[]>([]);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
@@ -211,6 +251,10 @@ const RideMatchingSection = ({
   const [broadcastDialogOpen, setBroadcastDialogOpen] = useState(false);
   const [shareTransportId, setShareTransportId] = useState<string | null>(null);
   const [onWaitlist, setOnWaitlist] = useState(isOnWaitlist);
+  const [activeWaitlistSeats, setActiveWaitlistSeats] = useState<number | null>(
+    isOnWaitlist ? (waitlistRequestedSeats ?? 1) : null
+  );
+  const [waitlistSeatCount, setWaitlistSeatCount] = useState(1);
   const [waitlistBusy, setWaitlistBusy] = useState(false);
   const requestIdRef = useRef(0);
   const tokenRef = useRef(jwt);
@@ -281,7 +325,12 @@ const RideMatchingSection = ({
 
   useEffect(() => {
     setOnWaitlist(isOnWaitlist);
-  }, [adId, isOnWaitlist]);
+    setActiveWaitlistSeats(isOnWaitlist ? (waitlistRequestedSeats ?? 1) : null);
+  }, [adId, isOnWaitlist, waitlistRequestedSeats]);
+
+  useEffect(() => {
+    setWaitlistSeatCount((prev) => Math.min(maxWaitlistSeats, Math.max(1, prev)));
+  }, [maxWaitlistSeats]);
 
   useEffect(() => {
     if (formOpenTrigger > 0 && !isOwner && !isNeed && !isExpired && !isOfferFull) {
@@ -970,54 +1019,99 @@ const RideMatchingSection = ({
     }
   };
 
-  const handleToggleWaitlist = async () => {
+  const handleJoinWaitlist = async (requestedSeats: number) => {
+    const token = tokenRef.current;
+    if (!token || isNeed || isOwner) return;
+    const normalizedSeats = Math.max(1, Math.min(maxWaitlistSeats, Math.trunc(requestedSeats)));
+    setWaitlistBusy(true);
+    setActionErrors([]);
+    setActionMessage(null);
+
+    const res = await TransportService.joinOfferWaitlist(adId, token, {
+      requestedSeats: normalizedSeats,
+    });
+    setWaitlistBusy(false);
+    if (res.ok) {
+      const confirmedSeats = res.data?.requestedSeats ?? normalizedSeats;
+      setOnWaitlist(true);
+      setActiveWaitlistSeats(confirmedSeats);
+      setActionMessage(t("matching.waitlistJoinedSuccess"));
+      onMatchesChanged?.();
+    } else {
+      reportActionErrors(res.messages ?? [t("matching.waitlistJoinFailed")]);
+      onMatchesChanged?.();
+    }
+  };
+
+  const handleLeaveWaitlist = async () => {
     const token = tokenRef.current;
     if (!token || isNeed || isOwner) return;
     setWaitlistBusy(true);
     setActionErrors([]);
     setActionMessage(null);
 
-    if (onWaitlist) {
-      const res = await TransportService.leaveOfferWaitlist(adId, token);
-      setWaitlistBusy(false);
-      if (res.ok) {
-        setOnWaitlist(false);
-        setActionMessage(t("matching.waitlistLeftSuccess"));
-        onMatchesChanged?.();
-      } else {
-        reportActionErrors(res.messages ?? [t("matching.waitlistLeaveFailed")]);
-        onMatchesChanged?.();
-      }
+    const res = await TransportService.leaveOfferWaitlist(adId, token);
+    setWaitlistBusy(false);
+    if (res.ok) {
+      setOnWaitlist(false);
+      setActiveWaitlistSeats(null);
+      setActionMessage(t("matching.waitlistLeftSuccess"));
+      onMatchesChanged?.();
     } else {
-      const res = await TransportService.joinOfferWaitlist(adId, token, { requestedSeats: 1 });
-      setWaitlistBusy(false);
-      if (res.ok) {
-        setOnWaitlist(true);
-        setActionMessage(t("matching.waitlistJoinedSuccess"));
-        onMatchesChanged?.();
-      } else {
-        reportActionErrors(res.messages ?? [t("matching.waitlistJoinFailed")]);
-        onMatchesChanged?.();
-      }
+      reportActionErrors(res.messages ?? [t("matching.waitlistLeaveFailed")]);
+      onMatchesChanged?.();
     }
   };
 
-  const renderFullOfferWaitlistBlock = (marginTop?: number) => (
+  const renderFullOfferWaitlistBlock = (marginTop?: number, noticeOverride?: string) => (
     <Stack spacing={1.25} alignItems="flex-start" sx={marginTop ? { mt: marginTop } : undefined}>
       <Alert severity={onWaitlist ? "success" : "info"} sx={{ width: "100%" }}>
-        {onWaitlist ? t("matching.waitlistJoinedNotice") : t("matching.offerFullNotice")}
+        {onWaitlist
+          ? t("matching.waitlistJoinedSeatsNotice", { count: activeWaitlistSeats ?? 1 })
+          : (noticeOverride ?? t("matching.offerFullNotice"))}
       </Alert>
-      <Button
-        data-testid="offer-waitlist-toggle"
-        variant={onWaitlist ? "outlined" : "contained"}
-        color={onWaitlist ? "inherit" : "primary"}
-        size="medium"
-        disabled={waitlistBusy}
-        startIcon={<NotificationsActiveOutlinedIcon fontSize="small" />}
-        onClick={() => void handleToggleWaitlist()}
+      <Stack
+        direction={{ xs: "column", sm: "row" }}
+        spacing={1.25}
+        alignItems={{ xs: "stretch", sm: "center" }}
+        sx={{ width: { xs: "100%", sm: "auto" } }}
       >
-        {onWaitlist ? t("matching.waitlistLeave") : t("matching.waitlistJoin")}
-      </Button>
+        {!onWaitlist ? (
+          <FormControl size="small" sx={{ minWidth: 140 }}>
+            <InputLabel id="offer-waitlist-seats-label">
+              {t("matching.waitlistSeatsLabel")}
+            </InputLabel>
+            <Select
+              labelId="offer-waitlist-seats-label"
+              id="offer-waitlist-seats-select"
+              label={t("matching.waitlistSeatsLabel")}
+              value={waitlistSeatCount}
+              disabled={waitlistBusy}
+              inputProps={{ "data-testid": "offer-waitlist-seats-select" }}
+              onChange={(e) => setWaitlistSeatCount(Number(e.target.value))}
+            >
+              {waitlistSeatOptions.map((seatOption) => (
+                <MenuItem key={seatOption} value={seatOption}>
+                  {t("matching.waitlistSeatOption", { count: seatOption })}
+                </MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+        ) : null}
+        <Button
+          data-testid="offer-waitlist-toggle"
+          variant={onWaitlist ? "outlined" : "contained"}
+          color={onWaitlist ? "inherit" : "primary"}
+          size="medium"
+          disabled={waitlistBusy}
+          startIcon={<NotificationsActiveOutlinedIcon fontSize="small" />}
+          onClick={() =>
+            void (onWaitlist ? handleLeaveWaitlist() : handleJoinWaitlist(waitlistSeatCount))
+          }
+        >
+          {onWaitlist ? t("matching.waitlistLeave") : t("matching.waitlistJoin")}
+        </Button>
+      </Stack>
     </Stack>
   );
 
@@ -1373,11 +1467,21 @@ const RideMatchingSection = ({
                     legRemainingSeatCounts={legRemainingSeatCounts}
                     initialPickupStopId={selectedPickupStopId}
                     initialDropoffStopId={selectedDropoffStopId}
+                    isOnWaitlist={onWaitlist}
+                    waitlistRequestedSeats={activeWaitlistSeats}
+                    waitlistBusy={waitlistBusy}
+                    onJoinWaitlist={handleJoinWaitlist}
+                    onLeaveWaitlist={handleLeaveWaitlist}
                     onSubmit={handleSubmitRequest}
                     onCancel={() => setShowSubmitForm(false)}
                   />
                 )}
               </Box>
+            ) : !isNeed && (onWaitlist || isSelectedSegmentFull) ? (
+              renderFullOfferWaitlistBlock(
+                1.5,
+                isSelectedSegmentFull ? t("matching.waitlistSegmentFullNotice") : undefined
+              )
             ) : null
           ) : null}
         </Box>
@@ -1388,17 +1492,25 @@ const RideMatchingSection = ({
       ) : isOfferFull ? (
         renderFullOfferWaitlistBlock()
       ) : !showSubmitForm ? (
-        <Button
-          variant="contained"
-          color={canUseInstantBook && !isNeed ? "success" : "primary"}
-          onClick={() => setShowSubmitForm(true)}
-        >
-          {isNeed
-            ? t("matching.makeOffer")
-            : canUseInstantBook
-              ? t("matching.instantBookButton")
-              : t("matching.submitRequest")}
-        </Button>
+        <Stack spacing={1.5} alignItems="flex-start">
+          <Button
+            variant="contained"
+            color={canUseInstantBook && !isNeed ? "success" : "primary"}
+            onClick={() => setShowSubmitForm(true)}
+          >
+            {isNeed
+              ? t("matching.makeOffer")
+              : canUseInstantBook
+                ? t("matching.instantBookButton")
+                : t("matching.submitRequest")}
+          </Button>
+          {!isNeed && (onWaitlist || isSelectedSegmentFull)
+            ? renderFullOfferWaitlistBlock(
+                0,
+                isSelectedSegmentFull ? t("matching.waitlistSegmentFullNotice") : undefined
+              )
+            : null}
+        </Stack>
       ) : isNeed ? (
         <OfferForNeedForm
           defaultCount={defaultCount}
@@ -1432,6 +1544,11 @@ const RideMatchingSection = ({
           legRemainingSeatCounts={legRemainingSeatCounts}
           initialPickupStopId={selectedPickupStopId}
           initialDropoffStopId={selectedDropoffStopId}
+          isOnWaitlist={onWaitlist}
+          waitlistRequestedSeats={activeWaitlistSeats}
+          waitlistBusy={waitlistBusy}
+          onJoinWaitlist={handleJoinWaitlist}
+          onLeaveWaitlist={handleLeaveWaitlist}
           onSubmit={handleSubmitRequest}
           onCancel={() => setShowSubmitForm(false)}
         />

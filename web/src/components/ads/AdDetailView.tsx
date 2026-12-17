@@ -981,6 +981,7 @@ const AdDetailView = ({
             formOpenTrigger={timelineTrigger}
             isOnWaitlist={offerModel?.isOnWaitlist ?? false}
             waitlistCount={offerModel?.waitlistCount ?? 0}
+            waitlistRequestedSeats={offerModel?.waitlistRequestedSeats ?? null}
             jwt={jwt}
             onMatchesChanged={onMatchesChanged}
             onActiveMatchCountChange={onActiveMatchCountChange}
