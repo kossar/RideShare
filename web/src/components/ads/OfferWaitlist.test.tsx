@@ -170,6 +170,9 @@ describe("Multi-seat and segment-level offer waitlist", () => {
     fireEvent.change(personCountInput, { target: { value: "2" } });
 
     const formPanel = await screen.findByTestId("form-waitlist-panel");
+    expect(
+      within(formPanel).getByText(/Sinu valiku jaoks pole piisavalt vabu kohti \(vaba 1\)/i)
+    ).toBeInTheDocument();
     fireEvent.click(within(formPanel).getByTestId("offer-waitlist-toggle"));
     await waitFor(() =>
       expect(joinSpy).toHaveBeenCalledWith("offer-insuf", "jwt-passenger", { requestedSeats: 2 })
