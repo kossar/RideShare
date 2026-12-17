@@ -19,6 +19,7 @@ using RideShare.Application.DTOs.TransportNeed;
 using RideShare.Application.DTOs.TransportOffer;
 using RideShare.Application.DTOs.Vehicle;
 using RideShare.Application.Services;
+using RideShare.Domain.Enums;
 using RideShare.Domain.ValueObjects;
 using RideShare.Infrastructure.Persistence;
 using RideShare.IntegrationTests.Factories;
@@ -619,5 +620,198 @@ public class LiveLocationIntegrationTests : IClassFixture<RideShareWebApplicatio
             $"api/v1/Transports/for-need/{need.Id}");
         afterStopMatches!.Items.Should().ContainSingle(m => m.Id == needMatch.Id)
             .Which.LiveLocation.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task DeleteProfile_AfterDepartureWhileSharingLiveLocation_ClearsCoordinatesCancelsMatchAndHidesLiveLocation()
+    {
+        var (factory, timeProvider) = CreateConfiguredFactory();
+        using var _ = factory;
+
+        using var driverClient = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var passengerClient = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var pendingPassengerClient = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var otherDriverClient = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var otherPassengerClient = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        var driverToken = await RegisterAsync(factory, driverClient, $"ll-del-drv-{Guid.NewGuid():N}@rideshare.ee", "+372 5700 0031", "Jaan", "Tamm");
+        var passengerToken = await RegisterAsync(factory, passengerClient, $"ll-del-pax-{Guid.NewGuid():N}@rideshare.ee", "+372 5700 0032", "Kati", "Kask");
+        var pendingToken = await RegisterAsync(factory, pendingPassengerClient, $"ll-del-pnd-{Guid.NewGuid():N}@rideshare.ee", "+372 5700 0033", "Peeter", "Puu");
+        var otherDriverToken = await RegisterAsync(factory, otherDriverClient, $"ll-del-odrv-{Guid.NewGuid():N}@rideshare.ee", "+372 5700 0034", "Mati", "Mets");
+        var otherPassengerToken = await RegisterAsync(factory, otherPassengerClient, $"ll-del-opax-{Guid.NewGuid():N}@rideshare.ee", "+372 5700 0035", "Liis", "Lepp");
+
+        driverClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverToken);
+        passengerClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", passengerToken);
+        pendingPassengerClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", pendingToken);
+        otherDriverClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", otherDriverToken);
+        otherPassengerClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", otherPassengerToken);
+
+        var startAt = timeProvider.GetUtcNow().UtcDateTime.AddHours(2);
+
+        var offerResp = await driverClient.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "549DEL" },
+            AvailableSeatCount = 3,
+            Price = 15m,
+            AcceptedPaymentMethods = ["Cash"],
+            IsAd = true,
+            StartAt = startAt
+        });
+        offerResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var offer = (await offerResp.Content.ReadFromJsonAsync<TransportOfferModel>())!;
+
+        var acceptedMatch = (await (await passengerClient.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offer.Id}",
+            new RequestForOfferRequest { PersonCount = 1 })).Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        (await driverClient.PostAsJsonAsync($"api/v1/Transports/{acceptedMatch.Id}/accept", new { })).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var submittedMatch = (await (await pendingPassengerClient.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offer.Id}",
+            new RequestForOfferRequest { PersonCount = 1 })).Content.ReadFromJsonAsync<TransportMatchModel>())!;
+
+        // Unrelated in-progress ride whose live location must stay untouched
+        var otherOfferResp = await otherDriverClient.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 2" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Pärnu", Address = "Rüütli 2" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "549OTH" },
+            AvailableSeatCount = 2,
+            Price = 12m,
+            AcceptedPaymentMethods = ["Cash"],
+            IsAd = true,
+            StartAt = startAt
+        });
+        otherOfferResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var otherOffer = (await otherOfferResp.Content.ReadFromJsonAsync<TransportOfferModel>())!;
+        var otherMatch = (await (await otherPassengerClient.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{otherOffer.Id}",
+            new RequestForOfferRequest { PersonCount = 1 })).Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        (await otherDriverClient.PostAsJsonAsync($"api/v1/Transports/{otherMatch.Id}/accept", new { })).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Advance clock past StartAt (inside the 2-hour post-departure live-location window)
+        timeProvider.SetUtcNow(startAt.AddMinutes(30));
+
+        (await driverClient.PostAsJsonAsync($"api/v1/TransportOffers/{offer.Id}/live-location", new UpdateLiveLocationRequest
+        {
+            Latitude = 59.1234,
+            Longitude = 25.5678,
+            Heading = 145
+        })).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        (await otherDriverClient.PostAsJsonAsync($"api/v1/TransportOffers/{otherOffer.Id}/live-location", new UpdateLiveLocationRequest
+        {
+            Latitude = 58.9001,
+            Longitude = 24.8002,
+            Heading = 90
+        })).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Before deletion: passenger sees live location in schedule and transport detail
+        var preSchedule = await passengerClient.GetFromJsonAsync<PagedResult<ScheduleItemModel>>("api/v1/Transports/schedule/paged?timeframe=all");
+        preSchedule!.Items.Should().ContainSingle(i => i.Id == acceptedMatch.Id)
+            .Which.LiveLocation.Should().NotBeNull();
+        var preDetail = await passengerClient.GetFromJsonAsync<TransportMatchModel>($"api/v1/Transports/{acceptedMatch.Id}");
+        preDetail!.LiveLocation.Should().NotBeNull();
+
+        // Driver deletes account while ride is in progress
+        var deleteResp = await driverClient.DeleteAsync("api/v1/Account/Profile");
+        deleteResp.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        // Database verification: coordinates cleared, both active post-departure matches cancelled, unrelated driver untouched
+        using (var dbScope = factory.Services.CreateScope())
+        {
+            var db = dbScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var dbOffer = await db.TransportOffer.AsNoTracking().SingleAsync(o => o.Id == offer.Id);
+            dbOffer.LiveLatitude.Should().BeNull();
+            dbOffer.LiveLongitude.Should().BeNull();
+            dbOffer.LiveHeading.Should().BeNull();
+            dbOffer.LiveLocationUpdatedAtUtc.Should().BeNull();
+            dbOffer.LiveLocationExpiresAtUtc.Should().BeNull();
+
+            var dbAccepted = await db.Transports.AsNoTracking().SingleAsync(t => t.Id == acceptedMatch.Id);
+            dbAccepted.Status.Should().Be(ETransportStatus.Cancelled);
+            dbAccepted.CancellationReason.Should().Be("Participant account was deleted.");
+
+            var dbSubmitted = await db.Transports.AsNoTracking().SingleAsync(t => t.Id == submittedMatch.Id);
+            dbSubmitted.Status.Should().Be(ETransportStatus.Cancelled);
+
+            var dbOtherOffer = await db.TransportOffer.AsNoTracking().SingleAsync(o => o.Id == otherOffer.Id);
+            dbOtherOffer.LiveLatitude.Should().BeApproximately(58.9001, 0.0001);
+        }
+
+        // API verification: schedule and transport detail no longer expose LiveLocation
+        var postSchedule = await passengerClient.GetFromJsonAsync<PagedResult<ScheduleItemModel>>("api/v1/Transports/schedule/paged?timeframe=all");
+        postSchedule!.Items.Should().NotContain(i => i.Id == acceptedMatch.Id && i.LiveLocation != null);
+
+        var postCancelledSchedule = await passengerClient.GetFromJsonAsync<PagedResult<ScheduleItemModel>>("api/v1/Transports/schedule/paged?timeframe=all&status=cancelled");
+        var postScheduleItem = postCancelledSchedule!.Items.Should().ContainSingle(i => i.Id == acceptedMatch.Id).Subject;
+        postScheduleItem.Status.Should().Be("Cancelled");
+        postScheduleItem.LiveLocation.Should().BeNull();
+
+        var postDetail = await passengerClient.GetFromJsonAsync<TransportMatchModel>($"api/v1/Transports/{acceptedMatch.Id}");
+        postDetail!.Status.Should().Be("Cancelled");
+        postDetail.LiveLocation.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task LiveLocationProjections_HideCoordinates_WhenDriverUserIsDeletedEvenIfCoordinatesPersist()
+    {
+        var (factory, timeProvider) = CreateConfiguredFactory();
+        using var _ = factory;
+
+        using var driverClient = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var passengerClient = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        var driverEmail = $"ll-proj-drv-{Guid.NewGuid():N}@rideshare.ee";
+        var driverToken = await RegisterAsync(factory, driverClient, driverEmail, "+372 5700 0041", "Jaan", "Tamm");
+        var passengerToken = await RegisterAsync(factory, passengerClient, $"ll-proj-pax-{Guid.NewGuid():N}@rideshare.ee", "+372 5700 0042", "Kati", "Kask");
+
+        driverClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverToken);
+        passengerClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", passengerToken);
+
+        var startAt = timeProvider.GetUtcNow().UtcDateTime.AddHours(2);
+        var offerResp = await driverClient.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "549PRJ" },
+            AvailableSeatCount = 2,
+            Price = 15m,
+            AcceptedPaymentMethods = ["Cash"],
+            IsAd = true,
+            StartAt = startAt
+        });
+        offerResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var offer = (await offerResp.Content.ReadFromJsonAsync<TransportOfferModel>())!;
+
+        var match = (await (await passengerClient.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offer.Id}",
+            new RequestForOfferRequest { PersonCount = 1 })).Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        (await driverClient.PostAsJsonAsync($"api/v1/Transports/{match.Id}/accept", new { })).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        timeProvider.SetUtcNow(startAt.AddMinutes(30));
+        (await driverClient.PostAsJsonAsync($"api/v1/TransportOffers/{offer.Id}/live-location", new UpdateLiveLocationRequest
+        {
+            Latitude = 59.2222,
+            Longitude = 25.3333,
+            Heading = 180
+        })).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Simulate stale persisted coordinates on an Accepted match whose driver was soft-deleted
+        using (var dbScope = factory.Services.CreateScope())
+        {
+            var db = dbScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var driverUser = await db.Users.SingleAsync(u => u.Email == driverEmail);
+            driverUser.IsDeleted = true;
+            await db.SaveChangesAsync();
+        }
+
+        var schedule = await passengerClient.GetFromJsonAsync<PagedResult<ScheduleItemModel>>("api/v1/Transports/schedule/paged?timeframe=all");
+        schedule!.Items.Should().ContainSingle(i => i.Id == match.Id)
+            .Which.LiveLocation.Should().BeNull();
+
+        var detail = await passengerClient.GetFromJsonAsync<TransportMatchModel>($"api/v1/Transports/{match.Id}");
+        detail!.LiveLocation.Should().BeNull();
     }
 }

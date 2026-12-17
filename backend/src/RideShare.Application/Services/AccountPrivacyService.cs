@@ -91,6 +91,7 @@ public sealed class AccountPrivacyService : IAccountPrivacyService
             await _unitOfWork.UserBlocks.SoftDeleteByUserIdAsync(appUser.Id, now, ct);
             await _unitOfWork.NotificationPreferences.SoftDeleteByUserIdAsync(appUser.Id, now, ct);
             await _unitOfWork.TripShares.RevokeAllForUserAsync(appUser.Id, now, ct);
+            await _unitOfWork.TransportOffers.ClearLiveLocationForUserAsync(appUser.Id, now, ct);
             await _sessionRevocationService.RevokeAllUserSessionsPersistenceAsync(appUser.Id, now, ct);
             await _unitOfWork.SaveChangesAsync(ct);
 

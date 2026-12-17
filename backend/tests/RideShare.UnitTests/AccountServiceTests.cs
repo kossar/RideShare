@@ -1133,6 +1133,7 @@ public class AccountServiceTests
         harness.UnitOfWork.SavedAlertRepo.SoftDeletedUsers.Should().ContainSingle().Which.Should().Be(user.Id);
         harness.UnitOfWork.UserBlockRepo.SoftDeletedUsers.Should().ContainSingle().Which.Should().Be(user.Id);
         harness.UnitOfWork.NotificationPreferenceRepo.SoftDeletedUsers.Should().ContainSingle().Which.Should().Be(user.Id);
+        harness.UnitOfWork.TransportOfferRepo.ClearedLiveLocationUsers.Should().ContainSingle().Which.Should().Be(user.Id);
         harness.UnitOfWork.UserDeviceRepo.SoftDeletedUsers.Should().ContainSingle().Which.Should().Be(user.Id);
         harness.UnitOfWork.RefreshTokenRepo.RevokedAllUsers.Should().ContainSingle().Which.Should().Be(user.Id);
 
@@ -2257,6 +2258,12 @@ public class AccountServiceTests
 
     private sealed class StubTransportOfferRepository : ITransportOfferRepository
     {
+        public List<Guid> ClearedLiveLocationUsers { get; } = [];
+        public Task<int> ClearLiveLocationForUserAsync(Guid userId, DateTime modifiedAtUtc, CancellationToken cancellationToken = default)
+        {
+            ClearedLiveLocationUsers.Add(userId);
+            return Task.FromResult(1);
+        }
         public Task<PagedResult<TransportAdListModel>> GetPagedActiveAdsAsync(Guid? filterUserId, Guid? viewerUserId, int page, int pageSize, AdFilterParams? filter = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<PagedResult<TransportAdListModel>> GetPagedActiveAdsAsync(Guid? filterUserId, Guid? viewerUserId, int page, int pageSize, AdFilterParams? filter, Guid? excludeUserId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<int> CountActiveAdsAsync(Guid? filterUserId, Guid? viewerUserId, AdFilterParams? filter = null, Guid? excludeUserId = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();

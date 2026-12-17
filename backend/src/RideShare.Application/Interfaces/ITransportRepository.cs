@@ -462,6 +462,12 @@ public interface ITransportRepository
         DateTime utcNow,
         CancellationToken cancellationToken = default);
 
+    Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetActiveMatchInfosForUserAsync(
+        Guid userId,
+        DateTime utcNow,
+        CancellationToken cancellationToken = default) =>
+        GetUpcomingActiveMatchInfosForUserAsync(userId, utcNow, cancellationToken);
+
     Task<bool> HasHistoricalOrPastAcceptedMatchForOfferAsync(
         Guid offerId,
         DateTime utcNow,

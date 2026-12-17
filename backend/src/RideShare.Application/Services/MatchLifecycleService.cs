@@ -104,7 +104,7 @@ public class MatchLifecycleService : IMatchLifecycleService
             .Where(n => !n.IsDeleted && n.IsAd && n.StartAt > utcNow)
             .ToList();
 
-        var upcomingMatches = await _unitOfWork.Transports.GetUpcomingActiveMatchInfosForUserAsync(userId, utcNow, cancellationToken);
+        var activeUserMatches = await _unitOfWork.Transports.GetActiveMatchInfosForUserAsync(userId, utcNow, cancellationToken);
 
         var deletedOfferIds = activeFutureOffers.Select(o => o.Id).ToHashSet();
         var deletedNeedIds = activeFutureNeeds.Select(n => n.Id).ToHashSet();
@@ -126,7 +126,7 @@ public class MatchLifecycleService : IMatchLifecycleService
             _unitOfWork.TransportNeeds.RemoveRange(activeFutureNeeds);
         }
 
-        var allMatches = upcomingMatches
+        var allMatches = activeUserMatches
             .Concat(matchesOnFutureOffers)
             .Concat(matchesOnFutureNeeds)
             .ToList();

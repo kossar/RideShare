@@ -398,7 +398,7 @@ public class AvatarStorageAndProcessorTests : IDisposable
         public ILocationRepository Locations => throw new NotSupportedException();
         public IVehicleRepository Vehicles => throw new NotSupportedException();
         public ITransportNeedRepository TransportNeeds => throw new NotSupportedException();
-        public ITransportOfferRepository TransportOffers => throw new NotSupportedException();
+        public ITransportOfferRepository TransportOffers => new StubTransportOfferRepository();
         public ITransportRepository Transports => throw new NotSupportedException();
         public IChatMessageRepository ChatMessages => throw new NotSupportedException();
         public INotificationRepository Notifications => throw new NotSupportedException();
@@ -420,6 +420,31 @@ public class AvatarStorageAndProcessorTests : IDisposable
         public Task<T> ExecuteInTransactionAsync<T>(Func<CancellationToken, Task<T>> action, CancellationToken cancellationToken = default) => action(cancellationToken);
         public Task<ServiceResult> ExecuteInTransactionAsync(Func<CancellationToken, Task<ServiceResult>> action, CancellationToken cancellationToken = default) => action(cancellationToken);
         public Task<ServiceResult<T>> ExecuteInTransactionAsync<T>(Func<CancellationToken, Task<ServiceResult<T>>> action, CancellationToken cancellationToken = default) where T : notnull => action(cancellationToken);
+    }
+
+    private sealed class StubTransportOfferRepository : ITransportOfferRepository
+    {
+        public Task<PagedResult<RideShare.Application.DTOs.Ad.TransportAdListModel>> GetPagedActiveAdsAsync(Guid? filterUserId, Guid? viewerUserId, int page, int pageSize, RideShare.Application.DTOs.Ad.AdFilterParams? filter = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<PagedResult<RideShare.Application.DTOs.Ad.TransportAdListModel>> GetPagedActiveAdsAsync(Guid? filterUserId, Guid? viewerUserId, int page, int pageSize, RideShare.Application.DTOs.Ad.AdFilterParams? filter, Guid? excludeUserId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<int> CountActiveAdsAsync(Guid? filterUserId, Guid? viewerUserId, RideShare.Application.DTOs.Ad.AdFilterParams? filter = null, Guid? excludeUserId = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyDictionary<Guid, int>> CountActiveAdsByAlertIdsAsync(Guid viewerUserId, IReadOnlyCollection<Guid> alertIds, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<PagedResult<RideShare.Application.DTOs.Ad.TransportAdListModel>> GetPagedUserAdsAsync(Guid userId, int page, int pageSize, string? status = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<RideShare.Application.DTOs.Ad.TransportAdListModel>> GetLatestActiveAdsAsync(int count, Guid? viewerUserId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<RideShare.Application.DTOs.TransportOffer.TransportOfferModel?> GetDtoByIdAsync(Guid id, Guid? viewerUserId = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<RideShare.Domain.Entities.TransportOffer?> GetActiveEntityByIdAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<RideShare.Domain.Entities.TransportOffer?> GetActiveEntityForUpdateAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<RideShare.Domain.Entities.TransportOffer?> GetActiveEntityForDeleteAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<RideShare.Domain.Entities.TransportOffer?> GetByIdForUpdateAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task LockForUpdateAsync(RideShare.Domain.Entities.TransportOffer offer, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task<RideShare.Domain.Entities.TransportOffer?> GetByIdForDeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<RideShare.Domain.Entities.TransportOffer>> GetFutureByScheduleForDeleteAsync(Guid scheduleId, Guid userId, DateTime utcNow, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<RideShare.Domain.Entities.TransportOffer>> GetFutureOpenAdsForUserAsync(Guid userId, DateTime utcNow, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<RideShare.Domain.Entities.TransportOffer>>([]);
+        public Task<bool> ExistsAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public RideShare.Domain.Entities.TransportOffer Add(RideShare.Domain.Entities.TransportOffer transportOffer) => throw new NotSupportedException();
+        public void Update(RideShare.Domain.Entities.TransportOffer transportOffer) { }
+        public void Remove(RideShare.Domain.Entities.TransportOffer transportOffer) { }
+        public void RemoveRange(IEnumerable<RideShare.Domain.Entities.TransportOffer> transportOffers) { }
+        public void RemoveStopLocations(IEnumerable<RideShare.Domain.Entities.TransportOfferStop> stopLocations) { }
     }
 
     private sealed class StubSavedAlertRepository : ISavedAlertRepository
