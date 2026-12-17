@@ -441,7 +441,132 @@ public class FcmPushNotificationSenderTests
 
         validator.Validate(null, new PushNotificationsOptions { MaxQueueCapacity = 0 }).Failed.Should().BeTrue();
         validator.Validate(null, new PushNotificationsOptions { MaxConcurrency = 0 }).Failed.Should().BeTrue();
+        validator.Validate(null, new PushNotificationsOptions { MaxRetryAttempts = -1 }).Failed.Should().BeTrue();
+        validator.Validate(null, new PushNotificationsOptions { MaxRetryAttempts = 0 }).Succeeded.Should().BeTrue();
+        validator.Validate(null, new PushNotificationsOptions { InitialRetryDelay = TimeSpan.FromMilliseconds(-1) }).Failed.Should().BeTrue();
+        validator.Validate(null, new PushNotificationsOptions { MaxRetryDelay = TimeSpan.FromMilliseconds(-1) }).Failed.Should().BeTrue();
+        validator.Validate(null, new PushNotificationsOptions
+        {
+            InitialRetryDelay = TimeSpan.FromSeconds(5),
+            MaxRetryDelay = TimeSpan.FromSeconds(2)
+        }).Failed.Should().BeTrue();
         validator.Validate(null, new PushNotificationsOptions { ShutdownDrainTimeout = TimeSpan.Zero }).Failed.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.RequestTimeout, "DEADLINE_EXCEEDED")]
+    [InlineData(HttpStatusCode.TooManyRequests, "QUOTA_EXCEEDED")]
+    [InlineData(HttpStatusCode.InternalServerError, "INTERNAL")]
+    [InlineData(HttpStatusCode.ServiceUnavailable, "UNAVAILABLE")]
+    public async Task SendWithResultAsync_TransientHttpErrors_ReturnTransientFailureWithoutPruning(
+        HttpStatusCode statusCode,
+        string fcmStatus)
+    {
+        var (sender, scopeFactory, _, _) = CreateSender(responder: (req, _, _) =>
+        {
+            if (req.RequestUri?.AbsoluteUri == FcmPushOptions.DefaultTokenEndpoint)
+            {
+                return Task.FromResult(JsonResponse(HttpStatusCode.OK, new { access_token = "tok", expires_in = 3600 }));
+            }
+
+            return Task.FromResult(JsonResponse(statusCode, new
+            {
+                error = new
+                {
+                    code = (int)statusCode,
+                    message = "Temporary error",
+                    status = fcmStatus
+                }
+            }));
+        });
+
+        var result = await sender.SendWithResultAsync(new PushNotificationMessage(
+            Guid.NewGuid(),
+            "iOS",
+            "healthy-device-token",
+            "Title",
+            "Body",
+            NotificationType: "RideUpdated"));
+
+        result.Outcome.Should().Be(PushDeliveryOutcome.TransientFailure);
+        scopeFactory.DeviceRepo.SoftDeletedTokens.Should().BeEmpty();
+        scopeFactory.UnitOfWork.SaveChangesCount.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task SendWithResultAsync_NetworkTimeoutAndTransientOAuthErrors_ReturnTransientFailureWithoutPruning()
+    {
+        var msg = new PushNotificationMessage(Guid.NewGuid(), "Android", "tok-1", "T", "B", NotificationType: "OfferReceived");
+
+        var (networkSender, networkScopes, _, _) = CreateSender(responder: (_, _, _) =>
+            throw new HttpRequestException("Simulated DNS failure"));
+        var networkResult = await networkSender.SendWithResultAsync(msg);
+        networkResult.Outcome.Should().Be(PushDeliveryOutcome.TransientFailure);
+        networkScopes.DeviceRepo.SoftDeletedTokens.Should().BeEmpty();
+
+        var (timeoutSender, timeoutScopes, _, _) = CreateSender(responder: (_, _, _) =>
+            throw new TaskCanceledException("Simulated HttpClient timeout", new TimeoutException()));
+        var timeoutResult = await timeoutSender.SendWithResultAsync(msg);
+        timeoutResult.Outcome.Should().Be(PushDeliveryOutcome.TransientFailure);
+        timeoutScopes.DeviceRepo.SoftDeletedTokens.Should().BeEmpty();
+
+        var (oauthTransientSender, oauthTransientScopes, _, _) = CreateSender(responder: (req, _, _) =>
+            req.RequestUri?.AbsoluteUri == FcmPushOptions.DefaultTokenEndpoint
+                ? Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable))
+                : Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)));
+        var oauthTransientResult = await oauthTransientSender.SendWithResultAsync(msg);
+        oauthTransientResult.Outcome.Should().Be(PushDeliveryOutcome.TransientFailure);
+        oauthTransientScopes.DeviceRepo.SoftDeletedTokens.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task SendWithResultAsync_PermanentFailures_ReturnPermanentFailureAndOnlyPruneInvalidTokens()
+    {
+        var msg = new PushNotificationMessage(Guid.NewGuid(), "Android", "stale-tok", "T", "B", NotificationType: "OfferReceived");
+
+        var (unregisteredSender, unregisteredScopes, _, _) = CreateSender(responder: (req, _, _) =>
+        {
+            if (req.RequestUri?.AbsoluteUri == FcmPushOptions.DefaultTokenEndpoint)
+            {
+                return Task.FromResult(JsonResponse(HttpStatusCode.OK, new { access_token = "tok", expires_in = 3600 }));
+            }
+
+            return Task.FromResult(JsonResponse(HttpStatusCode.NotFound, new
+            {
+                error = new
+                {
+                    code = 404,
+                    message = "Requested entity was not found.",
+                    status = "NOT_FOUND",
+                    details = new[]
+                    {
+                        new { type = "type.googleapis.com/google.firebase.fcm.v1.FcmError", errorCode = "UNREGISTERED" }
+                    }
+                }
+            }));
+        });
+        var unregisteredResult = await unregisteredSender.SendWithResultAsync(msg);
+        unregisteredResult.Outcome.Should().Be(PushDeliveryOutcome.PermanentFailure);
+        unregisteredScopes.DeviceRepo.SoftDeletedTokens.Should().ContainSingle();
+
+        var (oauthPermanentSender, oauthPermanentScopes, _, _) = CreateSender(responder: (req, _, _) =>
+            req.RequestUri?.AbsoluteUri == FcmPushOptions.DefaultTokenEndpoint
+                ? Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadRequest))
+                : Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)));
+        var oauthPermanentResult = await oauthPermanentSender.SendWithResultAsync(msg);
+        oauthPermanentResult.Outcome.Should().Be(PushDeliveryOutcome.PermanentFailure);
+        oauthPermanentScopes.DeviceRepo.SoftDeletedTokens.Should().BeEmpty();
+
+        var (forbiddenSender, forbiddenScopes, _, _) = CreateSender(responder: (req, _, _) =>
+            req.RequestUri?.AbsoluteUri == FcmPushOptions.DefaultTokenEndpoint
+                ? Task.FromResult(JsonResponse(HttpStatusCode.OK, new { access_token = "tok", expires_in = 3600 }))
+                : Task.FromResult(JsonResponse(HttpStatusCode.Forbidden, new
+                {
+                    error = new { code = 403, message = "SenderId mismatch", status = "PERMISSION_DENIED" }
+                })));
+        var forbiddenResult = await forbiddenSender.SendWithResultAsync(msg);
+        forbiddenResult.Outcome.Should().Be(PushDeliveryOutcome.PermanentFailure);
+        forbiddenScopes.DeviceRepo.SoftDeletedTokens.Should().BeEmpty();
     }
 
     [Fact]

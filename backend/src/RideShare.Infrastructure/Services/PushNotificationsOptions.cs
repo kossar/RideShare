@@ -9,6 +9,9 @@ public sealed class PushNotificationsOptions
     public string Provider { get; set; } = LoggingProvider;
     public int MaxQueueCapacity { get; set; } = 4096;
     public int MaxConcurrency { get; set; } = 8;
+    public int MaxRetryAttempts { get; set; } = 3;
+    public TimeSpan InitialRetryDelay { get; set; } = TimeSpan.FromSeconds(1);
+    public TimeSpan MaxRetryDelay { get; set; } = TimeSpan.FromSeconds(30);
     public TimeSpan ShutdownDrainTimeout { get; set; } = TimeSpan.FromSeconds(15);
     public FcmPushOptions Fcm { get; set; } = new();
 }

@@ -41,6 +41,25 @@ public sealed class PushNotificationsOptionsValidator : IValidateOptions<PushNot
             failures.Add("PushNotifications:MaxConcurrency must be greater than zero.");
         }
 
+        if (options.MaxRetryAttempts < 0)
+        {
+            failures.Add("PushNotifications:MaxRetryAttempts must be zero or greater.");
+        }
+
+        if (options.InitialRetryDelay < TimeSpan.Zero)
+        {
+            failures.Add("PushNotifications:InitialRetryDelay must be zero or greater.");
+        }
+
+        if (options.MaxRetryDelay < TimeSpan.Zero)
+        {
+            failures.Add("PushNotifications:MaxRetryDelay must be zero or greater.");
+        }
+        else if (options.MaxRetryDelay < options.InitialRetryDelay)
+        {
+            failures.Add("PushNotifications:MaxRetryDelay must be greater than or equal to PushNotifications:InitialRetryDelay.");
+        }
+
         if (options.ShutdownDrainTimeout <= TimeSpan.Zero)
         {
             failures.Add("PushNotifications:ShutdownDrainTimeout must be greater than zero.");

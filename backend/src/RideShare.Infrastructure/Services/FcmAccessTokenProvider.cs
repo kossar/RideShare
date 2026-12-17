@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Options;
@@ -69,8 +70,11 @@ public sealed class FcmAccessTokenProvider : IDisposable
             using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseContentRead, cancellationToken);
             if (!response.IsSuccessStatusCode)
             {
+                var isTransient = PushNotificationBackgroundService.IsTransientHttpStatusCode(response.StatusCode);
                 throw new FcmTokenAcquisitionException(
-                    $"FCM OAuth token endpoint returned HTTP {(int)response.StatusCode}.");
+                    $"FCM OAuth token endpoint returned HTTP {(int)response.StatusCode}.",
+                    response.StatusCode,
+                    isTransient);
             }
 
             await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
@@ -139,7 +143,16 @@ public sealed class FcmAccessTokenProvider : IDisposable
 
 internal sealed class FcmTokenAcquisitionException : Exception
 {
-    public FcmTokenAcquisitionException(string message) : base(message)
+    public FcmTokenAcquisitionException(
+        string message,
+        HttpStatusCode? statusCode = null,
+        bool isTransient = false)
+        : base(message)
     {
+        StatusCode = statusCode;
+        IsTransient = isTransient;
     }
+
+    public HttpStatusCode? StatusCode { get; }
+    public bool IsTransient { get; }
 }

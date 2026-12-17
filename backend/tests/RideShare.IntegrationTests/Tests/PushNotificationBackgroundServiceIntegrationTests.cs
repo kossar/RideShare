@@ -49,6 +49,7 @@ public class PushNotificationBackgroundServiceIntegrationTests : IClassFixture<R
             builder.UseSetting("test_database_name", $"pushbg_ads_{Guid.NewGuid():N}");
             builder.UseSetting("PushNotifications:Provider", "Fcm");
             builder.UseSetting("PushNotifications:MaxConcurrency", "4");
+            builder.UseSetting("PushNotifications:MaxRetryAttempts", "0");
             builder.UseSetting("PushNotifications:ShutdownDrainTimeout", "00:00:05");
             builder.UseSetting("PushNotifications:Fcm:ProjectId", "rideshare-integration-proj");
             builder.UseSetting("PushNotifications:Fcm:ServiceAccountJson", serviceAccountJson);
