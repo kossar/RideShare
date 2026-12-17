@@ -6,6 +6,7 @@ using RideShare.Application.DTOs.Alert;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Identity;
 using RideShare.Application.DTOs.Location;
+using RideShare.Application.DTOs.Moderation;
 using RideShare.Application.DTOs.Notification;
 using RideShare.Application.DTOs.Transport;
 using RideShare.Application.DTOs.TransportNeed;
@@ -1923,6 +1924,140 @@ public class ConcurrencyLockingUnitTests
         uow.SaveChangesCount.Should().Be(1);
     }
 
+    [Fact]
+    public async Task ModerationService_LockUserAsync_AcquiresListingLocksBeforeUserLockAndGatewayLock()
+    {
+        var adminId = Guid.NewGuid();
+        var targetUserId = Guid.NewGuid();
+        var now = new DateTime(2026, 12, 16, 12, 0, 0, DateTimeKind.Utc);
+        var offer = new TransportOffer
+        {
+            Id = Guid.NewGuid(),
+            UserId = targetUserId,
+            IsAd = true,
+            AvailableSeatCount = 2,
+            Price = 15m,
+            StartAt = now.AddDays(2)
+        };
+        var need = new TransportNeed
+        {
+            Id = Guid.NewGuid(),
+            UserId = targetUserId,
+            IsAd = true,
+            PersonCount = 1,
+            Price = 10m,
+            StartAt = now.AddDays(3)
+        };
+
+        var events = new List<string>();
+        var uow = new LockingTestUnitOfWork
+        {
+            OfferRepo =
+            {
+                FutureOpenAds = [offer],
+                OnLock = o => events.Add($"lock-offer:{o.Id}")
+            },
+            NeedRepo =
+            {
+                FutureOpenAds = [need],
+                OnLock = n => events.Add($"lock-need:{n.Id}")
+            },
+            UserRepo =
+            {
+                OnLockUsers = ids => events.Add($"lock-users:{string.Join(",", ids)}")
+            }
+        };
+
+        var timeProvider = new FixedTimeProvider(now);
+        var matchLifecycle = new MatchLifecycleService(uow, new NoOpNotificationService(), timeProvider: timeProvider);
+        var gateway = new RecordingIdentityAdminGateway(
+            getResult: ServiceResult.Ok(new AdminUserModel { Id = targetUserId, IsAdmin = false }),
+            lockResult: ServiceResult.Ok(new AdminUserModel { Id = targetUserId, IsLockedOut = true }),
+            events: events);
+        var sessionRevocation = new RecordingSessionRevocationService(events);
+        var service = new ModerationService(
+            uow,
+            matchLifecycle,
+            timeProvider: timeProvider,
+            identityAdminGateway: gateway,
+            sessionRevocationService: sessionRevocation);
+
+        var result = await service.LockUserAsync(targetUserId, adminId);
+
+        result.Outcome.Should().Be(ServiceOutcome.Success);
+        result.Data!.IsLockedOut.Should().BeTrue();
+        uow.TransactionCount.Should().Be(1);
+        uow.SaveChangesCount.Should().Be(1);
+        events.Should().Equal(
+            "get-admin-user",
+            $"lock-offer:{offer.Id}",
+            $"lock-need:{need.Id}",
+            $"lock-users:{targetUserId}",
+            "gateway-lock-user",
+            "revoke-sessions",
+            "disconnect-user");
+    }
+
+    [Fact]
+    public async Task ModerationService_LockUserAsync_WhenTargetIsAdminOrNotFound_FailsFastWithoutAcquiringLocks()
+    {
+        var adminId = Guid.NewGuid();
+        var otherAdminId = Guid.NewGuid();
+        var missingUserId = Guid.NewGuid();
+        var now = new DateTime(2026, 12, 16, 12, 0, 0, DateTimeKind.Utc);
+        var timeProvider = new FixedTimeProvider(now);
+
+        // Case 1: Target is an Admin
+        var adminEvents = new List<string>();
+        var uowAdmin = new LockingTestUnitOfWork
+        {
+            OfferRepo =
+            {
+                FutureOpenAds = [new TransportOffer { Id = Guid.NewGuid(), UserId = otherAdminId, IsAd = true, StartAt = now.AddDays(2) }],
+                OnLock = _ => adminEvents.Add("lock-offer")
+            },
+            UserRepo = { OnLockUsers = _ => adminEvents.Add("lock-users") }
+        };
+        var adminService = new ModerationService(
+            uowAdmin,
+            new MatchLifecycleService(uowAdmin, new NoOpNotificationService(), timeProvider: timeProvider),
+            timeProvider: timeProvider,
+            identityAdminGateway: new RecordingIdentityAdminGateway(
+                ServiceResult.Ok(new AdminUserModel { Id = otherAdminId, IsAdmin = true }),
+                ServiceResult.Ok(new AdminUserModel { Id = otherAdminId, IsLockedOut = true }),
+                adminEvents),
+            sessionRevocationService: new RecordingSessionRevocationService(adminEvents));
+
+        var adminResult = await adminService.LockUserAsync(otherAdminId, adminId);
+        adminResult.Outcome.Should().Be(ServiceOutcome.BadRequest);
+        adminResult.Errors.Should().Contain("Cannot lock an Admin account.");
+        adminEvents.Should().Equal("get-admin-user");
+        uowAdmin.OfferRepo.LockCalls.Should().Be(0);
+        uowAdmin.OfferRepo.RemovedOffers.Should().BeEmpty();
+        uowAdmin.SaveChangesCount.Should().Be(0);
+
+        // Case 2: Target does not exist
+        var missingEvents = new List<string>();
+        var uowMissing = new LockingTestUnitOfWork
+        {
+            UserRepo = { OnLockUsers = _ => missingEvents.Add("lock-users") }
+        };
+        var missingService = new ModerationService(
+            uowMissing,
+            new MatchLifecycleService(uowMissing, new NoOpNotificationService(), timeProvider: timeProvider),
+            timeProvider: timeProvider,
+            identityAdminGateway: new RecordingIdentityAdminGateway(
+                ServiceResult.NotFound<AdminUserModel>("User not found."),
+                ServiceResult.NotFound<AdminUserModel>("User not found."),
+                missingEvents),
+            sessionRevocationService: new RecordingSessionRevocationService(missingEvents));
+
+        var missingResult = await missingService.LockUserAsync(missingUserId, adminId);
+        missingResult.Outcome.Should().Be(ServiceOutcome.NotFound);
+        missingEvents.Should().Equal("get-admin-user");
+        uowMissing.SaveChangesCount.Should().Be(0);
+    }
+
     private sealed class FixedTimeProvider(DateTime utcNow) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() =>
@@ -2517,6 +2652,60 @@ public class ConcurrencyLockingUnitTests
         public Task<ServiceResult<PagedResult<TransportAdListModel>>> GetMatchesAsync(Guid id, Guid userId, int page = 1, int pageSize = 20, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<ServiceResult> DeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task NotifyMatchingAlertsAsync(AlertMatchContext context, CancellationToken cancellationToken = default) => Task.CompletedTask;
+    }
+
+    private sealed class RecordingIdentityAdminGateway(
+        ServiceResult<AdminUserModel> getResult,
+        ServiceResult<AdminUserModel> lockResult,
+        List<string> events) : IIdentityAdminGateway
+    {
+        public Task<ServiceResult<AdminUserModel>> GetAdminUserAsync(Guid targetUserId, CancellationToken cancellationToken = default)
+        {
+            events.Add("get-admin-user");
+            return Task.FromResult(getResult);
+        }
+
+        public Task<ServiceResult<AdminUserModel>> LockUserAsync(Guid targetUserId, CancellationToken cancellationToken = default)
+        {
+            events.Add("gateway-lock-user");
+            return Task.FromResult(lockResult);
+        }
+
+        public Task<ServiceResult<AdminUserModel>> UnlockUserAsync(Guid targetUserId, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+    }
+
+    private sealed class RecordingSessionRevocationService(List<string> events) : ISessionRevocationService
+    {
+        public Task RevokeAllUserSessionsPersistenceAsync(Guid userId, DateTime revokedAtUtc, CancellationToken cancellationToken = default)
+        {
+            events.Add("revoke-sessions");
+            return Task.CompletedTask;
+        }
+
+        public Task RevokeSessionFamilyPersistenceAsync(Guid userId, Guid sessionFamilyId, DateTime utcNow, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task RevokeAllUserSessionsAsync(Guid userId, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task RevokeSessionFamilyAsync(Guid userId, Guid sessionFamilyId, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task RevokeOtherSessionsAsync(Guid userId, Guid currentSessionFamilyId, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task DisconnectUserAsync(Guid userId, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task DisconnectUserSafelyAsync(Guid userId, CancellationToken cancellationToken = default)
+        {
+            events.Add("disconnect-user");
+            return Task.CompletedTask;
+        }
+
+        public Task DisconnectSessionFamilyAsync(Guid userId, Guid sessionFamilyId, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
     }
 
     private sealed class NoOpMatchLifecycleService : IMatchLifecycleService

@@ -3501,4 +3501,257 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
             userAfter.ConcurrencyStamp.Should().NotBe(stampBeforeClear);
         }
     }
+
+    [Fact]
+    public async Task LockUserAsync_SerializesWithConcurrentSetNoShowCooldownUntilAsync_WithoutConcurrencyException()
+    {
+        var targetEmail = $"lock_cool_usr_{Guid.NewGuid():N}@test.com";
+        await CreateAuthenticatedClientAsync(targetEmail);
+        var (_, adminId) = await CreateAdminClientAsync($"lock_cool_adm_{Guid.NewGuid():N}@test.com");
+        var targetId = await GetUserIdByEmailAsync(targetEmail);
+
+        var expectedCooldown = DateTime.UtcNow.AddDays(7);
+
+        if (IsPostgres())
+        {
+            using var scope1 = _factory.Services.CreateScope();
+            using var scope2 = _factory.Services.CreateScope();
+            var db1 = scope1.ServiceProvider.GetRequiredService<AppDbContext>();
+            var uow1 = scope1.ServiceProvider.GetRequiredService<IUnitOfWork>();
+            var moderation2 = scope2.ServiceProvider.GetRequiredService<IModerationService>();
+
+            await using var tx1 = await db1.Database.BeginTransactionAsync();
+            await uow1.Users.SetNoShowCooldownUntilAsync(targetId, expectedCooldown);
+
+            var lockTask = Task.Run(() => moderation2.LockUserAsync(targetId, adminId));
+            await WaitForPostgresLockWaiterAsync(db1, lockTask);
+
+            await tx1.CommitAsync();
+
+            var lockResult = await lockTask;
+            lockResult.Outcome.Should().Be(ServiceOutcome.Success);
+            lockResult.Data!.IsLockedOut.Should().BeTrue();
+            lockResult.Data.NoShowCooldownUntilUtc.Should().NotBeNull();
+            lockResult.Data.NoShowCooldownUntilUtc!.Value.Should().BeCloseTo(expectedCooldown, TimeSpan.FromSeconds(5));
+        }
+        else
+        {
+            using var scope1 = _factory.Services.CreateScope();
+            var uow1 = scope1.ServiceProvider.GetRequiredService<IUnitOfWork>();
+            await uow1.Users.SetNoShowCooldownUntilAsync(targetId, expectedCooldown);
+
+            using var scope2 = _factory.Services.CreateScope();
+            var moderation2 = scope2.ServiceProvider.GetRequiredService<IModerationService>();
+            var lockResult = await moderation2.LockUserAsync(targetId, adminId);
+            lockResult.Outcome.Should().Be(ServiceOutcome.Success);
+            lockResult.Data!.IsLockedOut.Should().BeTrue();
+        }
+
+        using (var verifyScope = _factory.Services.CreateScope())
+        {
+            var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var userAfter = await verifyDb.Users.AsNoTracking().SingleAsync(u => u.Id == targetId);
+            userAfter.LockoutEnabled.Should().BeTrue();
+            userAfter.LockoutEnd.Should().Be(DateTimeOffset.MaxValue);
+            userAfter.NoShowCooldownUntilUtc.Should().NotBeNull();
+            userAfter.NoShowCooldownUntilUtc!.Value.Should().BeCloseTo(expectedCooldown, TimeSpan.FromSeconds(5));
+        }
+    }
+
+    [Fact]
+    public async Task LockUserAsync_ConcurrentWithInstantBookDeleteProfileAndAccept_CompletesWithoutDeadlock()
+    {
+        var (adminClient, adminId) = await CreateAdminClientAsync($"lock_deadlock_adm_{Guid.NewGuid():N}@test.com");
+
+        // Sub-case A: Deterministic lock-order proof (TransportOffer -> User) + live concurrent Instant Book race.
+        var driverAEmail = $"lock_ib_drv_{Guid.NewGuid():N}@test.com";
+        var driverA = await CreateAuthenticatedClientAsync(driverAEmail);
+        var passengerA = await CreateAuthenticatedClientAsync($"lock_ib_pas_{Guid.NewGuid():N}@test.com");
+        var driverAId = await GetUserIdByEmailAsync(driverAEmail);
+
+        var offerA = await (await driverA.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Riia 1" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "111IB1" },
+            AvailableSeatCount = 3,
+            Price = 15m,
+            AcceptedPaymentMethods = ["Cash"],
+            IsAd = true,
+            InstantBookEnabled = true,
+            StartAt = DateTime.UtcNow.AddDays(3)
+        })).Content.ReadFromJsonAsync<TransportOfferModel>();
+
+        if (IsPostgres())
+        {
+            // Deterministic check: hold TransportOffer FOR UPDATE, start LockUserAsync (waits on TransportOffer, NOT User),
+            // then acquire User FOR UPDATE in tx1 — would 40P01 deadlock if LockUserAsync locked User before TransportOffer.
+            var offerA2 = await (await driverA.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+            {
+                StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 2" },
+                DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Parnu", Address = "Ranna 2" },
+                Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "111IB2" },
+                AvailableSeatCount = 2,
+                Price = 12m,
+                AcceptedPaymentMethods = ["Cash"],
+                IsAd = true,
+                InstantBookEnabled = true,
+                StartAt = DateTime.UtcNow.AddDays(4)
+            })).Content.ReadFromJsonAsync<TransportOfferModel>();
+
+            using (var scope1 = _factory.Services.CreateScope())
+            using (var scope2 = _factory.Services.CreateScope())
+            {
+                var db1 = scope1.ServiceProvider.GetRequiredService<AppDbContext>();
+                var moderation2 = scope2.ServiceProvider.GetRequiredService<IModerationService>();
+
+                await using var tx1 = await db1.Database.BeginTransactionAsync();
+                await db1.Database.ExecuteSqlInterpolatedAsync(
+                    $"SELECT 1 FROM \"TransportOffer\" WHERE \"Id\" = {offerA2!.Id} FOR UPDATE");
+
+                var lockTask = Task.Run(() => moderation2.LockUserAsync(driverAId, adminId));
+                await WaitForPostgresLockWaiterAsync(db1, lockTask);
+
+                // Acquiring User FOR UPDATE while holding TransportOffer must not deadlock against LockUserAsync.
+                await db1.Database.ExecuteSqlInterpolatedAsync(
+                    $"SELECT 1 FROM \"User\" WHERE \"Id\" = {driverAId} FOR UPDATE");
+                await tx1.CommitAsync();
+
+                var lockRes = await lockTask;
+                lockRes.Outcome.Should().Be(ServiceOutcome.Success);
+            }
+
+            // Live concurrent Instant Book vs LockUserAsync on a fresh driver/offer
+            var driverA2Email = $"lock_ib_drv2_{Guid.NewGuid():N}@test.com";
+            var driverA2 = await CreateAuthenticatedClientAsync(driverA2Email);
+            var driverA2Id = await GetUserIdByEmailAsync(driverA2Email);
+            var offerLive = await (await driverA2.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+            {
+                StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 3" },
+                DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Riia 3" },
+                Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Superb", Number = "222IB3" },
+                AvailableSeatCount = 3,
+                Price = 15m,
+                AcceptedPaymentMethods = ["Cash"],
+                IsAd = true,
+                InstantBookEnabled = true,
+                StartAt = DateTime.UtcNow.AddDays(3)
+            })).Content.ReadFromJsonAsync<TransportOfferModel>();
+
+            var ibResponses = await Task.WhenAll(
+                adminClient.PostAsync($"api/v1/Admin/users/{driverA2Id}/lock", null),
+                passengerA.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offerLive!.Id}", new RequestForOfferRequest
+                {
+                    PersonCount = 1,
+                    Price = 15m
+                }));
+
+            ibResponses[0].StatusCode.Should().Be(HttpStatusCode.OK);
+            ibResponses[1].StatusCode.Should().BeOneOf(HttpStatusCode.OK, HttpStatusCode.Created, HttpStatusCode.NotFound);
+
+            using var verifyScope = _factory.Services.CreateScope();
+            var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            (await verifyDb.Users.AsNoTracking().SingleAsync(u => u.Id == driverA2Id)).LockoutEnd.Should().Be(DateTimeOffset.MaxValue);
+            (await verifyDb.TransportOffer.IgnoreQueryFilters().AsNoTracking().SingleAsync(o => o.Id == offerLive.Id)).IsDeleted.Should().BeTrue();
+            var activeMatches = await verifyDb.Transports.AsNoTracking()
+                .CountAsync(t => t.TransportOfferId == offerLive.Id && (t.Status == ETransportStatus.Submitted || t.Status == ETransportStatus.Accepted));
+            activeMatches.Should().Be(0);
+        }
+        else
+        {
+            (await passengerA.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offerA!.Id}", new RequestForOfferRequest
+            {
+                PersonCount = 1,
+                Price = 15m
+            })).StatusCode.Should().BeOneOf(HttpStatusCode.OK, HttpStatusCode.Created);
+            (await adminClient.PostAsync($"api/v1/Admin/users/{driverAId}/lock", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        // Sub-case B: Concurrent DeleteProfileAsync vs LockUserAsync.
+        var userBEmail = $"lock_del_usr_{Guid.NewGuid():N}@test.com";
+        var userB = await CreateAuthenticatedClientAsync(userBEmail);
+        var userBId = await GetUserIdByEmailAsync(userBEmail);
+        var offerB = await (await userB.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 4" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Riia 4" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Audi", Model = "A4", Number = "333DL1" },
+            AvailableSeatCount = 2,
+            Price = 14m,
+            AcceptedPaymentMethods = ["Cash"],
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(3)
+        })).Content.ReadFromJsonAsync<TransportOfferModel>();
+
+        if (IsPostgres())
+        {
+            var deleteRaceResponses = await Task.WhenAll(
+                adminClient.PostAsync($"api/v1/Admin/users/{userBId}/lock", null),
+                userB.DeleteAsync("api/v1/Account/profile"));
+
+            deleteRaceResponses[0].StatusCode.Should().BeOneOf(HttpStatusCode.OK, HttpStatusCode.NotFound);
+            deleteRaceResponses[1].StatusCode.Should().BeOneOf(HttpStatusCode.NoContent, HttpStatusCode.OK, HttpStatusCode.Unauthorized, HttpStatusCode.NotFound);
+        }
+        else
+        {
+            (await userB.DeleteAsync("api/v1/Account/profile")).StatusCode.Should().BeOneOf(HttpStatusCode.NoContent, HttpStatusCode.OK);
+            (await adminClient.PostAsync($"api/v1/Admin/users/{userBId}/lock", null)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        }
+
+        using (var verifyScope = _factory.Services.CreateScope())
+        {
+            var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            (await verifyDb.TransportOffer.IgnoreQueryFilters().AsNoTracking().SingleAsync(o => o.Id == offerB!.Id)).IsDeleted.Should().BeTrue();
+            var userBAfter = await verifyDb.Users.IgnoreQueryFilters().AsNoTracking().SingleAsync(u => u.Id == userBId);
+            (userBAfter.IsDeleted || userBAfter.LockoutEnd == DateTimeOffset.MaxValue).Should().BeTrue();
+        }
+
+        // Sub-case C: Concurrent AcceptAsync vs LockUserAsync.
+        var driverCEmail = $"lock_acc_drv_{Guid.NewGuid():N}@test.com";
+        var driverC = await CreateAuthenticatedClientAsync(driverCEmail);
+        var passengerC = await CreateAuthenticatedClientAsync($"lock_acc_pas_{Guid.NewGuid():N}@test.com");
+        var driverCId = await GetUserIdByEmailAsync(driverCEmail);
+
+        var offerC = await (await driverC.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 5" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Riia 5" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Toyota", Model = "RAV4", Number = "444AC1" },
+            AvailableSeatCount = 2,
+            Price = 16m,
+            AcceptedPaymentMethods = ["Cash"],
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(3)
+        })).Content.ReadFromJsonAsync<TransportOfferModel>();
+
+        var matchC = await (await passengerC.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offerC!.Id}", new RequestForOfferRequest
+        {
+            PersonCount = 1,
+            Price = 16m
+        })).Content.ReadFromJsonAsync<TransportMatchModel>();
+
+        if (IsPostgres())
+        {
+            var acceptRaceResponses = await Task.WhenAll(
+                adminClient.PostAsync($"api/v1/Admin/users/{driverCId}/lock", null),
+                driverC.PostAsync($"api/v1/Transports/{matchC!.Id}/accept", null));
+
+            acceptRaceResponses[0].StatusCode.Should().Be(HttpStatusCode.OK);
+            acceptRaceResponses[1].StatusCode.Should().BeOneOf(HttpStatusCode.OK, HttpStatusCode.NotFound, HttpStatusCode.Conflict, HttpStatusCode.Unauthorized);
+        }
+        else
+        {
+            (await driverC.PostAsync($"api/v1/Transports/{matchC!.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+            (await adminClient.PostAsync($"api/v1/Admin/users/{driverCId}/lock", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        using (var verifyScope = _factory.Services.CreateScope())
+        {
+            var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            (await verifyDb.Users.AsNoTracking().SingleAsync(u => u.Id == driverCId)).LockoutEnd.Should().Be(DateTimeOffset.MaxValue);
+            (await verifyDb.TransportOffer.IgnoreQueryFilters().AsNoTracking().SingleAsync(o => o.Id == offerC.Id)).IsDeleted.Should().BeTrue();
+            var matchCAfter = await verifyDb.Transports.AsNoTracking().SingleAsync(t => t.Id == matchC!.Id);
+            matchCAfter.Status.Should().Be(ETransportStatus.Cancelled);
+        }
+    }
 }
