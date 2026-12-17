@@ -605,21 +605,34 @@ public class ModerationService : IModerationService
 
         var txResult = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
-            var lockResult = await gateway.LockUserAsync(targetUserId, ct);
-            if (!lockResult.IsSuccess)
+            var preCheck = await gateway.GetAdminUserAsync(targetUserId, ct);
+            if (!preCheck.IsSuccess)
             {
-                return lockResult.ToFailure<LockUserTxOutcome>();
+                return preCheck.ToFailure<LockUserTxOutcome>();
+            }
+
+            if (preCheck.Data.IsAdmin)
+            {
+                return ServiceResult.BadRequest<LockUserTxOutcome>("Cannot lock an Admin account.");
             }
 
             var now = _timeProvider.GetUtcNow().UtcDateTime;
-            await _sessionRevocationService.RevokeAllUserSessionsPersistenceAsync(targetUserId, now, ct);
-
             var cascade = await _matchLifecycleService.CancelActiveMatchesAndFutureAdsForUserAsync(
                 targetUserId,
                 now,
                 "Participant account was suspended.",
                 "the other participant's account was suspended.",
                 ct);
+
+            await _unitOfWork.Users.LockUsersForUpdateAsync([targetUserId], ct);
+
+            var lockResult = await gateway.LockUserAsync(targetUserId, ct);
+            if (!lockResult.IsSuccess)
+            {
+                return lockResult.ToFailure<LockUserTxOutcome>();
+            }
+
+            await _sessionRevocationService.RevokeAllUserSessionsPersistenceAsync(targetUserId, now, ct);
             await _unitOfWork.SaveChangesAsync(ct);
 
             return ServiceResult.Ok(new LockUserTxOutcome(lockResult.Data, cascade));

@@ -677,7 +677,7 @@ public class AccountRefactoringTests
         public Task<ServiceResult<AdminUserModel>> UnlockUserAsync(Guid targetUserId, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
         public Task<ServiceResult<AdminUserModel>> GetAdminUserAsync(Guid targetUserId, CancellationToken cancellationToken = default) =>
-            throw new NotSupportedException();
+            Task.FromResult(ServiceResult.Ok(new AdminUserModel { Id = targetUserId, IsAdmin = false }));
     }
 
     private sealed class RecordingRealtimeRevoker : IRealtimeSessionRevoker
