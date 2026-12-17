@@ -19,13 +19,21 @@ Every rule lives in **one** file. Do not copy rules into prompts or duplicate th
 | `status:in-progress` | Actively being implemented on a feature branch |
 | `status:in-review` | PR is open with local verification passing (and CI passing if targeting `master`), awaiting human merge |
 | `status:blocked` | Waiting on another issue or human decision — **do not pick up** |
+| `status:needs-review` | Proposed feature, ADR, or UX improvement awaiting human approval before moving to `status:ready` |
+
+### Issue Creation & Swarm Milestone Policy
+Every agent, **audit swarm**, or **feature swarm** creating GitHub issues MUST:
+1. **Always assign a milestone** — never leave newly filed issues unmilestoned:
+   - **Audit / hardening swarms** (`type:security`, `type:bug`, `type:perf`, `type:harness`): assign to the current active audit/hardening milestone (e.g., `M11.5: Pre-Mobile Audit, Security & Bug Fixes`), or create a new `M<N>.5` hardening milestone if none is open.
+   - **Feature / UX swarms** (`type:feature`): assign to the matching open roadmap milestone (e.g., `M11.6`, `M12`, `M13`, `M14`), or create a new milestone if the batch starts a distinct initiative.
+2. **Always apply `type:*`, `priority:*`, `area:*`, and `status:*` labels** (`status:ready` for verified bugs/security/perf fixes; `status:needs-review` for unapproved feature proposals or ADRs).
 
 ## 3. Autonomous Issue-to-PR Loop
 When triggered (manually or on a recurring schedule):
 1. **Check open PRs first** (`gh pr list --state open --json number,title,headRefName,baseRefName,author,mergeable,mergeStateStatus,reviewDecision,statusCheckRollup` excluding `app/dependabot`, or run `.\scripts\next-issue.ps1`):
    - If an open PR has **merge conflicts (`CONFLICTING`/`DIRTY`)**, **failing CI checks**, or **unaddressed review comments (`CHANGES_REQUESTED`)**, fix them on that PR branch (rebase onto `origin/<base>` if needed), re-run `scripts/verify.ps1`, and push.
    - If an open PR targeting `master` is **green and awaiting human review/merge**, stop and do nothing (do not start a second overlapping PR unless explicitly asked to work in parallel).
-2. **Pick the next ready issue** using `.\scripts\next-issue.ps1` (selects the highest-priority `status:ready` issue in the lowest open milestone: `P0-critical` > `P1-high` > `P2-medium`).
+2. **Pick the next ready issue** using `.\scripts\next-issue.ps1` (always prioritizes critical/high security & bug fixes first across all milestones: `P0 security/bug` → `P0 other` → `P1 security/bug` → lowest numeric milestone → priority → type → lowest issue number).
 3. **Claim & branch**:
    - Swap label: `status:ready` → `status:in-progress`.
    - Sync `develop` (`git checkout develop && git pull origin develop`) and create branch `issue-<N>-<short-slug>`.
