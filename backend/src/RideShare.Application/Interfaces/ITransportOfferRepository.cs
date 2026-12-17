@@ -43,6 +43,12 @@ public interface ITransportOfferRepository
         CancellationToken cancellationToken = default) =>
         Task.FromResult(0);
 
+    Task<int> ClearLiveLocationForUserAsync(
+        Guid userId,
+        DateTime modifiedAtUtc,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(0);
+
     Task<int> ClearExpiredLiveLocationsAsync(
         DateTime utcNow,
         CancellationToken cancellationToken = default) =>

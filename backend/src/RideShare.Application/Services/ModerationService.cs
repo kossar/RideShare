@@ -632,6 +632,8 @@ public class ModerationService : IModerationService
                 return lockResult.ToFailure<LockUserTxOutcome>();
             }
 
+            await _unitOfWork.TripShares.RevokeAllForUserAsync(targetUserId, now, ct);
+            await _unitOfWork.TransportOffers.ClearLiveLocationForUserAsync(targetUserId, now, ct);
             await _sessionRevocationService.RevokeAllUserSessionsPersistenceAsync(targetUserId, now, ct);
             await _unitOfWork.SaveChangesAsync(ct);
 

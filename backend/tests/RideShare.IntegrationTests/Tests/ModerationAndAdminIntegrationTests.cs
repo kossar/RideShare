@@ -4,13 +4,18 @@ using System.Net.Http.Json;
 using FluentAssertions;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Identity;
 using RideShare.Application.DTOs.Location;
 using RideShare.Application.DTOs.Moderation;
+using RideShare.Application.DTOs.Transport;
 using RideShare.Application.DTOs.TransportNeed;
+using RideShare.Application.DTOs.TransportOffer;
+using RideShare.Application.DTOs.Vehicle;
 using RideShare.Domain.Identity;
 using RideShare.Infrastructure.Persistence;
 using RideShare.IntegrationTests.Factories;
@@ -439,5 +444,327 @@ public class ModerationAndAdminIntegrationTests : IClassFixture<RideShareWebAppl
         {
             RefreshToken = targetAdminJwt.RefreshToken
         })).StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    private sealed class MutableTimeProvider : TimeProvider
+    {
+        private DateTimeOffset _utcNow = DateTimeOffset.UtcNow;
+
+        public override DateTimeOffset GetUtcNow() => _utcNow;
+
+        public void SetUtcNow(DateTime utcNow) =>
+            _utcNow = new DateTimeOffset(DateTime.SpecifyKind(utcNow, DateTimeKind.Utc), TimeSpan.Zero);
+    }
+
+    private (WebApplicationFactory<Program> Factory, MutableTimeProvider TimeProvider) CreateTimeControlledFactory()
+    {
+        var timeProvider = new MutableTimeProvider();
+        var factory = _factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("test_database_name", $"mod_tripshare_{Guid.NewGuid():N}");
+            builder.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<TimeProvider>();
+                services.AddSingleton<TimeProvider>(timeProvider);
+            });
+        });
+        return (factory, timeProvider);
+    }
+
+    private static async Task<string> RegisterOnFactoryAsync(
+        WebApplicationFactory<Program> factory,
+        HttpClient client,
+        string email,
+        string firstName,
+        string lastName)
+    {
+        var resp = await client.PostAsJsonAsync("api/v1/Account/Register", new Register
+        {
+            Email = email,
+            Password = "Password1!",
+            PasswordConfirmation = "Password1!",
+            FirstName = firstName,
+            LastName = lastName
+        });
+        resp.StatusCode.Should().Be(HttpStatusCode.OK);
+        await factory.ConfirmUserEmailAsync(email);
+        return (await resp.Content.ReadFromJsonAsync<JwtResponse>())!.Token;
+    }
+
+    private static async Task<string> CreateAdminOnFactoryAsync(
+        WebApplicationFactory<Program> factory,
+        HttpClient client,
+        string email)
+    {
+        await RegisterOnFactoryAsync(factory, client, email, "Admin", "Moderator");
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<Role>>();
+            if (!await roleManager.RoleExistsAsync("Admin"))
+            {
+                await roleManager.CreateAsync(new Role { Name = "Admin", DisplayName = "Admin" });
+            }
+
+            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<User>>();
+            var user = await userManager.FindByEmailAsync(email);
+            user.Should().NotBeNull();
+            await userManager.AddToRoleAsync(user!, "Admin");
+        }
+
+        var loginResp = await client.PostAsJsonAsync("api/v1/Account/Login", new Login
+        {
+            Email = email,
+            Password = "Password1!"
+        });
+        loginResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        return (await loginResp.Content.ReadFromJsonAsync<JwtResponse>())!.Token;
+    }
+
+    private static async Task<(TransportOfferModel Offer, TransportMatchModel Match)> CreateAcceptedOfferMatchAsync(
+        HttpClient driverClient,
+        HttpClient passengerClient,
+        DateTime startAtUtc,
+        string vehiclePlate)
+    {
+        var offerResp = await driverClient.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1", Latitude = 59.437, Longitude = 24.7536 },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1", Latitude = 58.378, Longitude = 26.729 },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Color = "Blue", Number = vehiclePlate },
+            AvailableSeatCount = 3,
+            Price = 12m,
+            AcceptedPaymentMethods = ["Cash"],
+            IsAd = true,
+            StartAt = startAtUtc
+        });
+        offerResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var offer = (await offerResp.Content.ReadFromJsonAsync<TransportOfferModel>())!;
+
+        var reqResp = await passengerClient.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offer.Id}",
+            new RequestForOfferRequest { PersonCount = 1 });
+        reqResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var match = (await reqResp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+
+        var acceptResp = await driverClient.PostAsJsonAsync($"api/v1/Transports/{match.Id}/accept", new { });
+        acceptResp.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        return (offer, match);
+    }
+
+    [Fact]
+    public async Task LockUser_ImmediatelyRevokesActiveTripShares_ClearsLiveLocationInGraceWindow_AndReturns404()
+    {
+        var (factory, timeProvider) = CreateTimeControlledFactory();
+        using var _ = factory;
+
+        using var anonClient = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var adminClient = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var driverClient = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var passengerClient = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var otherDriverClient = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var otherPassengerClient = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        var adminToken = await CreateAdminOnFactoryAsync(factory, adminClient, $"admin-ts-{Guid.NewGuid():N}@rideshare.ee");
+        var driverEmail = $"driver-ts-{Guid.NewGuid():N}@rideshare.ee";
+        var driverToken = await RegisterOnFactoryAsync(factory, driverClient, driverEmail, "Jaan", "Tamm");
+        var passengerToken = await RegisterOnFactoryAsync(factory, passengerClient, $"pass-ts-{Guid.NewGuid():N}@rideshare.ee", "Kati", "Kask");
+        var otherDriverToken = await RegisterOnFactoryAsync(factory, otherDriverClient, $"odrv-ts-{Guid.NewGuid():N}@rideshare.ee", "Mati", "Mets");
+        var otherPassengerToken = await RegisterOnFactoryAsync(factory, otherPassengerClient, $"opas-ts-{Guid.NewGuid():N}@rideshare.ee", "Liis", "Lepp");
+
+        adminClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", adminToken);
+        driverClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverToken);
+        passengerClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", passengerToken);
+        otherDriverClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", otherDriverToken);
+        otherPassengerClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", otherPassengerToken);
+
+        Guid driverId;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<User>>();
+            driverId = (await userManager.FindByEmailAsync(driverEmail))!.Id;
+        }
+
+        var baseNow = timeProvider.GetUtcNow().UtcDateTime;
+        var inProgressStartAt = baseNow.AddHours(2);
+        var futureStartAt = baseNow.AddDays(2);
+
+        // 1. Accepted ride that will enter the post-departure grace window
+        var (inProgressOffer, inProgressMatch) = await CreateAcceptedOfferMatchAsync(driverClient, passengerClient, inProgressStartAt, "111LCK");
+        // 2. Future accepted ride
+        var (_, futureMatch) = await CreateAcceptedOfferMatchAsync(driverClient, passengerClient, futureStartAt, "222LCK");
+        // 3. Unrelated driver's accepted ride (must remain untouched)
+        var (otherOffer, otherMatch) = await CreateAcceptedOfferMatchAsync(otherDriverClient, otherPassengerClient, inProgressStartAt, "999OTH");
+
+        // Create TripShare links: driver-created & passenger-created on in-progress match, passenger-created on future match, and unrelated match
+        var driverShareResp = await driverClient.PostAsync($"api/v1/Transports/{inProgressMatch.Id}/share-link", null);
+        driverShareResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var driverShare = (await driverShareResp.Content.ReadFromJsonAsync<TripShareLinkModel>())!;
+
+        var passengerShareResp = await passengerClient.PostAsync($"api/v1/Transports/{inProgressMatch.Id}/share-link", null);
+        passengerShareResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var passengerShare = (await passengerShareResp.Content.ReadFromJsonAsync<TripShareLinkModel>())!;
+
+        var futureShareResp = await passengerClient.PostAsync($"api/v1/Transports/{futureMatch.Id}/share-link", null);
+        futureShareResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var futureShare = (await futureShareResp.Content.ReadFromJsonAsync<TripShareLinkModel>())!;
+
+        var otherShareResp = await otherPassengerClient.PostAsync($"api/v1/Transports/{otherMatch.Id}/share-link", null);
+        otherShareResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var otherShare = (await otherShareResp.Content.ReadFromJsonAsync<TripShareLinkModel>())!;
+
+        // Advance clock into the post-departure grace window (StartAt + 30 min -> StartAt < now, so CancelActiveMatchesAndFutureAdsForUserAsync skips it)
+        timeProvider.SetUtcNow(inProgressStartAt.AddMinutes(30));
+
+        // Publish live GPS coordinates for both the target driver and unrelated driver
+        (await driverClient.PostAsJsonAsync($"api/v1/TransportOffers/{inProgressOffer.Id}/live-location", new UpdateLiveLocationRequest
+        {
+            Latitude = 59.10,
+            Longitude = 25.10,
+            Heading = 120
+        })).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        (await otherDriverClient.PostAsJsonAsync($"api/v1/TransportOffers/{otherOffer.Id}/live-location", new UpdateLiveLocationRequest
+        {
+            Latitude = 58.90,
+            Longitude = 25.90,
+            Heading = 90
+        })).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Pre-lock: all public TripShare links return 200 OK with live location on the in-progress rides
+        var prePassengerPublic = await anonClient.GetFromJsonAsync<PublicTripShareModel>($"api/v1/TripShares/{passengerShare.Token}");
+        prePassengerPublic.Should().NotBeNull();
+        prePassengerPublic!.LiveLocation.Should().NotBeNull();
+
+        (await anonClient.GetAsync($"api/v1/TripShares/{driverShare.Token}")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await anonClient.GetAsync($"api/v1/TripShares/{futureShare.Token}")).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Admin locks the driver
+        var lockResp = await adminClient.PostAsync($"api/v1/Admin/users/{driverId}/lock", null);
+        lockResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await lockResp.Content.ReadFromJsonAsync<AdminUserModel>())!.IsLockedOut.Should().BeTrue();
+
+        // Post-lock: all TripShares tied to the locked driver immediately return 404 NotFound
+        (await anonClient.GetAsync($"api/v1/TripShares/{driverShare.Token}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await anonClient.GetAsync($"api/v1/TripShares/{passengerShare.Token}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await anonClient.GetAsync($"api/v1/TripShares/{futureShare.Token}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+        // Database verification: all 3 TripShares are immediately revoked (RevokedAtUtc set) and in-progress offer live location is cleared
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+            var targetTokens = new[] { driverShare.Token, passengerShare.Token, futureShare.Token };
+            var revokedShares = await db.TripShares.AsNoTracking()
+                .Where(s => targetTokens.Contains(s.Token))
+                .ToListAsync();
+            revokedShares.Should().HaveCount(3);
+            revokedShares.Should().OnlyContain(s => s.RevokedAtUtc != null);
+
+            var offerEntity = await db.TransportOffer.AsNoTracking()
+                .SingleAsync(o => o.Id == inProgressOffer.Id);
+            offerEntity.LiveLatitude.Should().BeNull();
+            offerEntity.LiveLongitude.Should().BeNull();
+            offerEntity.LiveHeading.Should().BeNull();
+            offerEntity.LiveLocationUpdatedAtUtc.Should().BeNull();
+            offerEntity.LiveLocationExpiresAtUtc.Should().BeNull();
+
+            // Unrelated share & live location remain intact
+            var otherShareEntity = await db.TripShares.AsNoTracking()
+                .SingleAsync(s => s.Token == otherShare.Token);
+            otherShareEntity.RevokedAtUtc.Should().BeNull();
+
+            var otherOfferEntity = await db.TransportOffer.AsNoTracking()
+                .SingleAsync(o => o.Id == otherOffer.Id);
+            otherOfferEntity.LiveLatitude.Should().BeApproximately(58.90, 0.0001);
+        }
+
+        // Unrelated public TripShare continues returning 200 OK with live location
+        var otherPublic = await anonClient.GetFromJsonAsync<PublicTripShareModel>($"api/v1/TripShares/{otherShare.Token}");
+        otherPublic.Should().NotBeNull();
+        otherPublic!.LiveLocation.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task GetPublicTripShare_ExcludesLockedOrDeletedDriverOrCreator_EvenWhenShareIsUnrevoked()
+    {
+        var (factory, timeProvider) = CreateTimeControlledFactory();
+        using var _ = factory;
+
+        using var anonClient = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var driverClient = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var passengerClient = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        var driverEmail = $"drv-pub-{Guid.NewGuid():N}@rideshare.ee";
+        var passengerEmail = $"pas-pub-{Guid.NewGuid():N}@rideshare.ee";
+
+        var driverToken = await RegisterOnFactoryAsync(factory, driverClient, driverEmail, "Driver", "One");
+        var passengerToken = await RegisterOnFactoryAsync(factory, passengerClient, passengerEmail, "Passenger", "One");
+
+        driverClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverToken);
+        passengerClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", passengerToken);
+
+        var startAt = timeProvider.GetUtcNow().UtcDateTime.AddHours(4);
+        var (_, match) = await CreateAcceptedOfferMatchAsync(driverClient, passengerClient, startAt, "333PUB");
+
+        var shareResp = await passengerClient.PostAsync($"api/v1/Transports/{match.Id}/share-link", null);
+        shareResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var share = (await shareResp.Content.ReadFromJsonAsync<TripShareLinkModel>())!;
+
+        (await anonClient.GetAsync($"api/v1/TripShares/{share.Token}")).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // 1. Driver locked directly in Identity while TripShare remains unrevoked -> 404
+        using (var scope = factory.Services.CreateScope())
+        {
+            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<User>>();
+            var driver = (await userManager.FindByEmailAsync(driverEmail))!;
+            await userManager.SetLockoutEnabledAsync(driver, true);
+            await userManager.SetLockoutEndDateAsync(driver, timeProvider.GetUtcNow().AddYears(1));
+        }
+
+        (await anonClient.GetAsync($"api/v1/TripShares/{share.Token}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+        // Expired lockout on driver -> 200 OK again
+        using (var scope = factory.Services.CreateScope())
+        {
+            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<User>>();
+            var driver = (await userManager.FindByEmailAsync(driverEmail))!;
+            await userManager.SetLockoutEndDateAsync(driver, timeProvider.GetUtcNow().AddMinutes(-1));
+        }
+
+        (await anonClient.GetAsync($"api/v1/TripShares/{share.Token}")).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // 2. Share creator (passenger) locked directly while TripShare remains unrevoked -> 404
+        using (var scope = factory.Services.CreateScope())
+        {
+            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<User>>();
+            var passenger = (await userManager.FindByEmailAsync(passengerEmail))!;
+            await userManager.SetLockoutEnabledAsync(passenger, true);
+            await userManager.SetLockoutEndDateAsync(passenger, timeProvider.GetUtcNow().AddYears(1));
+        }
+
+        (await anonClient.GetAsync($"api/v1/TripShares/{share.Token}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+        // Clear creator lockout -> 200 OK again
+        using (var scope = factory.Services.CreateScope())
+        {
+            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<User>>();
+            var passenger = (await userManager.FindByEmailAsync(passengerEmail))!;
+            await userManager.SetLockoutEndDateAsync(passenger, null);
+        }
+
+        (await anonClient.GetAsync($"api/v1/TripShares/{share.Token}")).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // 3. Share creator (passenger) soft-deleted while TripShare remains unrevoked -> 404
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var passenger = await db.Users.SingleAsync(u => u.Email == passengerEmail);
+            passenger.IsDeleted = true;
+            await db.SaveChangesAsync();
+        }
+
+        (await anonClient.GetAsync($"api/v1/TripShares/{share.Token}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 }
