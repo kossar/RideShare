@@ -1779,7 +1779,25 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
 
     public void RemoveStopLocations(IEnumerable<TransportOfferStop> stopLocations)
     {
-        DbContext.Set<TransportOfferStop>().RemoveRange(stopLocations);
+        var stopSet = DbContext.Set<TransportOfferStop>();
+        var utcNow = _timeProvider.GetUtcNow().UtcDateTime;
+
+        foreach (var stop in stopLocations.ToList())
+        {
+            var entry = DbContext.Entry(stop);
+            if (entry.State == EntityState.Added)
+            {
+                stopSet.Remove(stop);
+                continue;
+            }
+
+            if (entry.State == EntityState.Detached)
+            {
+                stopSet.Attach(stop);
+            }
+
+            stop.SoftDelete(utcNow);
+        }
     }
 
     public async Task<int> ClearLiveLocationIfNoAcceptedMatchesAsync(

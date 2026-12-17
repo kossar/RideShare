@@ -3,6 +3,8 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using RideShare.Application.DTOs.Ad;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Identity;
@@ -10,6 +12,8 @@ using RideShare.Application.DTOs.Location;
 using RideShare.Application.DTOs.Transport;
 using RideShare.Application.DTOs.TransportOffer;
 using RideShare.Application.DTOs.Vehicle;
+using RideShare.Domain.Enums;
+using RideShare.Infrastructure.Persistence;
 using RideShare.IntegrationTests.Factories;
 using RideShare.IntegrationTests.Helpers;
 using Xunit;
@@ -981,5 +985,445 @@ public class MultiStopBookingIntegrationTests : IClassFixture<RideShareWebApplic
         (await driverClient.PostAsync($"api/v1/Transports/{bobMatch.Id}/decline", null)).StatusCode.Should().Be(HttpStatusCode.OK);
         var afterDeclineOwner = await driverClient.GetFromJsonAsync<TransportOfferModel>($"api/v1/TransportOffers/{offer.Id}");
         afterDeclineOwner!.BookedStopIds.Should().Equal([koseId]);
+    }
+
+    [Fact]
+    public async Task DeleteOffer_WithStopLevelMatchesInActiveAndTerminalStatuses_SucceedsAndSoftDeletesStops()
+    {
+        var driverClient = CreateClient();
+        var driverJwt = await RegisterAsync(driverClient, "Driver", $"ms-del-drv-{Guid.NewGuid():N}@test.ee");
+        driverClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverJwt);
+
+        var passSubmittedClient = CreateClient();
+        passSubmittedClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            await RegisterAsync(passSubmittedClient, "Sub", $"ms-del-sub-{Guid.NewGuid():N}@test.ee"));
+
+        var passAcceptedClient = CreateClient();
+        passAcceptedClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            await RegisterAsync(passAcceptedClient, "Acc", $"ms-del-acc-{Guid.NewGuid():N}@test.ee"));
+
+        var passCancelledClient = CreateClient();
+        passCancelledClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            await RegisterAsync(passCancelledClient, "Can", $"ms-del-can-{Guid.NewGuid():N}@test.ee"));
+
+        var passDeniedClient = CreateClient();
+        passDeniedClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            await RegisterAsync(passDeniedClient, "Den", $"ms-del-den-{Guid.NewGuid():N}@test.ee"));
+
+        var passExpiredClient = CreateClient();
+        passExpiredClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            await RegisterAsync(passExpiredClient, "Exp", $"ms-del-exp-{Guid.NewGuid():N}@test.ee"));
+
+        var departure = DateTime.UtcNow.AddDays(30);
+        var createResp = await driverClient.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                City = "Tallinn",
+                Address = "Viru 1",
+                Latitude = 59.4370,
+                Longitude = 24.7536
+            },
+            DestinationLocation = new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                City = "Tartu",
+                Address = "Raekoja 1",
+                Latitude = 58.3780,
+                Longitude = 26.7290
+            },
+            StopLocations =
+            [
+                new StopLocationModel { OrderIndex = 0, City = "Kose", Address = "Kesk 1", Latitude = 59.1886, Longitude = 25.1689, EstimatedOffsetMinutes = 35 },
+                new StopLocationModel { OrderIndex = 1, City = "Paide", Address = "Keskväljak 2", Latitude = 58.8856, Longitude = 25.5572, EstimatedOffsetMinutes = 65 },
+                new StopLocationModel { OrderIndex = 2, City = "Põltsamaa", Address = "Jõe 3", Latitude = 58.6525, Longitude = 25.9706, EstimatedOffsetMinutes = 90 }
+            ],
+            Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Superb", Number = "500DEL" },
+            AvailableSeatCount = 4,
+            Price = 20m,
+            AcceptedPaymentMethods = ["Cash"],
+            IsAd = true,
+            InstantBookEnabled = false,
+            StartAt = departure
+        });
+        createResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var offer = (await createResp.Content.ReadFromJsonAsync<TransportOfferModel>())!;
+        var koseId = offer.StopLocations![0].Id!.Value;
+        var paideId = offer.StopLocations[1].Id!.Value;
+        var poltsamaaId = offer.StopLocations[2].Id!.Value;
+
+        // 1. Submitted match referencing DropoffStopId = Kose
+        var submittedResp = await passSubmittedClient.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer.Id}", new RequestForOfferRequest
+        {
+            PersonCount = 1,
+            DropoffStopId = koseId
+        });
+        submittedResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var submittedMatch = (await submittedResp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+
+        // 2. Accepted match referencing PickupStopId = Paide
+        var acceptedResp = await passAcceptedClient.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer.Id}", new RequestForOfferRequest
+        {
+            PersonCount = 1,
+            PickupStopId = paideId
+        });
+        acceptedResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var acceptedMatch = (await acceptedResp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        (await driverClient.PostAsync($"api/v1/Transports/{acceptedMatch.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // 3. Cancelled match referencing DropoffStopId = Paide
+        var cancelledResp = await passCancelledClient.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer.Id}", new RequestForOfferRequest
+        {
+            PersonCount = 1,
+            DropoffStopId = paideId
+        });
+        cancelledResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var cancelledMatch = (await cancelledResp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        (await passCancelledClient.PostAsJsonAsync($"api/v1/Transports/{cancelledMatch.Id}/cancel", new CancelTransportRequest { Reason = "Changed plans" }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // 4. Denied match referencing PickupStopId = Põltsamaa
+        var deniedResp = await passDeniedClient.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer.Id}", new RequestForOfferRequest
+        {
+            PersonCount = 1,
+            PickupStopId = poltsamaaId
+        });
+        deniedResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var deniedMatch = (await deniedResp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        (await driverClient.PostAsync($"api/v1/Transports/{deniedMatch.Id}/decline", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // 5. Expired match referencing PickupStopId = Kose & DropoffStopId = Põltsamaa
+        var expiredResp = await passExpiredClient.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer.Id}", new RequestForOfferRequest
+        {
+            PersonCount = 1,
+            PickupStopId = koseId,
+            DropoffStopId = poltsamaaId
+        });
+        expiredResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var expiredMatch = (await expiredResp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+
+        using (var expireScope = _factory.Services.CreateScope())
+        {
+            var db = expireScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var expiredEntity = await db.Transports.FirstAsync(t => t.Id == expiredMatch.Id);
+            expiredEntity.Expire();
+            await db.SaveChangesAsync();
+        }
+
+        // Delete offer must succeed with 204 NoContent without FK violations
+        var deleteResp = await driverClient.DeleteAsync($"api/v1/TransportOffers/{offer.Id}");
+        deleteResp.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        using var verifyScope = _factory.Services.CreateScope();
+        var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+        var persistedOffer = await verifyDb.TransportOffer.AsNoTracking().FirstAsync(o => o.Id == offer.Id);
+        persistedOffer.IsDeleted.Should().BeTrue();
+        persistedOffer.DeletedAt.Should().NotBeNull();
+
+        var persistedStops = await verifyDb.TransportOfferStops.AsNoTracking()
+            .Where(s => s.TransportOfferId == offer.Id)
+            .OrderBy(s => s.OrderIndex)
+            .ToListAsync();
+        persistedStops.Should().HaveCount(3);
+        persistedStops.Should().OnlyContain(s => s.IsDeleted && s.DeletedAt != null);
+        persistedStops.Should().OnlyContain(s => s.Coordinates != null);
+
+        var persistedMatches = await verifyDb.Transports.AsNoTracking()
+            .Where(t => t.TransportOfferId == offer.Id)
+            .ToDictionaryAsync(t => t.Id);
+        persistedMatches[submittedMatch.Id].Status.Should().Be(ETransportStatus.Cancelled);
+        persistedMatches[submittedMatch.Id].DropoffStopId.Should().Be(koseId);
+        persistedMatches[acceptedMatch.Id].Status.Should().Be(ETransportStatus.Cancelled);
+        persistedMatches[acceptedMatch.Id].PickupStopId.Should().Be(paideId);
+        persistedMatches[cancelledMatch.Id].Status.Should().Be(ETransportStatus.Cancelled);
+        persistedMatches[cancelledMatch.Id].DropoffStopId.Should().Be(paideId);
+        persistedMatches[deniedMatch.Id].Status.Should().Be(ETransportStatus.Denied);
+        persistedMatches[deniedMatch.Id].PickupStopId.Should().Be(poltsamaaId);
+        persistedMatches[expiredMatch.Id].Status.Should().Be(ETransportStatus.Expired);
+        persistedMatches[expiredMatch.Id].PickupStopId.Should().Be(koseId);
+        persistedMatches[expiredMatch.Id].DropoffStopId.Should().Be(poltsamaaId);
+    }
+
+    [Fact]
+    public async Task DeleteSchedule_WithStopLevelMatchesOnRecurringOccurrences_SucceedsAndSoftDeletesStops()
+    {
+        var driverClient = CreateClient();
+        var driverJwt = await RegisterAsync(driverClient, "Driver", $"ms-delsched-drv-{Guid.NewGuid():N}@test.ee");
+        driverClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverJwt);
+
+        var passAClient = CreateClient();
+        passAClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            await RegisterAsync(passAClient, "Alice", $"ms-delsched-a-{Guid.NewGuid():N}@test.ee"));
+
+        var passBClient = CreateClient();
+        passBClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            await RegisterAsync(passBClient, "Bob", $"ms-delsched-b-{Guid.NewGuid():N}@test.ee"));
+
+        var firstDeparture = DateTime.UtcNow.AddDays(32);
+        var secondDeparture = firstDeparture.AddDays(2);
+
+        var createResp = await driverClient.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                City = "Tallinn",
+                Address = "Viru 1",
+                Latitude = 59.4370,
+                Longitude = 24.7536
+            },
+            DestinationLocation = new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                City = "Tartu",
+                Address = "Raekoja 1",
+                Latitude = 58.3780,
+                Longitude = 26.7290
+            },
+            StopLocations =
+            [
+                new StopLocationModel { OrderIndex = 0, City = "Paide", Address = "Keskväljak 2", Latitude = 58.8856, Longitude = 25.5572, EstimatedOffsetMinutes = 60 }
+            ],
+            Vehicle = new CreateUpdateVehicleModel { Make = "VW", Model = "Passat", Number = "500SCH" },
+            AvailableSeatCount = 3,
+            Price = 18m,
+            AcceptedPaymentMethods = ["Cash"],
+            IsAd = true,
+            InstantBookEnabled = false,
+            StartAt = firstDeparture,
+            RecurrenceDates = [secondDeparture],
+            ScheduleName = "Weekly Tallinn-Tartu"
+        });
+        createResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var primaryOffer = (await createResp.Content.ReadFromJsonAsync<TransportOfferModel>())!;
+        primaryOffer.ScheduleId.Should().NotBeNull();
+        var scheduleId = primaryOffer.ScheduleId!.Value;
+
+        List<(Guid OfferId, Guid StopId)> occurrences;
+        using (var lookupScope = _factory.Services.CreateScope())
+        {
+            var db = lookupScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var offers = await db.TransportOffer.AsNoTracking()
+                .Include(o => o.StopLocations)
+                .Where(o => o.ScheduleId == scheduleId && !o.IsDeleted)
+                .OrderBy(o => o.StartAt)
+                .ToListAsync();
+            offers.Should().HaveCount(2);
+            occurrences = offers.Select(o => (o.Id, o.StopLocations!.Single(s => !s.IsDeleted).Id)).ToList();
+        }
+
+        // Occurrence 1: Accepted match referencing PickupStopId + Denied match referencing DropoffStopId
+        var occ1AcceptedResp = await passAClient.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{occurrences[0].OfferId}", new RequestForOfferRequest
+        {
+            PersonCount = 1,
+            PickupStopId = occurrences[0].StopId
+        });
+        occ1AcceptedResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var occ1AcceptedMatch = (await occ1AcceptedResp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        (await driverClient.PostAsync($"api/v1/Transports/{occ1AcceptedMatch.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var occ1DeniedResp = await passBClient.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{occurrences[0].OfferId}", new RequestForOfferRequest
+        {
+            PersonCount = 1,
+            DropoffStopId = occurrences[0].StopId
+        });
+        occ1DeniedResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var occ1DeniedMatch = (await occ1DeniedResp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        (await driverClient.PostAsync($"api/v1/Transports/{occ1DeniedMatch.Id}/decline", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Occurrence 2: Submitted match referencing DropoffStopId
+        var occ2SubmittedResp = await passAClient.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{occurrences[1].OfferId}", new RequestForOfferRequest
+        {
+            PersonCount = 1,
+            DropoffStopId = occurrences[1].StopId
+        });
+        occ2SubmittedResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var occ2SubmittedMatch = (await occ2SubmittedResp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+
+        // Delete entire schedule must succeed with 204 NoContent without FK violations
+        var deleteResp = await driverClient.DeleteAsync($"api/v1/TransportOffers/schedule/{scheduleId}");
+        deleteResp.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        using var verifyScope = _factory.Services.CreateScope();
+        var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var offerIds = occurrences.Select(o => o.OfferId).ToArray();
+
+        var persistedOffers = await verifyDb.TransportOffer.AsNoTracking()
+            .Where(o => offerIds.Contains(o.Id))
+            .ToListAsync();
+        persistedOffers.Should().HaveCount(2);
+        persistedOffers.Should().OnlyContain(o => o.IsDeleted && o.DeletedAt != null);
+
+        var persistedStops = await verifyDb.TransportOfferStops.AsNoTracking()
+            .Where(s => offerIds.Contains(s.TransportOfferId))
+            .ToListAsync();
+        persistedStops.Should().HaveCount(2);
+        persistedStops.Should().OnlyContain(s => s.IsDeleted && s.DeletedAt != null && s.Coordinates != null);
+
+        var persistedMatches = await verifyDb.Transports.AsNoTracking()
+            .Where(t => offerIds.Contains(t.TransportOfferId))
+            .ToDictionaryAsync(t => t.Id);
+        persistedMatches[occ1AcceptedMatch.Id].Status.Should().Be(ETransportStatus.Cancelled);
+        persistedMatches[occ1AcceptedMatch.Id].PickupStopId.Should().Be(occurrences[0].StopId);
+        persistedMatches[occ1DeniedMatch.Id].Status.Should().Be(ETransportStatus.Denied);
+        persistedMatches[occ1DeniedMatch.Id].DropoffStopId.Should().Be(occurrences[0].StopId);
+        persistedMatches[occ2SubmittedMatch.Id].Status.Should().Be(ETransportStatus.Cancelled);
+        persistedMatches[occ2SubmittedMatch.Id].DropoffStopId.Should().Be(occurrences[1].StopId);
+    }
+
+    [Fact]
+    public async Task UpdateOffer_RemovingUnbookedStopsReferencedByTerminalMatches_SucceedsAndSoftDeletesRemovedStops()
+    {
+        var driverClient = CreateClient();
+        var driverJwt = await RegisterAsync(driverClient, "Driver", $"ms-updstop-drv-{Guid.NewGuid():N}@test.ee");
+        driverClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverJwt);
+
+        var passCancelledClient = CreateClient();
+        passCancelledClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            await RegisterAsync(passCancelledClient, "Can", $"ms-updstop-can-{Guid.NewGuid():N}@test.ee"));
+
+        var passDeniedClient = CreateClient();
+        passDeniedClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            await RegisterAsync(passDeniedClient, "Den", $"ms-updstop-den-{Guid.NewGuid():N}@test.ee"));
+
+        var passExpiredClient = CreateClient();
+        passExpiredClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            await RegisterAsync(passExpiredClient, "Exp", $"ms-updstop-exp-{Guid.NewGuid():N}@test.ee"));
+
+        var departure = DateTime.UtcNow.AddDays(35);
+        var createResp = await driverClient.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                City = "Tallinn",
+                Address = "Viru 1",
+                Latitude = 59.4370,
+                Longitude = 24.7536
+            },
+            DestinationLocation = new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                City = "Tartu",
+                Address = "Raekoja 1",
+                Latitude = 58.3780,
+                Longitude = 26.7290
+            },
+            StopLocations =
+            [
+                new StopLocationModel { OrderIndex = 0, City = "Kose", Address = "Kesk 1", Latitude = 59.1886, Longitude = 25.1689, EstimatedOffsetMinutes = 35 },
+                new StopLocationModel { OrderIndex = 1, City = "Paide", Address = "Keskväljak 2", Latitude = 58.8856, Longitude = 25.5572, EstimatedOffsetMinutes = 65 },
+                new StopLocationModel { OrderIndex = 2, City = "Põltsamaa", Address = "Jõe 3", Latitude = 58.6525, Longitude = 25.9706, EstimatedOffsetMinutes = 90 }
+            ],
+            Vehicle = new CreateUpdateVehicleModel { Make = "Toyota", Model = "Corolla", Number = "500UPD" },
+            AvailableSeatCount = 3,
+            Price = 20m,
+            AcceptedPaymentMethods = ["Cash"],
+            IsAd = true,
+            InstantBookEnabled = false,
+            StartAt = departure
+        });
+        createResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var offer = (await createResp.Content.ReadFromJsonAsync<TransportOfferModel>())!;
+        var koseId = offer.StopLocations![0].Id!.Value;
+        var paideStop = offer.StopLocations[1];
+        var paideId = paideStop.Id!.Value;
+        var poltsamaaId = offer.StopLocations[2].Id!.Value;
+
+        // Terminal match 1: Cancelled referencing DropoffStopId = Kose
+        var cancelledResp = await passCancelledClient.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer.Id}", new RequestForOfferRequest
+        {
+            PersonCount = 1,
+            DropoffStopId = koseId
+        });
+        cancelledResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var cancelledMatch = (await cancelledResp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        (await passCancelledClient.PostAsJsonAsync($"api/v1/Transports/{cancelledMatch.Id}/cancel", new CancelTransportRequest { Reason = "No longer needed" }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Terminal match 2: Denied referencing PickupStopId = Põltsamaa
+        var deniedResp = await passDeniedClient.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer.Id}", new RequestForOfferRequest
+        {
+            PersonCount = 1,
+            PickupStopId = poltsamaaId
+        });
+        deniedResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var deniedMatch = (await deniedResp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        (await driverClient.PostAsync($"api/v1/Transports/{deniedMatch.Id}/decline", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Terminal match 3: Expired referencing PickupStopId = Kose & DropoffStopId = Põltsamaa
+        var expiredResp = await passExpiredClient.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer.Id}", new RequestForOfferRequest
+        {
+            PersonCount = 1,
+            PickupStopId = koseId,
+            DropoffStopId = poltsamaaId
+        });
+        expiredResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var expiredMatch = (await expiredResp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+
+        using (var expireScope = _factory.Services.CreateScope())
+        {
+            var db = expireScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var expiredEntity = await db.Transports.FirstAsync(t => t.Id == expiredMatch.Id);
+            expiredEntity.Expire();
+            await db.SaveChangesAsync();
+        }
+
+        // Update offer removing Kose and Põltsamaa while keeping Paide
+        var updateResp = await driverClient.PutAsJsonAsync($"api/v1/TransportOffers/{offer.Id}", new UpdateTransportOfferRequest
+        {
+            Id = offer.Id,
+            StartLocationId = offer.StartLocationId,
+            DestinationLocationId = offer.DestinationLocationId,
+            VehicleId = offer.VehicleId,
+            StopLocations =
+            [
+                new StopLocationModel
+                {
+                    Id = paideId,
+                    OrderIndex = 0,
+                    City = paideStop.City,
+                    Address = paideStop.Address,
+                    Latitude = paideStop.Latitude,
+                    Longitude = paideStop.Longitude,
+                    EstimatedOffsetMinutes = paideStop.EstimatedOffsetMinutes
+                }
+            ],
+            AvailableSeatCount = 3,
+            Price = 20m,
+            AcceptedPaymentMethods = ["Cash"],
+            StartAt = departure
+        });
+        updateResp.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var updatedOffer = await driverClient.GetFromJsonAsync<TransportOfferModel>($"api/v1/TransportOffers/{offer.Id}");
+        updatedOffer!.StopLocations.Should().ContainSingle(s => s.Id == paideId && s.City == "Paide");
+
+        using var verifyScope = _factory.Services.CreateScope();
+        var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var stopsById = await verifyDb.TransportOfferStops.AsNoTracking()
+            .Where(s => s.TransportOfferId == offer.Id)
+            .ToDictionaryAsync(s => s.Id);
+
+        stopsById.Should().HaveCount(3);
+        stopsById[paideId].IsDeleted.Should().BeFalse();
+        stopsById[koseId].IsDeleted.Should().BeTrue();
+        stopsById[koseId].DeletedAt.Should().NotBeNull();
+        stopsById[koseId].Coordinates.Should().NotBeNull();
+        stopsById[poltsamaaId].IsDeleted.Should().BeTrue();
+        stopsById[poltsamaaId].DeletedAt.Should().NotBeNull();
+        stopsById[poltsamaaId].Coordinates.Should().NotBeNull();
     }
 }
