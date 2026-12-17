@@ -694,4 +694,196 @@ public class ContactPiiGatingTests : IClassFixture<RideShareWebApplicationFactor
         completedDto.StartLocation!.Address.Should().Be("Secret Driver Street 42");
         completedDto.DestinationLocation!.Address.Should().Be("Secret Dropoff Alley 9");
     }
+
+    [Fact]
+    public async Task LinkedOfferMatch_UnlocksDriverPiiPaymentInstructionsAndBlockExemption_ForAcceptedAndCompletedPassenger()
+    {
+        using var driverClient = CreateClient();
+        using var passengerClient = CreateClient();
+        using var bystanderClient = CreateClient();
+        using var anonymousClient = CreateClient();
+
+        var driverEmail = $"pii-lnk-drv-{Guid.NewGuid():N}@rideshare.ee";
+        var driverPhone = "+372 5555 0001";
+        var passengerEmail = $"pii-lnk-pax-{Guid.NewGuid():N}@rideshare.ee";
+        var passengerPhone = "+372 5555 0002";
+
+        var driverToken = await RegisterAsync(driverClient, driverEmail, driverPhone, "Jaan", "Tamm");
+        var passengerToken = await RegisterAsync(passengerClient, passengerEmail, passengerPhone, "Kati", "Kask");
+        var bystanderToken = await RegisterAsync(bystanderClient, $"pii-lnk-bys-{Guid.NewGuid():N}@rideshare.ee", "+372 5555 0003", "Peeter", "Paju");
+
+        driverClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverToken);
+        passengerClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", passengerToken);
+        bystanderClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", bystanderToken);
+
+        // Driver posts an active offer with stop, plate number, and payment instructions
+        var offerResp = await driverClient.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                Province = "Harjumaa",
+                City = "Tallinn",
+                Address = "Secret Linked Start 10"
+            },
+            DestinationLocation = new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                Province = "Tartumaa",
+                City = "Tartu",
+                Address = "Secret Linked Dest 20"
+            },
+            StopLocations =
+            [
+                new StopLocationModel
+                {
+                    OrderIndex = 0,
+                    City = "Paide",
+                    Address = "Secret Stop Station 5",
+                    EstimatedOffsetMinutes = 60,
+                    PriceFromStart = 8m
+                }
+            ],
+            Vehicle = new CreateUpdateVehicleModel
+            {
+                Make = "Skoda",
+                Model = "Superb",
+                Number = "523LNK"
+            },
+            AvailableSeatCount = 3,
+            Price = 15m,
+            AcceptedPaymentMethods = ["Cash", "BankTransfer"],
+            PaymentInstructions = "IBAN EE1234567890",
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(3)
+        });
+        offerResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var offer = await offerResp.Content.ReadFromJsonAsync<TransportOfferModel>();
+
+        // Passenger posts a transport need
+        var needResp = await passengerClient.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            StartLocation = new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                City = "Tallinn",
+                Address = "Passenger Home 1"
+            },
+            DestinationLocation = new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                City = "Tartu",
+                Address = "Passenger Work 2"
+            },
+            PersonCount = 1,
+            Price = 15m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(3)
+        });
+        needResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var need = await needResp.Content.ReadFromJsonAsync<TransportNeedModel>();
+
+        // Driver links their existing offer to the passenger's need (Status = Submitted)
+        var linkResp = await driverClient.PostAsJsonAsync(
+            $"api/v1/Transports/offer-for-need/{need!.Id}",
+            new OfferForNeedRequest { ExistingOfferId = offer!.Id });
+        linkResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var match = await linkResp.Content.ReadFromJsonAsync<TransportMatchModel>();
+
+        // 1. Before acceptance: passenger, bystander, and anonymous callers all receive masked fields
+        foreach (var client in new[] { passengerClient, bystanderClient, anonymousClient })
+        {
+            var resp = await client.GetAsync($"api/v1/TransportOffers/{offer.Id}");
+            resp.StatusCode.Should().Be(HttpStatusCode.OK);
+            var dto = await resp.Content.ReadFromJsonAsync<TransportOfferModel>();
+            dto!.ContactUnlocked.Should().BeFalse();
+            dto.Poster!.ContactUnlocked.Should().BeFalse();
+            dto.Poster.Email.Should().BeNull();
+            dto.Poster.PhoneNumber.Should().BeNull();
+            dto.StartLocation!.Address.Should().BeNull();
+            dto.DestinationLocation!.Address.Should().BeNull();
+            dto.StopLocations.Should().ContainSingle();
+            dto.StopLocations![0].Address.Should().BeNull();
+            dto.Vehicle!.Number.Should().BeNull();
+            dto.PaymentInstructions.Should().BeNull();
+        }
+
+        // 2. Passenger accepts the linked offer -> unlocks driver PII, addresses, stop address, plate, and payment instructions
+        (await passengerClient.PostAsync($"api/v1/Transports/{match!.Id}/accept", null))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var acceptedOfferResp = await passengerClient.GetAsync($"api/v1/TransportOffers/{offer.Id}");
+        acceptedOfferResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var acceptedOffer = await acceptedOfferResp.Content.ReadFromJsonAsync<TransportOfferModel>();
+        acceptedOffer!.ContactUnlocked.Should().BeTrue();
+        acceptedOffer.Poster!.ContactUnlocked.Should().BeTrue();
+        acceptedOffer.Poster.Email.Should().Be(driverEmail);
+        acceptedOffer.Poster.PhoneNumber.Should().Be(driverPhone);
+        acceptedOffer.StartLocation!.Address.Should().Be("Secret Linked Start 10");
+        acceptedOffer.DestinationLocation!.Address.Should().Be("Secret Linked Dest 20");
+        acceptedOffer.StopLocations.Should().ContainSingle();
+        acceptedOffer.StopLocations![0].Address.Should().Be("Secret Stop Station 5");
+        acceptedOffer.Vehicle!.Number.Should().Be("523LNK");
+        acceptedOffer.PaymentInstructions.Should().Be("IBAN EE1234567890");
+
+        // Bystander and anonymous callers still receive masked fields after passenger accepts
+        foreach (var client in new[] { bystanderClient, anonymousClient })
+        {
+            var resp = await client.GetAsync($"api/v1/TransportOffers/{offer.Id}");
+            resp.StatusCode.Should().Be(HttpStatusCode.OK);
+            var dto = await resp.Content.ReadFromJsonAsync<TransportOfferModel>();
+            dto!.ContactUnlocked.Should().BeFalse();
+            dto.Poster!.Email.Should().BeNull();
+            dto.Poster.PhoneNumber.Should().BeNull();
+            dto.StartLocation!.Address.Should().BeNull();
+            dto.DestinationLocation!.Address.Should().BeNull();
+            dto.StopLocations![0].Address.Should().BeNull();
+            dto.Vehicle!.Number.Should().BeNull();
+            dto.PaymentInstructions.Should().BeNull();
+        }
+
+        // 3. Bilateral UserBlock: driver blocks passenger and bystander
+        // Accepted passenger retains access (ContactUnlocked exemption), while blocked bystander gets 404
+        (await driverClient.PostAsJsonAsync("api/v1/Account/Blocks", new CreateUserBlockRequest { BlockedUserId = need.UserId }))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+
+        var blockedPassengerResp = await passengerClient.GetAsync($"api/v1/TransportOffers/{offer.Id}");
+        blockedPassengerResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var blockedPassengerOffer = await blockedPassengerResp.Content.ReadFromJsonAsync<TransportOfferModel>();
+        blockedPassengerOffer!.ContactUnlocked.Should().BeTrue();
+        blockedPassengerOffer.Poster!.Email.Should().Be(driverEmail);
+        blockedPassengerOffer.Poster.PhoneNumber.Should().Be(driverPhone);
+        blockedPassengerOffer.StartLocation!.Address.Should().Be("Secret Linked Start 10");
+        blockedPassengerOffer.DestinationLocation!.Address.Should().Be("Secret Linked Dest 20");
+        blockedPassengerOffer.StopLocations![0].Address.Should().Be("Secret Stop Station 5");
+        blockedPassengerOffer.Vehicle!.Number.Should().Be("523LNK");
+        blockedPassengerOffer.PaymentInstructions.Should().Be("IBAN EE1234567890");
+
+        // Bystander blocks driver -> non-accepted blocked caller gets 404 NotFound
+        (await bystanderClient.PostAsJsonAsync("api/v1/Account/Blocks", new CreateUserBlockRequest { BlockedUserId = offer.UserId }))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+        (await bystanderClient.GetAsync($"api/v1/TransportOffers/{offer.Id}"))
+            .StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+        // 4. Completed match stays unlocked even with UserBlock in place
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var entity = await db.Transports.SingleAsync(t => t.Id == match.Id);
+            entity.Complete();
+            await db.SaveChangesAsync();
+        }
+
+        var completedOfferResp = await passengerClient.GetAsync($"api/v1/TransportOffers/{offer.Id}");
+        completedOfferResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var completedOffer = await completedOfferResp.Content.ReadFromJsonAsync<TransportOfferModel>();
+        completedOffer!.ContactUnlocked.Should().BeTrue();
+        completedOffer.Poster!.Email.Should().Be(driverEmail);
+        completedOffer.Poster.PhoneNumber.Should().Be(driverPhone);
+        completedOffer.StartLocation!.Address.Should().Be("Secret Linked Start 10");
+        completedOffer.DestinationLocation!.Address.Should().Be("Secret Linked Dest 20");
+        completedOffer.StopLocations![0].Address.Should().Be("Secret Stop Station 5");
+        completedOffer.Vehicle!.Number.Should().Be("523LNK");
+        completedOffer.PaymentInstructions.Should().Be("IBAN EE1234567890");
+    }
 }

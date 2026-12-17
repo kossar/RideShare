@@ -1047,7 +1047,10 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                     (to.IsAd && to.UserId == viewerId)
                     || to.Transports!.Any(t =>
                         !t.IsDeleted
-                        && t.UserId == viewerId
+                        && (t.UserId == viewerId
+                            || (t.TransportNeed != null
+                                && !t.TransportNeed.IsDeleted
+                                && t.TransportNeed.UserId == viewerId))
                         && (t.Status == ETransportStatus.Accepted || t.Status == ETransportStatus.Completed)))
             })
             .FirstOrDefaultAsync(cancellationToken);
