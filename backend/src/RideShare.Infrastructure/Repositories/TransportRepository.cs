@@ -1318,12 +1318,16 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             CanShareLiveLocation = t.Status == ETransportStatus.Accepted
                                    && !t.TransportNeed.IsDeleted
                                    && !t.TransportOffer!.IsDeleted
+                                   && t.TransportOffer.User != null
+                                   && !t.TransportOffer.User.IsDeleted
                                    && t.TransportOffer.UserId == userId
                                    && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) <= liveLocLatestStartAt
                                    && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) >= liveLocEarliestStartAt,
             LiveLocation = t.Status == ETransportStatus.Accepted
                            && !t.TransportNeed.IsDeleted
                            && !t.TransportOffer!.IsDeleted
+                           && t.TransportOffer.User != null
+                           && !t.TransportOffer.User.IsDeleted
                            && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) <= liveLocLatestStartAt
                            && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) >= liveLocEarliestStartAt
                            && t.TransportOffer.LiveLatitude != null
@@ -2222,6 +2226,17 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             .ToListAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetActiveMatchInfosForUserAsync(
+        Guid userId,
+        DateTime utcNow,
+        CancellationToken cancellationToken = default)
+    {
+        return await ProjectActiveMatchCascadeInfo(
+                ActiveMatchesReadOnlyQuery().Where(t =>
+                    t.TransportNeed!.UserId == userId || t.TransportOffer!.UserId == userId))
+            .ToListAsync(cancellationToken);
+    }
+
     public Task<bool> HasHistoricalOrPastAcceptedMatchForOfferAsync(
         Guid offerId,
         DateTime utcNow,
@@ -2761,6 +2776,8 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                            && !t.TransportNeed.IsDeleted
                            && t.TransportOffer != null
                            && !t.TransportOffer.IsDeleted
+                           && t.TransportOffer.User != null
+                           && !t.TransportOffer.User.IsDeleted
                            && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) <= liveLocLatestStartAt
                            && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) >= liveLocEarliestStartAt
                            && (

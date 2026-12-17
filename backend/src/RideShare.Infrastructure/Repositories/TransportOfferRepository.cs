@@ -1875,7 +1875,6 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
         {
             return await DbSet
                 .Where(o => o.UserId == userId
-                            && !o.IsDeleted
                             && (o.LiveLatitude != null
                                 || o.LiveLongitude != null
                                 || o.LiveHeading != null
@@ -1892,7 +1891,7 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                     cancellationToken);
         }
 
-        var offersToClear = await Queryable
+        var offersToClear = await DbSet
             .Where(o => o.UserId == userId
                         && (o.LiveLatitude != null
                             || o.LiveLongitude != null
