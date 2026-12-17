@@ -1,3 +1,5 @@
+using System.Net;
+using System.Net.Sockets;
 using System.Threading.Channels;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -7,9 +9,38 @@ using RideShare.Application.Interfaces;
 
 namespace RideShare.Infrastructure.Services;
 
+public enum PushDeliveryOutcome
+{
+    Succeeded,
+    PermanentFailure,
+    TransientFailure
+}
+
+public sealed record PushDeliveryResult(
+    PushDeliveryOutcome Outcome,
+    string? FailureReason = null,
+    Exception? Exception = null)
+{
+    public static PushDeliveryResult Succeeded { get; } = new(PushDeliveryOutcome.Succeeded);
+
+    public static PushDeliveryResult PermanentFailure(string? reason = null, Exception? exception = null) =>
+        new(PushDeliveryOutcome.PermanentFailure, reason, exception);
+
+    public static PushDeliveryResult TransientFailure(string? reason = null, Exception? exception = null) =>
+        new(PushDeliveryOutcome.TransientFailure, reason, exception);
+}
+
 public interface IPushNotificationTransport
 {
     Task SendAsync(PushNotificationMessage message, CancellationToken cancellationToken = default);
+
+    async Task<PushDeliveryResult> SendWithResultAsync(
+        PushNotificationMessage message,
+        CancellationToken cancellationToken = default)
+    {
+        await SendAsync(message, cancellationToken);
+        return PushDeliveryResult.Succeeded;
+    }
 }
 
 public sealed class QueuedPushNotificationSender : IPushNotificationSender
@@ -83,14 +114,27 @@ public sealed class PushNotificationBackgroundService : BackgroundService
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<PushNotificationBackgroundService> _logger;
     private readonly PushNotificationsOptions _options;
+    private readonly Func<TimeSpan, CancellationToken, Task> _delayAsync;
+    private readonly CancellationTokenSource _shutdownCts = new();
     private readonly CancellationTokenSource _drainAbortCts = new();
     private int _disposed;
 
+    [ActivatorUtilitiesConstructor]
     public PushNotificationBackgroundService(
         QueuedPushNotificationSender queue,
         IServiceScopeFactory scopeFactory,
         ILogger<PushNotificationBackgroundService> logger,
         IOptions<PushNotificationsOptions>? options = null)
+        : this(queue, scopeFactory, logger, options, delayAsync: null)
+    {
+    }
+
+    internal PushNotificationBackgroundService(
+        QueuedPushNotificationSender queue,
+        IServiceScopeFactory scopeFactory,
+        ILogger<PushNotificationBackgroundService> logger,
+        IOptions<PushNotificationsOptions>? options,
+        Func<TimeSpan, CancellationToken, Task>? delayAsync)
     {
         ArgumentNullException.ThrowIfNull(queue);
         ArgumentNullException.ThrowIfNull(scopeFactory);
@@ -100,6 +144,7 @@ public sealed class PushNotificationBackgroundService : BackgroundService
         _scopeFactory = scopeFactory;
         _logger = logger;
         _options = options?.Value ?? new PushNotificationsOptions();
+        _delayAsync = delayAsync ?? ((delay, ct) => Task.Delay(delay, ct));
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -138,6 +183,8 @@ public sealed class PushNotificationBackgroundService : BackgroundService
             return;
         }
 
+        _shutdownCts.Cancel();
+
         if (ExecuteTask is { IsCompleted: false } executeTask)
         {
             var drainTimeout = _options.ShutdownDrainTimeout > TimeSpan.Zero
@@ -173,6 +220,7 @@ public sealed class PushNotificationBackgroundService : BackgroundService
         base.Dispose();
         if (ExecuteTask is null or { IsCompleted: true })
         {
+            _shutdownCts.Dispose();
             _drainAbortCts.Dispose();
         }
     }
@@ -187,26 +235,168 @@ public sealed class PushNotificationBackgroundService : BackgroundService
 
     private async Task DispatchSafelyAsync(PushNotificationMessage message, CancellationToken executionToken)
     {
-        executionToken.ThrowIfCancellationRequested();
+        var maxRetries = _shutdownCts.IsCancellationRequested
+            ? 0
+            : Math.Max(0, _options.MaxRetryAttempts);
+        var maxAttempts = 1 + maxRetries;
+        var initialDelay = _options.InitialRetryDelay < TimeSpan.Zero
+            ? TimeSpan.Zero
+            : _options.InitialRetryDelay;
+        var maxDelay = _options.MaxRetryDelay < initialDelay
+            ? initialDelay
+            : _options.MaxRetryDelay;
 
-        try
+        for (var attempt = 1; attempt <= maxAttempts; attempt++)
         {
-            using var scope = _scopeFactory.CreateScope();
-            var transport = scope.ServiceProvider.GetRequiredService<IPushNotificationTransport>();
-            await transport.SendAsync(message, executionToken);
-        }
-        catch (OperationCanceledException) when (executionToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
+            executionToken.ThrowIfCancellationRequested();
+
+            PushDeliveryResult result;
+            try
+            {
+                using var scope = _scopeFactory.CreateScope();
+                var transport = scope.ServiceProvider.GetRequiredService<IPushNotificationTransport>();
+                result = await transport.SendWithResultAsync(message, executionToken);
+            }
+            catch (OperationCanceledException) when (executionToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                result = IsTransientFailure(ex)
+                    ? PushDeliveryResult.TransientFailure(ex.Message, ex)
+                    : PushDeliveryResult.PermanentFailure(ex.Message, ex);
+            }
+
+            if (result.Outcome == PushDeliveryOutcome.Succeeded)
+            {
+                return;
+            }
+
+            if (result.Outcome == PushDeliveryOutcome.PermanentFailure)
+            {
+                _logger.LogWarning(
+                    result.Exception,
+                    "Permanent push notification delivery failure for user {UserId} on platform {Platform} (Type={NotificationType}); dropping message without retrying. Reason={Reason}",
+                    message.UserId,
+                    message.Platform,
+                    message.NotificationType,
+                    result.FailureReason);
+                return;
+            }
+
+            if (_shutdownCts.IsCancellationRequested)
+            {
+                _logger.LogWarning(
+                    result.Exception,
+                    "Background push notification delivery failed during shutdown for user {UserId} on platform {Platform} (Type={NotificationType}); skipping further retries.",
+                    message.UserId,
+                    message.Platform,
+                    message.NotificationType);
+                return;
+            }
+
+            if (attempt >= maxAttempts)
+            {
+                _logger.LogWarning(
+                    result.Exception,
+                    "Background push notification delivery failed for user {UserId} on platform {Platform} (Type={NotificationType}) after {Attempts} attempts; dropping message.",
+                    message.UserId,
+                    message.Platform,
+                    message.NotificationType,
+                    attempt);
+                return;
+            }
+
+            var delay = ComputeBackoffDelay(attempt, initialDelay, maxDelay);
             _logger.LogWarning(
-                ex,
-                "Background push notification dispatch failed for user {UserId} on platform {Platform} (Type={NotificationType}).",
+                result.Exception,
+                "Transient push notification delivery failure for user {UserId} on platform {Platform} (Type={NotificationType}) on attempt {Attempt}/{MaxAttempts}; retrying in {DelayMs}ms.",
                 message.UserId,
                 message.Platform,
-                message.NotificationType);
+                message.NotificationType,
+                attempt,
+                maxAttempts,
+                delay.TotalMilliseconds);
+
+            using var delayCts = CancellationTokenSource.CreateLinkedTokenSource(
+                executionToken,
+                _shutdownCts.Token);
+            try
+            {
+                await _delayAsync(delay, delayCts.Token);
+            }
+            catch (OperationCanceledException) when (executionToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (OperationCanceledException) when (_shutdownCts.IsCancellationRequested)
+            {
+                _logger.LogWarning(
+                    "Aborting retry backoff for push notification for user {UserId} on platform {Platform} (Type={NotificationType}) due to host shutdown.",
+                    message.UserId,
+                    message.Platform,
+                    message.NotificationType);
+                return;
+            }
+        }
+    }
+
+    internal static TimeSpan ComputeBackoffDelay(int retryAttempt, TimeSpan initialDelay, TimeSpan maxDelay)
+    {
+        if (initialDelay <= TimeSpan.Zero)
+        {
+            return TimeSpan.Zero;
+        }
+
+        var effectiveMax = maxDelay < initialDelay ? initialDelay : maxDelay;
+        var exponent = Math.Min(Math.Max(retryAttempt - 1, 0), 30);
+        var multiplier = 1L << exponent;
+        var candidateTicks = initialDelay.Ticks > effectiveMax.Ticks / multiplier
+            ? effectiveMax.Ticks
+            : initialDelay.Ticks * multiplier;
+
+        return TimeSpan.FromTicks(Math.Min(candidateTicks, effectiveMax.Ticks));
+    }
+
+    internal static bool IsTransientHttpStatusCode(HttpStatusCode statusCode) =>
+        statusCode is HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests
+        || (int)statusCode >= 500;
+
+    internal static bool IsTransientFailure(Exception exception)
+    {
+        switch (exception)
+        {
+            case TaskCanceledException tce when tce.InnerException is TimeoutException:
+                return true;
+
+            case OperationCanceledException:
+                return false;
+
+            case FcmTokenAcquisitionException tokenEx:
+                return tokenEx.IsTransient;
+
+            case InvalidOperationException:
+            case ArgumentException:
+            case FormatException:
+            case NotSupportedException:
+            case System.Security.Authentication.AuthenticationException:
+                return false;
+
+            case IOException:
+            case SocketException:
+            case TimeoutException:
+                return true;
+
+            case HttpRequestException httpEx:
+                return httpEx.StatusCode is null
+                    || IsTransientHttpStatusCode(httpEx.StatusCode.Value);
+
+            case AggregateException aggEx:
+                return aggEx.InnerExceptions.Any(IsTransientFailure);
+
+            default:
+                return exception.InnerException is not null && IsTransientFailure(exception.InnerException);
         }
     }
 }

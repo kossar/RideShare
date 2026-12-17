@@ -1,4 +1,9 @@
 using System.Collections.Concurrent;
+using System.Net;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -42,7 +47,8 @@ public class PushNotificationBackgroundServiceTests
     private static (PushNotificationBackgroundService Service, QueuedPushNotificationSender Queue, ServiceProvider Provider)
         CreateService(
             IPushNotificationTransport transport,
-            PushNotificationsOptions? options = null)
+            PushNotificationsOptions? options = null,
+            Func<TimeSpan, CancellationToken, Task>? delayAsync = null)
     {
         var services = new ServiceCollection();
         services.AddSingleton(transport);
@@ -56,10 +62,60 @@ public class PushNotificationBackgroundServiceTests
             queue,
             provider.GetRequiredService<IServiceScopeFactory>(),
             NullLogger<PushNotificationBackgroundService>.Instance,
-            opts);
+            opts,
+            delayAsync);
 
         return (service, queue, provider);
     }
+
+    private static (FcmPushNotificationSender Sender, StubAdFlowUnitOfWork UnitOfWork) CreateFcmSender(
+        Func<HttpRequestMessage, int, CancellationToken, Task<HttpResponseMessage>> responder)
+    {
+        using var rsa = RSA.Create(2048);
+        var serviceAccountJson = JsonSerializer.Serialize(new
+        {
+            type = "service_account",
+            project_id = "rideshare-test-project",
+            private_key_id = "retry-test-key",
+            private_key = rsa.ExportPkcs8PrivateKeyPem(),
+            client_email = "fcm@rideshare-test.iam.gserviceaccount.com",
+            token_uri = FcmPushOptions.DefaultTokenEndpoint
+        });
+
+        var options = Options.Create(new PushNotificationsOptions
+        {
+            Provider = PushNotificationsOptions.FcmProvider,
+            Fcm = new FcmPushOptions
+            {
+                ProjectId = "rideshare-test-project",
+                ServiceAccountJson = serviceAccountJson
+            }
+        });
+
+        var clock = new FixedTimeProvider(new DateTime(2027, 6, 1, 10, 0, 0, DateTimeKind.Utc));
+        var tokenProvider = new FcmAccessTokenProvider(options, clock);
+        var uow = new StubAdFlowUnitOfWork(Guid.NewGuid(), clock.GetUtcNow().UtcDateTime);
+        var uowServices = new ServiceCollection();
+        uowServices.AddSingleton<IUnitOfWork>(uow);
+        var uowProvider = uowServices.BuildServiceProvider();
+
+        var httpClient = new HttpClient(new DelegateHttpMessageHandler(responder));
+        var sender = new FcmPushNotificationSender(
+            httpClient,
+            options,
+            tokenProvider,
+            uowProvider.GetRequiredService<IServiceScopeFactory>(),
+            NullLogger<FcmPushNotificationSender>.Instance,
+            clock);
+
+        return (sender, uow);
+    }
+
+    private static HttpResponseMessage JsonResponse(HttpStatusCode statusCode, object body) =>
+        new(statusCode)
+        {
+            Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json")
+        };
 
     [Fact]
     public async Task SendAsync_WhenCancelled_ThrowsOperationCanceledExceptionWithoutEnqueuing()
@@ -412,6 +468,321 @@ public class PushNotificationBackgroundServiceTests
         uow.NotificationRepo.Persisted.Should().HaveCount(8);
     }
 
+    [Fact]
+    public async Task ExecuteAsync_WithFcmSender_RetriesTransientFailuresWithExponentialBackoff_AndSucceeds()
+    {
+        var oauthCalls = 0;
+        var fcmCalls = 0;
+        var recordedDelays = new ConcurrentQueue<TimeSpan>();
+        var delivered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var (fcmSender, uow) = CreateFcmSender((req, _, _) =>
+        {
+            if (req.RequestUri?.AbsoluteUri == FcmPushOptions.DefaultTokenEndpoint)
+            {
+                var oauthAttempt = Interlocked.Increment(ref oauthCalls);
+                if (oauthAttempt == 1)
+                {
+                    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+                }
+
+                return Task.FromResult(JsonResponse(HttpStatusCode.OK, new
+                {
+                    access_token = "oauth-token-ok",
+                    expires_in = 3600
+                }));
+            }
+
+            var fcmAttempt = Interlocked.Increment(ref fcmCalls);
+            if (fcmAttempt == 1)
+            {
+                return Task.FromResult(JsonResponse(HttpStatusCode.TooManyRequests, new
+                {
+                    error = new { code = 429, status = "QUOTA_EXCEEDED", message = "Rate limited" }
+                }));
+            }
+
+            if (fcmAttempt == 2)
+            {
+                return Task.FromResult(JsonResponse(HttpStatusCode.ServiceUnavailable, new
+                {
+                    error = new { code = 503, status = "UNAVAILABLE", message = "Temporarily unavailable" }
+                }));
+            }
+
+            delivered.TrySetResult();
+            return Task.FromResult(JsonResponse(HttpStatusCode.OK, new { name = "projects/test/messages/ok" }));
+        });
+
+        var options = new PushNotificationsOptions
+        {
+            MaxConcurrency = 1,
+            MaxRetryAttempts = 3,
+            InitialRetryDelay = TimeSpan.FromSeconds(2),
+            MaxRetryDelay = TimeSpan.FromSeconds(5)
+        };
+
+        var (service, queue, provider) = CreateService(
+            fcmSender,
+            options,
+            (delay, _) =>
+            {
+                recordedDelays.Enqueue(delay);
+                return Task.CompletedTask;
+            });
+
+        using (provider)
+        {
+            await service.StartAsync(CancellationToken.None);
+            await queue.SendAsync(CreateMessage("transient-recovery-token"));
+            await delivered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await service.StopAsync(CancellationToken.None);
+        }
+
+        oauthCalls.Should().Be(2); // 1 failed 503 + 1 succeeded (cached for remaining FCM retries)
+        fcmCalls.Should().Be(3);   // 429 + 503 + 200
+        recordedDelays.Should().Equal(
+            TimeSpan.FromSeconds(2),
+            TimeSpan.FromSeconds(4),
+            TimeSpan.FromSeconds(5));
+        uow.DeviceRepo.SoftDeletedTokens.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithFcmSender_RetriesTransientFailuresUpToConfiguredCap_AndContinues()
+    {
+        var fcmCallsByToken = new ConcurrentDictionary<string, int>(StringComparer.Ordinal);
+        var healthyDelivered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var delayCount = 0;
+
+        var (fcmSender, uow) = CreateFcmSender(async (req, _, ct) =>
+        {
+            if (req.RequestUri?.AbsoluteUri == FcmPushOptions.DefaultTokenEndpoint)
+            {
+                return JsonResponse(HttpStatusCode.OK, new { access_token = "tok", expires_in = 3600 });
+            }
+
+            var body = await req.Content!.ReadAsStringAsync(ct);
+            using var doc = JsonDocument.Parse(body);
+            var token = doc.RootElement.GetProperty("message").GetProperty("token").GetString()!;
+            fcmCallsByToken.AddOrUpdate(token, 1, (_, count) => count + 1);
+
+            if (token == "always-503")
+            {
+                return JsonResponse(HttpStatusCode.ServiceUnavailable, new
+                {
+                    error = new { code = 503, status = "UNAVAILABLE", message = "Backend down" }
+                });
+            }
+
+            if (token == "always-network-error")
+            {
+                throw new HttpRequestException("Simulated DNS failure");
+            }
+
+            if (token == "always-timeout")
+            {
+                throw new TaskCanceledException("Simulated HttpClient timeout", new TimeoutException());
+            }
+
+            healthyDelivered.TrySetResult();
+            return JsonResponse(HttpStatusCode.OK, new { name = "projects/test/messages/ok" });
+        });
+
+        var options = new PushNotificationsOptions
+        {
+            MaxConcurrency = 1,
+            MaxRetryAttempts = 2,
+            InitialRetryDelay = TimeSpan.FromMilliseconds(10),
+            MaxRetryDelay = TimeSpan.FromMilliseconds(50)
+        };
+
+        var (service, queue, provider) = CreateService(
+            fcmSender,
+            options,
+            (_, _) =>
+            {
+                Interlocked.Increment(ref delayCount);
+                return Task.CompletedTask;
+            });
+
+        using (provider)
+        {
+            await service.StartAsync(CancellationToken.None);
+            await queue.SendAsync(CreateMessage("always-503"));
+            await queue.SendAsync(CreateMessage("always-network-error"));
+            await queue.SendAsync(CreateMessage("always-timeout"));
+            await queue.SendAsync(CreateMessage("healthy-after-failures"));
+
+            await healthyDelivered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await service.StopAsync(CancellationToken.None);
+        }
+
+        fcmCallsByToken["always-503"].Should().Be(3);            // 1 initial + 2 retries
+        fcmCallsByToken["always-network-error"].Should().Be(3);  // 1 initial + 2 retries
+        fcmCallsByToken["always-timeout"].Should().Be(3);        // 1 initial + 2 retries
+        fcmCallsByToken["healthy-after-failures"].Should().Be(1);
+        delayCount.Should().Be(6); // 2 retries * 3 failing messages
+        uow.DeviceRepo.SoftDeletedTokens.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithFcmSender_PermanentInvalidTokenError_PrunesOnceWithoutRetry()
+    {
+        var fcmCalls = 0;
+        var delayCount = 0;
+        var healthyDelivered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var (fcmSender, uow) = CreateFcmSender(async (req, _, ct) =>
+        {
+            if (req.RequestUri?.AbsoluteUri == FcmPushOptions.DefaultTokenEndpoint)
+            {
+                return JsonResponse(HttpStatusCode.OK, new { access_token = "tok", expires_in = 3600 });
+            }
+
+            var body = await req.Content!.ReadAsStringAsync(ct);
+            using var doc = JsonDocument.Parse(body);
+            var token = doc.RootElement.GetProperty("message").GetProperty("token").GetString()!;
+
+            if (token == "unregistered-token")
+            {
+                Interlocked.Increment(ref fcmCalls);
+                return JsonResponse(HttpStatusCode.NotFound, new
+                {
+                    error = new
+                    {
+                        code = 404,
+                        status = "NOT_FOUND",
+                        message = "Requested entity was not found.",
+                        details = new[]
+                        {
+                            new
+                            {
+                                type = "type.googleapis.com/google.firebase.fcm.v1.FcmError",
+                                errorCode = "UNREGISTERED"
+                            }
+                        }
+                    }
+                });
+            }
+
+            healthyDelivered.TrySetResult();
+            return JsonResponse(HttpStatusCode.OK, new { name = "projects/test/messages/ok" });
+        });
+
+        var options = new PushNotificationsOptions
+        {
+            MaxConcurrency = 1,
+            MaxRetryAttempts = 3,
+            InitialRetryDelay = TimeSpan.FromMilliseconds(10),
+            MaxRetryDelay = TimeSpan.FromMilliseconds(50)
+        };
+
+        var (service, queue, provider) = CreateService(
+            fcmSender,
+            options,
+            (_, _) =>
+            {
+                Interlocked.Increment(ref delayCount);
+                return Task.CompletedTask;
+            });
+
+        using (provider)
+        {
+            await service.StartAsync(CancellationToken.None);
+            await queue.SendAsync(CreateMessage("unregistered-token"));
+            await queue.SendAsync(CreateMessage("healthy-token"));
+
+            await healthyDelivered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await service.StopAsync(CancellationToken.None);
+        }
+
+        fcmCalls.Should().Be(1);
+        delayCount.Should().Be(0);
+        uow.DeviceRepo.SoftDeletedTokens.Should().ContainSingle(t => t == "unregistered-token");
+    }
+
+    [Fact]
+    public async Task StopAsync_AbortsRetryBackoffAndSkipsRetriesWhileDrainingRemainingMessages()
+    {
+        var backoffStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var attempts = new ConcurrentDictionary<string, int>(StringComparer.Ordinal);
+        var delivered = new ConcurrentQueue<string>();
+
+        var transport = new DelegatePushTransport((msg, _) =>
+        {
+            attempts.AddOrUpdate(msg.PushToken, 1, (_, count) => count + 1);
+            if (msg.PushToken is "fails-before-shutdown" or "fails-during-shutdown")
+            {
+                throw new HttpRequestException("Simulated transient outage", null, HttpStatusCode.ServiceUnavailable);
+            }
+
+            delivered.Enqueue(msg.PushToken);
+            return Task.CompletedTask;
+        });
+
+        var (service, queue, provider) = CreateService(
+            transport,
+            new PushNotificationsOptions
+            {
+                MaxConcurrency = 1,
+                MaxRetryAttempts = 5,
+                InitialRetryDelay = TimeSpan.FromSeconds(30),
+                ShutdownDrainTimeout = TimeSpan.FromSeconds(5)
+            },
+            async (_, ct) =>
+            {
+                backoffStarted.TrySetResult();
+                await Task.Delay(Timeout.Infinite, ct);
+            });
+
+        using (provider)
+        {
+            await service.StartAsync(CancellationToken.None);
+            await queue.SendAsync(CreateMessage("fails-before-shutdown"));
+            await backoffStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            await queue.SendAsync(CreateMessage("fails-during-shutdown"));
+            await queue.SendAsync(CreateMessage("drained-success"));
+
+            await service.StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
+        }
+
+        attempts["fails-before-shutdown"].Should().Be(1);
+        attempts["fails-during-shutdown"].Should().Be(1);
+        attempts["drained-success"].Should().Be(1);
+        delivered.Should().ContainSingle().Which.Should().Be("drained-success");
+    }
+
+    [Theory]
+    [MemberData(nameof(TransientClassificationCases))]
+    public void IsTransientFailure_ClassifiesExceptionsCorrectly(Exception exception, bool expectedTransient)
+    {
+        PushNotificationBackgroundService.IsTransientFailure(exception).Should().Be(expectedTransient);
+    }
+
+    public static IEnumerable<object[]> TransientClassificationCases()
+    {
+        yield return [new HttpRequestException("DNS failure"), true];
+        yield return [new HttpRequestException("Rate limited", null, HttpStatusCode.TooManyRequests), true];
+        yield return [new HttpRequestException("Timeout", null, HttpStatusCode.RequestTimeout), true];
+        yield return [new HttpRequestException("Server error", null, HttpStatusCode.InternalServerError), true];
+        yield return [new HttpRequestException("Unavailable", null, HttpStatusCode.ServiceUnavailable), true];
+        yield return [new HttpRequestException("Bad request", null, HttpStatusCode.BadRequest), false];
+        yield return [new HttpRequestException("Not found", null, HttpStatusCode.NotFound), false];
+        yield return [new FcmTokenAcquisitionException("OAuth 503", HttpStatusCode.ServiceUnavailable, isTransient: true), true];
+        yield return [new FcmTokenAcquisitionException("OAuth 400", HttpStatusCode.BadRequest, isTransient: false), false];
+        yield return [new IOException("Broken pipe"), true];
+        yield return [new SocketException((int)SocketError.ConnectionRefused), true];
+        yield return [new TimeoutException("Timed out"), true];
+        yield return [new TaskCanceledException("Timed out", new TimeoutException()), true];
+        yield return [new OperationCanceledException(), false];
+        yield return [new InvalidOperationException("Invalid config"), false];
+        yield return [new ArgumentException("Invalid argument"), false];
+        yield return [new FormatException("Invalid format"), false];
+        yield return [new AggregateException(new IOException("Transient inner")), true];
+    }
+
     private static void UpdateMax(ref int target, int value)
     {
         while (true)
@@ -426,6 +797,20 @@ public class PushNotificationBackgroundServiceTests
             {
                 return;
             }
+        }
+    }
+
+    private sealed class DelegateHttpMessageHandler(
+        Func<HttpRequestMessage, int, CancellationToken, Task<HttpResponseMessage>> responder) : HttpMessageHandler
+    {
+        private int _callCount;
+
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            var index = Interlocked.Increment(ref _callCount);
+            return responder(request, index, cancellationToken);
         }
     }
 
@@ -740,6 +1125,7 @@ public class PushNotificationBackgroundServiceTests
     private sealed class StubDeviceRepo : IUserDeviceRepository
     {
         public List<UserPushTarget> Targets { get; } = [];
+        public ConcurrentQueue<string> SoftDeletedTokens { get; } = new();
 
         public Task<IReadOnlyList<UserPushTarget>> GetPushTargetsForUsersAsync(
             IReadOnlyCollection<Guid> userIds,
@@ -754,7 +1140,11 @@ public class PushNotificationBackgroundServiceTests
         public Task<IReadOnlyList<UserPushTarget>> GetPushTargetsForUserAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public UserDevice Add(UserDevice device) => throw new NotSupportedException();
         public void Detach(UserDevice device) { }
-        public Task<int> SoftDeleteByPushTokenAsync(string pushToken, DateTime deletedAtUtc, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<int> SoftDeleteByPushTokenAsync(string pushToken, DateTime deletedAtUtc, CancellationToken cancellationToken = default)
+        {
+            SoftDeletedTokens.Enqueue(pushToken);
+            return Task.FromResult(1);
+        }
         public Task<int> SoftDeleteByUserIdAsync(Guid userId, DateTime deletedAtUtc, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<int> SoftDeleteBySessionFamilyAsync(Guid userId, Guid sessionFamilyId, DateTime deletedAtUtc, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<int> SoftDeleteOtherSessionFamiliesAsync(Guid userId, Guid currentSessionFamilyId, DateTime deletedAtUtc, CancellationToken cancellationToken = default) => throw new NotSupportedException();

@@ -60,6 +60,13 @@ public sealed class FcmPushNotificationSender : IPushNotificationTransport, IPus
 
     public async Task SendAsync(PushNotificationMessage message, CancellationToken cancellationToken = default)
     {
+        _ = await SendWithResultAsync(message, cancellationToken);
+    }
+
+    public async Task<PushDeliveryResult> SendWithResultAsync(
+        PushNotificationMessage message,
+        CancellationToken cancellationToken = default)
+    {
         ArgumentNullException.ThrowIfNull(message);
 
         if (string.IsNullOrWhiteSpace(message.PushToken))
@@ -68,7 +75,7 @@ public sealed class FcmPushNotificationSender : IPushNotificationTransport, IPus
                 "Skipping FCM push dispatch for user {UserId} on platform {Platform} because push token is empty.",
                 message.UserId,
                 message.Platform);
-            return;
+            return PushDeliveryResult.Succeeded;
         }
 
         var normalizedToken = message.PushToken.Trim();
@@ -90,24 +97,45 @@ public sealed class FcmPushNotificationSender : IPushNotificationTransport, IPus
                     cancellationToken);
 
                 using var retryResponse = await PostMessageAsync(payload, refreshedToken, cancellationToken);
-                await HandleFcmResponseAsync(retryResponse, message, normalizedToken, cancellationToken);
-                return;
+                return await HandleFcmResponseAsync(retryResponse, message, normalizedToken, cancellationToken);
             }
 
-            await HandleFcmResponseAsync(initialResponse, message, normalizedToken, cancellationToken);
+            return await HandleFcmResponseAsync(initialResponse, message, normalizedToken, cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             throw;
         }
-        catch (Exception ex)
+        catch (TaskCanceledException ex)
         {
             _logger.LogWarning(
                 ex,
-                "Transient error delivering FCM push notification of type {NotificationType} for user {UserId} on platform {Platform}.",
+                "Transient timeout delivering FCM push notification of type {NotificationType} for user {UserId} on platform {Platform}.",
                 message.NotificationType,
                 message.UserId,
                 message.Platform);
+            return PushDeliveryResult.TransientFailure("FCM request timed out.", ex);
+        }
+        catch (Exception ex)
+        {
+            if (PushNotificationBackgroundService.IsTransientFailure(ex))
+            {
+                _logger.LogWarning(
+                    ex,
+                    "Transient error delivering FCM push notification of type {NotificationType} for user {UserId} on platform {Platform}.",
+                    message.NotificationType,
+                    message.UserId,
+                    message.Platform);
+                return PushDeliveryResult.TransientFailure(ex.Message, ex);
+            }
+
+            _logger.LogWarning(
+                ex,
+                "Permanent error delivering FCM push notification of type {NotificationType} for user {UserId} on platform {Platform}.",
+                message.NotificationType,
+                message.UserId,
+                message.Platform);
+            return PushDeliveryResult.PermanentFailure(ex.Message, ex);
         }
     }
 
@@ -125,7 +153,7 @@ public sealed class FcmPushNotificationSender : IPushNotificationTransport, IPus
         return await _httpClient.SendAsync(request, HttpCompletionOption.ResponseContentRead, cancellationToken);
     }
 
-    private async Task HandleFcmResponseAsync(
+    private async Task<PushDeliveryResult> HandleFcmResponseAsync(
         HttpResponseMessage response,
         PushNotificationMessage message,
         string normalizedToken,
@@ -138,7 +166,7 @@ public sealed class FcmPushNotificationSender : IPushNotificationTransport, IPus
                 message.NotificationType,
                 message.UserId,
                 message.Platform);
-            return;
+            return PushDeliveryResult.Succeeded;
         }
 
         var responseBody = await response.Content.ReadAsStringAsync(cancellationToken);
@@ -156,16 +184,32 @@ public sealed class FcmPushNotificationSender : IPushNotificationTransport, IPus
                 fcmErrorCode);
 
             await PruneStaleTokenSafelyAsync(normalizedToken, message.UserId, cancellationToken);
-            return;
+            return PushDeliveryResult.PermanentFailure(
+                $"FCM permanent token error (HTTP {(int)response.StatusCode}, Status={fcmError?.Status}, Code={fcmErrorCode}).");
+        }
+
+        if (PushNotificationBackgroundService.IsTransientHttpStatusCode(response.StatusCode))
+        {
+            _logger.LogWarning(
+                "FCM push delivery failed with transient HTTP error for user {UserId} on platform {Platform} (Status={StatusCode}, FcmStatus={FcmStatus}, FcmErrorCode={FcmErrorCode}).",
+                message.UserId,
+                message.Platform,
+                (int)response.StatusCode,
+                fcmError?.Status,
+                fcmErrorCode);
+            return PushDeliveryResult.TransientFailure(
+                $"FCM transient HTTP error (HTTP {(int)response.StatusCode}, Status={fcmError?.Status}, Code={fcmErrorCode}).");
         }
 
         _logger.LogWarning(
-            "FCM push delivery failed with transient/non-token error for user {UserId} on platform {Platform} (Status={StatusCode}, FcmStatus={FcmStatus}, FcmErrorCode={FcmErrorCode}).",
+            "FCM push delivery failed with permanent non-token error for user {UserId} on platform {Platform} (Status={StatusCode}, FcmStatus={FcmStatus}, FcmErrorCode={FcmErrorCode}).",
             message.UserId,
             message.Platform,
             (int)response.StatusCode,
             fcmError?.Status,
             fcmErrorCode);
+        return PushDeliveryResult.PermanentFailure(
+            $"FCM permanent error (HTTP {(int)response.StatusCode}, Status={fcmError?.Status}, Code={fcmErrorCode}).");
     }
 
     private async Task PruneStaleTokenSafelyAsync(

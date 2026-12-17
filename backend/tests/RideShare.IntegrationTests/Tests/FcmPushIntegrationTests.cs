@@ -65,6 +65,7 @@ public class FcmPushIntegrationTests : IClassFixture<RideShareWebApplicationFact
         using var factory = _baseFactory.WithWebHostBuilder(builder =>
         {
             builder.UseSetting("PushNotifications:Provider", "Fcm");
+            builder.UseSetting("PushNotifications:MaxRetryAttempts", "0");
             builder.UseSetting("PushNotifications:Fcm:ProjectId", "rideshare-integration-proj");
             builder.UseSetting("PushNotifications:Fcm:ServiceAccountJson", serviceAccountJson);
             builder.ConfigureTestServices(services =>
