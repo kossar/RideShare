@@ -42,6 +42,7 @@ When triggered (manually or on a recurring schedule):
    - Add unit/integration regression tests for every bug fix or security change.
    - Never commit secrets, passwords, API keys, or debug `console.log` statements.
 5. **Run mechanical verification locally BEFORE pushing**:
+   - While iterating, use scoped checks (`.\scripts\verify.ps1 -Scope backend` or `.\scripts\verify.ps1 -Scope web -SkipE2E`) to avoid redundant full-suite runs; run the full required suite once right before code review/PR.
    - Windows: `.\scripts\verify.ps1` (or `-Scope backend` / `-Scope web`)
    - Linux/macOS: `./scripts/verify.sh`
    - Do **not** open a PR if any local check fails. Code exit codes judge pass/fail — a skipped check is never "passed".

@@ -36,7 +36,7 @@ Follow this repeatable loop for `/ticket` (auto-picks the next ready issue) or `
 4. Add unit/integration/component tests covering happy paths, error paths, and authorization boundaries.
 
 ## Step 4: Mechanical Verification (Code Judges)
-Run `.\scripts\verify.ps1` (or `./scripts/verify.sh`) locally.
+While iterating on code changes, use scoped verification (`.\scripts\verify.ps1 -Scope backend` or `.\scripts\verify.ps1 -Scope web -SkipE2E`) to save time and tokens, then run the full `.\scripts\verify.ps1` (or `./scripts/verify.sh`) once right before moving to review.
 - Every required check — including real-browser Playwright E2E smoke tests (`npm run test:e2e`) for web changes — must pass with exit code `0`. A skipped check is never "passed".
 - Fix all build, lint, typecheck, analyzer, contract-drift, unit/integration, and browser E2E failures before moving to review.
 
