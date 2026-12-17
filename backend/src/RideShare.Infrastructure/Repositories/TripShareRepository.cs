@@ -34,12 +34,19 @@ public class TripShareRepository : BaseRepository<TripShare>, ITripShareReposito
         DateTime utcNow,
         CancellationToken cancellationToken = default)
     {
-        var liveLocLatestStartAt = utcNow.Add(LiveDriverLocation.BeforeDepartureWindow);
-        var liveLocEarliestStartAt = utcNow.Subtract(LiveDriverLocation.AfterDepartureGraceWindow);
+        var normalizedUtcNow = DateTime.SpecifyKind(utcNow, DateTimeKind.Utc);
+        var utcNowOffset = new DateTimeOffset(normalizedUtcNow, TimeSpan.Zero);
+        var liveLocLatestStartAt = normalizedUtcNow.Add(LiveDriverLocation.BeforeDepartureWindow);
+        var liveLocEarliestStartAt = normalizedUtcNow.Subtract(LiveDriverLocation.AfterDepartureGraceWindow);
         return ReadOnlyQueryable
             .Where(s => s.Token == token
                         && s.RevokedAtUtc == null
-                        && s.ExpiresAtUtc > utcNow
+                        && s.ExpiresAtUtc > normalizedUtcNow
+                        && s.CreatedByUser != null
+                        && !s.CreatedByUser.IsDeleted
+                        && (!s.CreatedByUser.LockoutEnabled
+                            || s.CreatedByUser.LockoutEnd == null
+                            || s.CreatedByUser.LockoutEnd <= utcNowOffset)
                         && s.Transport != null
                         && !s.Transport.IsDeleted
                         && s.Transport.TransportNeed != null
@@ -48,6 +55,9 @@ public class TripShareRepository : BaseRepository<TripShare>, ITripShareReposito
                         && !s.Transport.TransportOffer.IsDeleted
                         && s.Transport.TransportOffer.User != null
                         && !s.Transport.TransportOffer.User.IsDeleted
+                        && (!s.Transport.TransportOffer.User.LockoutEnabled
+                            || s.Transport.TransportOffer.User.LockoutEnd == null
+                            || s.Transport.TransportOffer.User.LockoutEnd <= utcNowOffset)
                         && (s.Transport.Status == ETransportStatus.Accepted
                             || s.Transport.Status == ETransportStatus.Completed
                             || s.Transport.Status == ETransportStatus.Cancelled
@@ -112,7 +122,7 @@ public class TripShareRepository : BaseRepository<TripShare>, ITripShareReposito
                                && s.Transport.TransportOffer.LiveLongitude != null
                                && s.Transport.TransportOffer.LiveLocationUpdatedAtUtc != null
                                && s.Transport.TransportOffer.LiveLocationExpiresAtUtc != null
-                               && s.Transport.TransportOffer.LiveLocationExpiresAtUtc > utcNow
+                               && s.Transport.TransportOffer.LiveLocationExpiresAtUtc > normalizedUtcNow
                     ? new LiveLocationModel
                     {
                         Latitude = s.Transport.TransportOffer.LiveLatitude.Value,
@@ -182,24 +192,35 @@ public class TripShareRepository : BaseRepository<TripShare>, ITripShareReposito
         DateTime utcNow,
         CancellationToken cancellationToken = default)
     {
+        var normalizedNow = DateTime.SpecifyKind(utcNow, DateTimeKind.Utc);
         if (DbContext.Database.IsRelational())
         {
             return await DbSet
-                .Where(s => !s.IsDeleted && s.CreatedByUserId == userId && s.RevokedAtUtc == null)
+                .Where(s => !s.IsDeleted
+                            && s.RevokedAtUtc == null
+                            && (s.CreatedByUserId == userId
+                                || DbContext.Transports.Any(t =>
+                                    t.Id == s.TransportId
+                                    && ((t.TransportOffer != null && t.TransportOffer.UserId == userId)
+                                        || (t.TransportNeed != null && t.TransportNeed.UserId == userId)))))
                 .ExecuteUpdateAsync(
                     setters => setters
-                        .SetProperty(s => s.RevokedAtUtc, utcNow)
-                        .SetProperty(s => s.ModifiedAt, utcNow),
+                        .SetProperty(s => s.RevokedAtUtc, normalizedNow)
+                        .SetProperty(s => s.ModifiedAt, normalizedNow),
                     cancellationToken);
         }
 
         var items = await Queryable
-            .Where(s => s.CreatedByUserId == userId && s.RevokedAtUtc == null)
+            .Where(s => s.RevokedAtUtc == null
+                        && (s.CreatedByUserId == userId
+                            || (s.Transport != null
+                                && ((s.Transport.TransportOffer != null && s.Transport.TransportOffer.UserId == userId)
+                                    || (s.Transport.TransportNeed != null && s.Transport.TransportNeed.UserId == userId)))))
             .ToListAsync(cancellationToken);
 
         foreach (var item in items)
         {
-            item.RevokedAtUtc = utcNow;
+            item.RevokedAtUtc = normalizedNow;
         }
 
         return items.Count;

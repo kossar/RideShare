@@ -221,6 +221,8 @@ public class AccountRefactoringTests
         uowFail.CommittedCount.Should().Be(0);
         uowFail.RefreshTokenRepo.RevokedAllUsers.Should().BeEmpty();
         uowFail.DeviceRepo.SoftDeletedAllUsers.Should().BeEmpty();
+        uowFail.TripShareRepo.RevokedAllUsers.Should().BeEmpty();
+        uowFail.OfferRepo.ClearedLiveLocationUsers.Should().BeEmpty();
         revokerFail.DisconnectedUsers.Should().BeEmpty();
 
         // Success case: commits and delegates persistence + safe SignalR disconnect to ISessionRevocationService
@@ -251,6 +253,8 @@ public class AccountRefactoringTests
         uowOk.RolledBackCount.Should().Be(0);
         uowOk.RefreshTokenRepo.RevokedAllUsers.Should().ContainSingle().Which.Should().Be((targetId, fixedNow.UtcDateTime));
         uowOk.DeviceRepo.SoftDeletedAllUsers.Should().ContainSingle().Which.Should().Be((targetId, fixedNow.UtcDateTime));
+        uowOk.TripShareRepo.RevokedAllUsers.Should().ContainSingle().Which.Should().Be((targetId, fixedNow.UtcDateTime));
+        uowOk.OfferRepo.ClearedLiveLocationUsers.Should().ContainSingle().Which.Should().Be((targetId, fixedNow.UtcDateTime));
         revocationLogger.WarningMessages.Should().ContainSingle(m => m.Contains(targetId.ToString()));
     }
 
@@ -895,10 +899,15 @@ public class AccountRefactoringTests
     private sealed class RecordingTripShareRepository : ITripShareRepository
     {
         public DateTime? LastExpiredMaxExpiresAtUtc { get; private set; }
+        public List<(Guid UserId, DateTime UtcNow)> RevokedAllUsers { get; } = [];
         public Task<TripShare?> GetActiveByTransportAndUserAsync(Guid transportId, Guid userId, DateTime utcNow, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<PublicTripShareModel?> GetPublicByTokenAsync(string token, DateTime utcNow, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<int> RevokeActiveForTransportAndUserAsync(Guid transportId, Guid userId, DateTime utcNow, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<int> RevokeAllForUserAsync(Guid userId, DateTime utcNow, CancellationToken cancellationToken = default) => Task.FromResult(0);
+        public Task<int> RevokeAllForUserAsync(Guid userId, DateTime utcNow, CancellationToken cancellationToken = default)
+        {
+            RevokedAllUsers.Add((userId, utcNow));
+            return Task.FromResult(1);
+        }
         public Task<int> ExpireActiveForTransportsAsync(IReadOnlyCollection<Guid> transportIds, DateTime maxExpiresAtUtc, CancellationToken cancellationToken = default)
         {
             LastExpiredMaxExpiresAtUtc = maxExpiresAtUtc;
@@ -933,9 +942,15 @@ public class AccountRefactoringTests
 
     private sealed class StubTransportOfferRepository : ITransportOfferRepository
     {
+        public List<(Guid UserId, DateTime UtcNow)> ClearedLiveLocationUsers { get; } = [];
         public Task<IReadOnlyList<TransportOffer>> GetFutureOpenAdsForUserAsync(Guid userId, DateTime utcNow, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<TransportOffer>>([]);
         public Task LockForUpdateAsync(TransportOffer offer, CancellationToken cancellationToken = default) => Task.CompletedTask;
         public void RemoveRange(IEnumerable<TransportOffer> transportOffers) { }
+        public Task<int> ClearLiveLocationForUserAsync(Guid userId, DateTime modifiedAtUtc, CancellationToken cancellationToken = default)
+        {
+            ClearedLiveLocationUsers.Add((userId, modifiedAtUtc));
+            return Task.FromResult(1);
+        }
         public Task<PagedResult<RideShare.Application.DTOs.Ad.TransportAdListModel>> GetPagedActiveAdsAsync(Guid? filterUserId, Guid? viewerUserId, int page, int pageSize, RideShare.Application.DTOs.Ad.AdFilterParams? filter = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<PagedResult<RideShare.Application.DTOs.Ad.TransportAdListModel>> GetPagedActiveAdsAsync(Guid? filterUserId, Guid? viewerUserId, int page, int pageSize, RideShare.Application.DTOs.Ad.AdFilterParams? filter, Guid? excludeUserId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<int> CountActiveAdsAsync(Guid? filterUserId, Guid? viewerUserId, RideShare.Application.DTOs.Ad.AdFilterParams? filter = null, Guid? excludeUserId = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();

@@ -1860,6 +1860,60 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
         return offersToClear.Count;
     }
 
+    public async Task<int> ClearLiveLocationForUserAsync(
+        Guid userId,
+        DateTime modifiedAtUtc,
+        CancellationToken cancellationToken = default)
+    {
+        if (userId == Guid.Empty)
+        {
+            return 0;
+        }
+
+        var normalizedNow = DateTime.SpecifyKind(modifiedAtUtc, DateTimeKind.Utc);
+        if (DbContext.Database.IsRelational())
+        {
+            return await DbSet
+                .Where(o => o.UserId == userId
+                            && !o.IsDeleted
+                            && (o.LiveLatitude != null
+                                || o.LiveLongitude != null
+                                || o.LiveHeading != null
+                                || o.LiveLocationUpdatedAtUtc != null
+                                || o.LiveLocationExpiresAtUtc != null))
+                .ExecuteUpdateAsync(
+                    setters => setters
+                        .SetProperty(o => o.LiveLatitude, (double?)null)
+                        .SetProperty(o => o.LiveLongitude, (double?)null)
+                        .SetProperty(o => o.LiveHeading, (double?)null)
+                        .SetProperty(o => o.LiveLocationUpdatedAtUtc, (DateTime?)null)
+                        .SetProperty(o => o.LiveLocationExpiresAtUtc, (DateTime?)null)
+                        .SetProperty(o => o.ModifiedAt, normalizedNow),
+                    cancellationToken);
+        }
+
+        var offersToClear = await Queryable
+            .Where(o => o.UserId == userId
+                        && (o.LiveLatitude != null
+                            || o.LiveLongitude != null
+                            || o.LiveHeading != null
+                            || o.LiveLocationUpdatedAtUtc != null
+                            || o.LiveLocationExpiresAtUtc != null))
+            .ToListAsync(cancellationToken);
+
+        foreach (var offer in offersToClear)
+        {
+            offer.ClearLiveLocation();
+        }
+
+        if (offersToClear.Count > 0)
+        {
+            await DbContext.SaveChangesAsync(cancellationToken);
+        }
+
+        return offersToClear.Count;
+    }
+
     public async Task<int> ClearExpiredLiveLocationsAsync(
         DateTime utcNow,
         CancellationToken cancellationToken = default)
