@@ -112,7 +112,8 @@ public sealed class AccountProfileService : IAccountProfileService
             sanitizedBio,
             chattiness,
             musicPreference,
-            spokenLanguages);
+            spokenLanguages,
+            dto.CurrentPassword);
 
         var txResult = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
         {

@@ -191,7 +191,7 @@ public class AccountController : ControllerBase
     }
 
     /// <summary>
-    /// Updates the authenticated user's profile and returns a refreshed JWT when the email changes.
+    /// Updates the authenticated user's profile. Changing the email address requires the current password and returns a refreshed JWT.
     /// </summary>
     [HttpPut]
     [ActionName("Profile")]

@@ -584,7 +584,8 @@ public class AccountServiceTests
         {
             FirstName = "New",
             LastName = "Name",
-            Email = "taken@rideshare.ee"
+            Email = "taken@rideshare.ee",
+            CurrentPassword = "Password1!"
         });
         duplicateResult.Outcome.Should().Be(ServiceOutcome.BadRequest);
         duplicateResult.Errors.Should().ContainSingle().Which.Should().Be("Email address is already in use.");
@@ -615,6 +616,7 @@ public class AccountServiceTests
                 FirstName = "Updated",
                 LastName = "User",
                 Email = " updated@rideshare.ee ",
+                CurrentPassword = "Password1!",
                 PhoneNumber = "+372 5551 2345"
             },
             userAgent: "Mozilla/5.0 (Windows NT 10.0) Chrome/130.0.0.0");
@@ -662,7 +664,8 @@ public class AccountServiceTests
             {
                 FirstName = "Test",
                 LastName = "User",
-                Email = "updated1@rideshare.ee"
+                Email = "updated1@rideshare.ee",
+                CurrentPassword = "Password1!"
             },
             userAgent: "Dart/3.5 (dart:io)",
             currentSessionId: familyId);
@@ -682,6 +685,7 @@ public class AccountServiceTests
                 FirstName = "Test",
                 LastName = "User",
                 Email = "updated2@rideshare.ee",
+                CurrentPassword = "Password1!",
                 DeviceName = "  Ott's Pixel 9  "
             },
             userAgent: "Dart/3.5 (dart:io)",
@@ -689,6 +693,46 @@ public class AccountServiceTests
 
         explicitResult.Outcome.Should().Be(ServiceOutcome.Success);
         harness.UnitOfWork.RefreshTokenRepo.Tokens.Last().DeviceName.Should().Be("Ott's Pixel 9");
+    }
+
+    [Fact]
+    public async Task UpdateProfileAsync_RejectsEmailChange_WhenCurrentPasswordMissingOrInvalid()
+    {
+        var user = CreateUser("owner@rideshare.ee", firstName: "Owner", lastName: "User");
+        user.EmailConfirmed = true;
+        var initialStamp = "stamp-owner";
+        user.SecurityStamp = initialStamp;
+        var harness = CreateHarness(user);
+
+        var missingResult = await harness.ProfileService.UpdateProfileAsync(user.Id, new UpdateProfileRequest
+        {
+            FirstName = "Attacker",
+            LastName = "User",
+            Email = "attacker@rideshare.ee"
+        });
+        missingResult.Outcome.Should().Be(ServiceOutcome.BadRequest);
+        missingResult.ErrorCode.Should().Be(ApiErrorCodes.ValidationFailed);
+        user.Email.Should().Be("owner@rideshare.ee");
+        user.SecurityStamp.Should().Be(initialStamp);
+        harness.UnitOfWork.RefreshTokenRepo.RevokedAllUsers.Should().BeEmpty();
+        harness.RealtimeRevoker.DisconnectedUsers.Should().BeEmpty();
+        harness.EmailSender.SentMessages.Should().BeEmpty();
+
+        harness.UserManager.CheckPasswordResultOverride = false;
+        var invalidResult = await harness.ProfileService.UpdateProfileAsync(user.Id, new UpdateProfileRequest
+        {
+            FirstName = "Attacker",
+            LastName = "User",
+            Email = "attacker@rideshare.ee",
+            CurrentPassword = "WrongPassword1!"
+        });
+        invalidResult.Outcome.Should().Be(ServiceOutcome.BadRequest);
+        invalidResult.ErrorCode.Should().Be(ApiErrorCodes.InvalidCredentials);
+        user.Email.Should().Be("owner@rideshare.ee");
+        user.SecurityStamp.Should().Be(initialStamp);
+        harness.UnitOfWork.RefreshTokenRepo.RevokedAllUsers.Should().BeEmpty();
+        harness.RealtimeRevoker.DisconnectedUsers.Should().BeEmpty();
+        harness.EmailSender.SentMessages.Should().BeEmpty();
     }
 
     [Fact]
@@ -1087,7 +1131,8 @@ public class AccountServiceTests
         {
             FirstName = "Changed",
             LastName = "User",
-            Email = "changed@rideshare.ee"
+            Email = "changed@rideshare.ee",
+            CurrentPassword = "Password1!"
         });
 
         updateFail.Outcome.Should().Be(ServiceOutcome.BadRequest);
@@ -1556,6 +1601,7 @@ public class AccountServiceTests
         public IdentityResult SetUserNameResultOverride { get; set; } = IdentityResult.Success;
         public IdentityResult UpdateSecurityStampResultOverride { get; set; } = IdentityResult.Success;
         public IdentityResult ChangePasswordResultOverride { get; set; } = IdentityResult.Success;
+        public bool CheckPasswordResultOverride { get; set; } = true;
         public IdentityResult ConfirmEmailResultOverride { get; set; } = IdentityResult.Success;
         public IdentityResult ResetPasswordResultOverride { get; set; } = IdentityResult.Success;
         public string EmailConfirmationToken { get; set; } = "email-token";
@@ -1652,6 +1698,9 @@ public class AccountServiceTests
             user.SecurityStamp = Guid.NewGuid().ToString("N");
             return Task.FromResult(IdentityResult.Success);
         }
+
+        public override Task<bool> CheckPasswordAsync(User user, string password) =>
+            Task.FromResult(CheckPasswordResultOverride);
 
         public override Task<IdentityResult> ChangePasswordAsync(User user, string currentPassword, string newPassword)
         {

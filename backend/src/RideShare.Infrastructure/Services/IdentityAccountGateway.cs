@@ -110,6 +110,22 @@ public sealed class IdentityAccountGateway : IIdentityAccountGateway
         var emailChanged = !string.Equals(appUser.Email, input.Email, StringComparison.OrdinalIgnoreCase);
         if (emailChanged)
         {
+            if (string.IsNullOrWhiteSpace(input.CurrentPassword))
+            {
+                return ServiceResult.BadRequest<UpdateIdentityProfileOutcome>(
+                    "Current password is required to change your email address.",
+                    ApiErrorCode.ValidationFailed);
+            }
+
+            var passwordValid = await _userManager.CheckPasswordAsync(appUser, input.CurrentPassword);
+            if (!passwordValid)
+            {
+                _logger.LogWarning("Email change rejected due to invalid current password for user {UserId}", appUser.Id);
+                return ServiceResult.BadRequest<UpdateIdentityProfileOutcome>(
+                    "Incorrect current password.",
+                    ApiErrorCode.InvalidCredentials);
+            }
+
             var existingWithEmail = await _userManager.FindByEmailAsync(input.Email);
             if (existingWithEmail != null && existingWithEmail.Id != appUser.Id)
             {

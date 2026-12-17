@@ -227,6 +227,7 @@ public partial class EmailVerificationTests : IClassFixture<RideShareWebApplicat
             FirstName = "Kadri",
             LastName = "Kask",
             Email = updatedEmail,
+            CurrentPassword = "Password1!",
             PhoneNumber = "+372 5111 2222"
         });
         updateResp.StatusCode.Should().Be(HttpStatusCode.OK);
@@ -443,6 +444,7 @@ public partial class EmailVerificationTests : IClassFixture<RideShareWebApplicat
             FirstName = "Kalle",
             LastName = "Kask",
             Email = nextEmailB,
+            CurrentPassword = "Password1!",
             PhoneNumber = "+372 5222 0002"
         });
         profileBUpdate.StatusCode.Should().Be(HttpStatusCode.OK);
@@ -617,7 +619,8 @@ public partial class EmailVerificationTests : IClassFixture<RideShareWebApplicat
             {
                 FirstName = "Rate",
                 LastName = "Limited",
-                Email = nextEmail
+                Email = nextEmail,
+                CurrentPassword = "Password1!"
             });
             okResp.StatusCode.Should().Be(HttpStatusCode.OK);
             var updatedProfile = await okResp.Content.ReadFromJsonAsync<UserProfile>();
@@ -634,7 +637,8 @@ public partial class EmailVerificationTests : IClassFixture<RideShareWebApplicat
         {
             FirstName = "Rate",
             LastName = "Limited",
-            Email = blockedEmail
+            Email = blockedEmail,
+            CurrentPassword = "Password1!"
         });
 
         limitedResp.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
