@@ -3754,4 +3754,278 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
             matchCAfter.Status.Should().Be(ETransportStatus.Cancelled);
         }
     }
+
+    [Fact]
+    public async Task UserBlockService_BlockUserAsync_SerializesAgainstConcurrentAcceptAndMatchRequestsWithoutDeadlock()
+    {
+        // Sub-case A: Deterministic lock-order check on PostgreSQL + AcceptAsync vs BlockUserAsync race
+        var driverAEmail = $"blk_race_drvA_{Guid.NewGuid():N}@test.com";
+        var passengerAEmail = $"blk_race_pasA_{Guid.NewGuid():N}@test.com";
+        var driverA = await CreateAuthenticatedClientAsync(driverAEmail);
+        var passengerA = await CreateAuthenticatedClientAsync(passengerAEmail);
+        var driverAId = await GetUserIdByEmailAsync(driverAEmail);
+        var passengerAId = await GetUserIdByEmailAsync(passengerAEmail);
+
+        var offerA = await (await driverA.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 10" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Riia 10" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "577AA1" },
+            AvailableSeatCount = 2,
+            Price = 15m,
+            AcceptedPaymentMethods = ["Cash"],
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(3)
+        })).Content.ReadFromJsonAsync<TransportOfferModel>();
+
+        var matchA = await (await passengerA.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offerA!.Id}", new RequestForOfferRequest
+        {
+            PersonCount = 1,
+            Price = 15m
+        })).Content.ReadFromJsonAsync<TransportMatchModel>();
+
+        if (IsPostgres())
+        {
+            // Deterministic deadlock check: hold TransportOffer + Transports FOR UPDATE in tx1 (like AcceptAsync),
+            // start BlockUserAsync in tx2 (commits UserBlock in tx1 while holding User, then waits on Transports in tx2),
+            // then acquire User FOR UPDATE in tx1 — would 40P01 deadlock if BlockUserAsync held User while locking Transports.
+            using (var scope1 = _factory.Services.CreateScope())
+            using (var scope2 = _factory.Services.CreateScope())
+            {
+                var db1 = scope1.ServiceProvider.GetRequiredService<AppDbContext>();
+                var blockService2 = scope2.ServiceProvider.GetRequiredService<IUserBlockService>();
+
+                await using var tx1 = await db1.Database.BeginTransactionAsync();
+                await db1.Database.ExecuteSqlInterpolatedAsync(
+                    $"SELECT 1 FROM \"TransportOffer\" WHERE \"Id\" = {offerA.Id} FOR UPDATE");
+                await db1.Database.ExecuteSqlInterpolatedAsync(
+                    $"SELECT 1 FROM \"Transports\" WHERE \"Id\" = {matchA!.Id} FOR UPDATE");
+
+                var blockTask = Task.Run(() => blockService2.BlockUserAsync(
+                    passengerAId,
+                    new CreateUserBlockRequest { BlockedUserId = driverAId }));
+                await WaitForPostgresLockWaiterAsync(db1, blockTask);
+
+                // Acquiring User FOR UPDATE while holding Transports must not deadlock against BlockUserAsync.
+                await db1.Database.ExecuteSqlInterpolatedAsync(
+                    $"SELECT 1 FROM \"User\" WHERE \"Id\" = {driverAId} FOR UPDATE");
+                var blockVisibleToTx1 = await db1.UserBlocks.AsNoTracking()
+                    .AnyAsync(b => !b.IsDeleted && b.BlockerId == passengerAId && b.BlockedUserId == driverAId);
+                blockVisibleToTx1.Should().BeTrue();
+                await tx1.RollbackAsync();
+
+                var blockResult = await blockTask;
+                blockResult.Outcome.Should().Be(ServiceOutcome.Success);
+                blockResult.Data!.HasUpcomingAcceptedRide.Should().BeFalse();
+            }
+
+            using (var verifyScope = _factory.Services.CreateScope())
+            {
+                var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var matchAAfter = await verifyDb.Transports.AsNoTracking().SingleAsync(t => t.Id == matchA!.Id);
+                matchAAfter.Status.Should().Be(ETransportStatus.Cancelled);
+            }
+        }
+        else
+        {
+            var blockResp = await passengerA.PostAsJsonAsync("api/v1/Account/Blocks", new CreateUserBlockRequest { BlockedUserId = driverAId });
+            blockResp.StatusCode.Should().Be(HttpStatusCode.Created);
+            (await blockResp.Content.ReadFromJsonAsync<BlockedUserModel>())!.HasUpcomingAcceptedRide.Should().BeFalse();
+            (await driverA.PostAsync($"api/v1/Transports/{matchA!.Id}/accept", null)).StatusCode.Should().BeOneOf(HttpStatusCode.Forbidden, HttpStatusCode.Conflict);
+        }
+
+        // Sub-case B: Live concurrent BlockUserAsync vs AcceptAsync
+        var driverBEmail = $"blk_race_drvB_{Guid.NewGuid():N}@test.com";
+        var passengerBEmail = $"blk_race_pasB_{Guid.NewGuid():N}@test.com";
+        var driverB = await CreateAuthenticatedClientAsync(driverBEmail);
+        var passengerB = await CreateAuthenticatedClientAsync(passengerBEmail);
+        var driverBId = await GetUserIdByEmailAsync(driverBEmail);
+
+        var offerB = await (await driverB.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 11" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Riia 11" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "577BB1" },
+            AvailableSeatCount = 2,
+            Price = 15m,
+            AcceptedPaymentMethods = ["Cash"],
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(3)
+        })).Content.ReadFromJsonAsync<TransportOfferModel>();
+
+        var matchB = await (await passengerB.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offerB!.Id}", new RequestForOfferRequest
+        {
+            PersonCount = 1,
+            Price = 15m
+        })).Content.ReadFromJsonAsync<TransportMatchModel>();
+
+        BlockedUserModel blockedB;
+        if (IsPostgres())
+        {
+            var responses = await Task.WhenAll(
+                passengerB.PostAsJsonAsync("api/v1/Account/Blocks", new CreateUserBlockRequest { BlockedUserId = driverBId }),
+                driverB.PostAsync($"api/v1/Transports/{matchB!.Id}/accept", null));
+
+            responses[0].StatusCode.Should().Be(HttpStatusCode.Created);
+            responses[1].StatusCode.Should().BeOneOf(HttpStatusCode.OK, HttpStatusCode.Forbidden, HttpStatusCode.Conflict);
+            blockedB = (await responses[0].Content.ReadFromJsonAsync<BlockedUserModel>())!;
+        }
+        else
+        {
+            (await driverB.PostAsync($"api/v1/Transports/{matchB!.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+            var blockResp = await passengerB.PostAsJsonAsync("api/v1/Account/Blocks", new CreateUserBlockRequest { BlockedUserId = driverBId });
+            blockResp.StatusCode.Should().Be(HttpStatusCode.Created);
+            blockedB = (await blockResp.Content.ReadFromJsonAsync<BlockedUserModel>())!;
+        }
+
+        using (var verifyScope = _factory.Services.CreateScope())
+        {
+            var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var matchBAfter = await verifyDb.Transports.AsNoTracking().SingleAsync(t => t.Id == matchB!.Id);
+            matchBAfter.Status.Should().NotBe(ETransportStatus.Submitted);
+            if (matchBAfter.Status == ETransportStatus.Accepted)
+            {
+                blockedB.HasUpcomingAcceptedRide.Should().BeTrue();
+            }
+            else
+            {
+                matchBAfter.Status.Should().Be(ETransportStatus.Cancelled);
+                blockedB.HasUpcomingAcceptedRide.Should().BeFalse();
+            }
+        }
+
+        // Sub-case C: Live concurrent BlockUserAsync vs RequestForOfferAsync (standard + Instant-Book)
+        var driverCEmail = $"blk_race_drvC_{Guid.NewGuid():N}@test.com";
+        var passengerCEmail = $"blk_race_pasC_{Guid.NewGuid():N}@test.com";
+        var driverC = await CreateAuthenticatedClientAsync(driverCEmail);
+        var passengerC = await CreateAuthenticatedClientAsync(passengerCEmail);
+        var driverCId = await GetUserIdByEmailAsync(driverCEmail);
+
+        var offerC = await (await driverC.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 12" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Riia 12" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Audi", Model = "A4", Number = "577CC1" },
+            AvailableSeatCount = 2,
+            Price = 15m,
+            AcceptedPaymentMethods = ["Cash"],
+            IsAd = true,
+            InstantBookEnabled = true,
+            StartAt = DateTime.UtcNow.AddDays(3)
+        })).Content.ReadFromJsonAsync<TransportOfferModel>();
+
+        BlockedUserModel blockedC;
+        if (IsPostgres())
+        {
+            var responses = await Task.WhenAll(
+                passengerC.PostAsJsonAsync("api/v1/Account/Blocks", new CreateUserBlockRequest { BlockedUserId = driverCId }),
+                passengerC.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offerC!.Id}", new RequestForOfferRequest
+                {
+                    PersonCount = 1,
+                    Price = 15m
+                }));
+
+            responses[0].StatusCode.Should().Be(HttpStatusCode.Created);
+            responses[1].StatusCode.Should().BeOneOf(HttpStatusCode.Created, HttpStatusCode.OK, HttpStatusCode.Forbidden);
+            blockedC = (await responses[0].Content.ReadFromJsonAsync<BlockedUserModel>())!;
+        }
+        else
+        {
+            var blockResp = await passengerC.PostAsJsonAsync("api/v1/Account/Blocks", new CreateUserBlockRequest { BlockedUserId = driverCId });
+            blockResp.StatusCode.Should().Be(HttpStatusCode.Created);
+            blockedC = (await blockResp.Content.ReadFromJsonAsync<BlockedUserModel>())!;
+            (await passengerC.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offerC!.Id}", new RequestForOfferRequest
+            {
+                PersonCount = 1,
+                Price = 15m
+            })).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        }
+
+        using (var verifyScope = _factory.Services.CreateScope())
+        {
+            var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var submittedCount = await verifyDb.Transports.AsNoTracking()
+                .CountAsync(t => t.TransportOfferId == offerC!.Id && t.Status == ETransportStatus.Submitted);
+            submittedCount.Should().Be(0);
+            var acceptedCount = await verifyDb.Transports.AsNoTracking()
+                .CountAsync(t => t.TransportOfferId == offerC!.Id && t.Status == ETransportStatus.Accepted);
+            blockedC.HasUpcomingAcceptedRide.Should().Be(acceptedCount > 0);
+        }
+
+        // Sub-case D: Live concurrent BlockUserAsync vs OfferForNeedAsync and JoinWaitlistAsync
+        var ownerDEmail = $"blk_race_ownD_{Guid.NewGuid():N}@test.com";
+        var otherDEmail = $"blk_race_othD_{Guid.NewGuid():N}@test.com";
+        var fillerDEmail = $"blk_race_filD_{Guid.NewGuid():N}@test.com";
+        var ownerD = await CreateAuthenticatedClientAsync(ownerDEmail);
+        var otherD = await CreateAuthenticatedClientAsync(otherDEmail);
+        var fillerD = await CreateAuthenticatedClientAsync(fillerDEmail);
+        var ownerDId = await GetUserIdByEmailAsync(ownerDEmail);
+
+        var needD = await (await ownerD.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 13" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Parnu", Address = "Ranna 13" },
+            PersonCount = 1,
+            Price = 12m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(4)
+        })).Content.ReadFromJsonAsync<TransportNeedModel>();
+
+        var fullOfferD = await (await ownerD.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 14" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Narva", Address = "Peetri 14" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Toyota", Model = "Corolla", Number = "577DD1" },
+            AvailableSeatCount = 1,
+            Price = 14m,
+            AcceptedPaymentMethods = ["Cash"],
+            IsAd = true,
+            InstantBookEnabled = true,
+            StartAt = DateTime.UtcNow.AddDays(5)
+        })).Content.ReadFromJsonAsync<TransportOfferModel>();
+
+        // Fill the single seat so waitlist is open
+        (await fillerD.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{fullOfferD!.Id}", new RequestForOfferRequest
+        {
+            PersonCount = 1,
+            Price = 14m
+        })).StatusCode.Should().BeOneOf(HttpStatusCode.Created, HttpStatusCode.OK);
+
+        if (IsPostgres())
+        {
+            var responses = await Task.WhenAll(
+                otherD.PostAsJsonAsync("api/v1/Account/Blocks", new CreateUserBlockRequest { BlockedUserId = ownerDId }),
+                otherD.PostAsJsonAsync($"api/v1/Transports/offer-for-need/{needD!.Id}", new OfferForNeedRequest
+                {
+                    AvailableSeatCount = 3,
+                    Price = 12m,
+                    Vehicle = new CreateUpdateVehicleModel { Make = "Ford", Model = "Focus", Number = "577DD2" }
+                }),
+                otherD.PostAsJsonAsync($"api/v1/TransportOffers/{fullOfferD.Id}/waitlist", new JoinOfferWaitlistRequest
+                {
+                    RequestedSeats = 1
+                }));
+
+            responses[0].StatusCode.Should().Be(HttpStatusCode.Created);
+            responses[1].StatusCode.Should().BeOneOf(HttpStatusCode.Created, HttpStatusCode.OK, HttpStatusCode.Forbidden);
+            responses[2].StatusCode.Should().BeOneOf(HttpStatusCode.Created, HttpStatusCode.OK, HttpStatusCode.Forbidden);
+        }
+        else
+        {
+            (await otherD.PostAsJsonAsync("api/v1/Account/Blocks", new CreateUserBlockRequest { BlockedUserId = ownerDId }))
+                .StatusCode.Should().Be(HttpStatusCode.Created);
+        }
+
+        using (var verifyScope = _factory.Services.CreateScope())
+        {
+            var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var submittedForNeed = await verifyDb.Transports.AsNoTracking()
+                .CountAsync(t => t.TransportNeedId == needD!.Id && t.Status == ETransportStatus.Submitted);
+            submittedForNeed.Should().Be(0);
+
+            var activeWaitlistCount = await verifyDb.OfferWaitlistEntries.AsNoTracking()
+                .CountAsync(w => w.TransportOfferId == fullOfferD.Id && !w.IsDeleted && w.NotifiedAt == null);
+            activeWaitlistCount.Should().Be(0);
+        }
+    }
 }

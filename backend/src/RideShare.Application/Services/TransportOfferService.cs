@@ -1304,6 +1304,21 @@ public class TransportOfferService : ITransportOfferService
                         "Seats are currently available on this ride offer. Please submit a seat request directly.");
                 }
 
+                await _unitOfWork.Users.LockUsersForUpdateAsync(
+                    RideMatchHelper.GetOrderedParticipantIds(offer.UserId, userId),
+                    ct);
+
+                var postLockBlockFailure = await _userBlockPolicy.EnsureNotBlockedAsync<OfferWaitlistEntryModel>(
+                    userId,
+                    offer.UserId,
+                    "You cannot access this waitlist because this user has blocked you.",
+                    "You cannot access the waitlist for a user you have blocked.",
+                    ct);
+                if (postLockBlockFailure != null)
+                {
+                    return postLockBlockFailure;
+                }
+
                 var entry = OfferWaitlistEntry.Create(offer.Id, userId, requestedSeats);
                 _unitOfWork.OfferWaitlists.Add(entry);
                 await _unitOfWork.SaveChangesAsync(ct);
