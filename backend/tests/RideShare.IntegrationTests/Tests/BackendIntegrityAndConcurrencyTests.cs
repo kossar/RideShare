@@ -4436,4 +4436,321 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
             persistedOffer.StartLocation.Address.Should().Be("Original Street 1");
         }
     }
+
+    [Fact]
+    public async Task AuthSessionIssuance_SerializedWithCredentialChangesAndLockout_LeavesNoStaleActiveRefreshTokens()
+    {
+        const string initialPassword = "Password1!";
+        const string changedPassword = "Password2!";
+        const string resetPassword = "Password3!";
+
+        async Task<(Guid UserId, string Email, JwtResponse Session)> RegisterUserAsync(string prefix)
+        {
+            var email = $"{prefix}_{Guid.NewGuid():N}@test.com";
+            var client = _factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+            var resp = await client.PostAsJsonAsync("api/v1/Account/Register", new Register
+            {
+                Email = email,
+                Password = initialPassword,
+                PasswordConfirmation = initialPassword,
+                FirstName = "Auth",
+                LastName = "Race"
+            });
+            resp.StatusCode.Should().Be(HttpStatusCode.OK);
+            var jwt = (await resp.Content.ReadFromJsonAsync<JwtResponse>())!;
+            return (jwt.UserId, email, jwt);
+        }
+
+        async Task<List<RefreshToken>> GetActiveTokensAsync(Guid userId)
+        {
+            using var scope = _factory.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            return await db.RefreshTokens
+                .AsNoTracking()
+                .Where(t => t.UserId == userId && !t.IsDeleted && t.RevokedAt == null)
+                .ToListAsync();
+        }
+
+        string HashToken(string rawToken)
+        {
+            using var scope = _factory.Services.CreateScope();
+            return scope.ServiceProvider.GetRequiredService<IJwtTokenService>().HashRefreshToken(rawToken);
+        }
+
+        var useConcurrentExecution = IsPostgres();
+
+        // 1. Concurrent RefreshAsync + LoginAsync vs ChangePasswordAsync
+        {
+            var (userId, email, initialSession) = await RegisterUserAsync("race_chgpwd");
+            Task<ServiceResult<JwtResponse>> RunRefreshAsync() => Task.Run(async () =>
+            {
+                using var scope = _factory.Services.CreateScope();
+                var auth = scope.ServiceProvider.GetRequiredService<IAuthService>();
+                return await auth.RefreshAsync(new RefreshTokenRequest { RefreshToken = initialSession.RefreshToken! });
+            });
+            Task<ServiceResult<JwtResponse>> RunLoginAsync() => Task.Run(async () =>
+            {
+                using var scope = _factory.Services.CreateScope();
+                var auth = scope.ServiceProvider.GetRequiredService<IAuthService>();
+                return await auth.LoginAsync(new Login { Email = email, Password = initialPassword });
+            });
+            Task<ServiceResult<JwtResponse>> RunChangePwdAsync() => Task.Run(async () =>
+            {
+                using var scope = _factory.Services.CreateScope();
+                var profile = scope.ServiceProvider.GetRequiredService<IAccountProfileService>();
+                return await profile.ChangePasswordAsync(userId, new ChangePasswordRequest
+                {
+                    CurrentPassword = initialPassword,
+                    NewPassword = changedPassword,
+                    ConfirmNewPassword = changedPassword
+                });
+            });
+
+            ServiceResult<JwtResponse> changePwdResult;
+            if (useConcurrentExecution)
+            {
+                var refreshTask = RunRefreshAsync();
+                var loginTask = RunLoginAsync();
+                var changePwdTask = RunChangePwdAsync();
+                await Task.WhenAll(refreshTask, loginTask, changePwdTask);
+                changePwdResult = await changePwdTask;
+            }
+            else
+            {
+                changePwdResult = await RunChangePwdAsync();
+                (await RunRefreshAsync()).Outcome.Should().Be(ServiceOutcome.Unauthorized);
+                (await RunLoginAsync()).Outcome.Should().Be(ServiceOutcome.Unauthorized);
+            }
+
+            changePwdResult.IsSuccess.Should().BeTrue();
+            var expectedHash = HashToken(changePwdResult.Data!.RefreshToken!);
+            var activeTokens = await GetActiveTokensAsync(userId);
+            activeTokens.Should().ContainSingle("only the replacement token from ChangePasswordAsync may remain active");
+            activeTokens[0].TokenHash.Should().Be(expectedHash);
+        }
+
+        // 2. Concurrent RefreshAsync + LoginAsync vs ResetPasswordAsync
+        {
+            var (userId, email, initialSession) = await RegisterUserAsync("race_resetpwd");
+            string resetToken;
+            using (var scope = _factory.Services.CreateScope())
+            {
+                var gateway = scope.ServiceProvider.GetRequiredService<IIdentityAccountGateway>();
+                resetToken = (await gateway.GeneratePasswordResetTokenAsync(userId))!;
+            }
+
+            Task<ServiceResult<JwtResponse>> RunRefreshAsync() => Task.Run(async () =>
+            {
+                using var scope = _factory.Services.CreateScope();
+                var auth = scope.ServiceProvider.GetRequiredService<IAuthService>();
+                return await auth.RefreshAsync(new RefreshTokenRequest { RefreshToken = initialSession.RefreshToken! });
+            });
+            Task<ServiceResult<JwtResponse>> RunLoginAsync() => Task.Run(async () =>
+            {
+                using var scope = _factory.Services.CreateScope();
+                var auth = scope.ServiceProvider.GetRequiredService<IAuthService>();
+                return await auth.LoginAsync(new Login { Email = email, Password = initialPassword });
+            });
+            Task<ServiceResult<Message>> RunResetPwdAsync() => Task.Run(async () =>
+            {
+                using var scope = _factory.Services.CreateScope();
+                var auth = scope.ServiceProvider.GetRequiredService<IAuthService>();
+                return await auth.ResetPasswordAsync(new ResetPasswordRequest
+                {
+                    Email = email,
+                    Token = resetToken,
+                    NewPassword = resetPassword,
+                    ConfirmNewPassword = resetPassword
+                });
+            });
+
+            ServiceResult<Message> resetPwdResult;
+            if (useConcurrentExecution)
+            {
+                var refreshTask = RunRefreshAsync();
+                var loginTask = RunLoginAsync();
+                var resetPwdTask = RunResetPwdAsync();
+                await Task.WhenAll(refreshTask, loginTask, resetPwdTask);
+                resetPwdResult = await resetPwdTask;
+            }
+            else
+            {
+                resetPwdResult = await RunResetPwdAsync();
+                (await RunRefreshAsync()).Outcome.Should().Be(ServiceOutcome.Unauthorized);
+                (await RunLoginAsync()).Outcome.Should().Be(ServiceOutcome.Unauthorized);
+            }
+
+            resetPwdResult.IsSuccess.Should().BeTrue();
+            var activeTokens = await GetActiveTokensAsync(userId);
+            activeTokens.Should().BeEmpty("ResetPasswordAsync must leave zero active refresh tokens");
+        }
+
+        // 3. Concurrent RefreshAsync + LoginAsync vs email-changing UpdateProfileAsync
+        {
+            var (userId, email, initialSession) = await RegisterUserAsync("race_email");
+            var newEmail = $"race_email_new_{Guid.NewGuid():N}@test.com";
+
+            Task<ServiceResult<JwtResponse>> RunRefreshAsync() => Task.Run(async () =>
+            {
+                using var scope = _factory.Services.CreateScope();
+                var auth = scope.ServiceProvider.GetRequiredService<IAuthService>();
+                return await auth.RefreshAsync(new RefreshTokenRequest { RefreshToken = initialSession.RefreshToken! });
+            });
+            Task<ServiceResult<JwtResponse>> RunLoginAsync() => Task.Run(async () =>
+            {
+                using var scope = _factory.Services.CreateScope();
+                var auth = scope.ServiceProvider.GetRequiredService<IAuthService>();
+                return await auth.LoginAsync(new Login { Email = email, Password = initialPassword });
+            });
+            Task<ServiceResult<UserProfile>> RunUpdateEmailAsync() => Task.Run(async () =>
+            {
+                using var scope = _factory.Services.CreateScope();
+                var profile = scope.ServiceProvider.GetRequiredService<IAccountProfileService>();
+                return await profile.UpdateProfileAsync(userId, new UpdateProfileRequest
+                {
+                    FirstName = "Auth",
+                    LastName = "Race",
+                    Email = newEmail,
+                    CurrentPassword = initialPassword
+                });
+            });
+
+            ServiceResult<UserProfile> updateResult;
+            if (useConcurrentExecution)
+            {
+                var refreshTask = RunRefreshAsync();
+                var loginTask = RunLoginAsync();
+                var updateEmailTask = RunUpdateEmailAsync();
+                await Task.WhenAll(refreshTask, loginTask, updateEmailTask);
+                updateResult = await updateEmailTask;
+            }
+            else
+            {
+                updateResult = await RunUpdateEmailAsync();
+                (await RunRefreshAsync()).Outcome.Should().Be(ServiceOutcome.Unauthorized);
+                (await RunLoginAsync()).Outcome.Should().Be(ServiceOutcome.Unauthorized);
+            }
+
+            updateResult.IsSuccess.Should().BeTrue();
+            updateResult.Data!.JwtResponse.Should().NotBeNull();
+
+            var expectedHash = HashToken(updateResult.Data.JwtResponse!.RefreshToken!);
+            var activeTokens = await GetActiveTokensAsync(userId);
+            activeTokens.Should().ContainSingle("only the replacement token from email-changing UpdateProfileAsync may remain active");
+            activeTokens[0].TokenHash.Should().Be(expectedHash);
+        }
+
+        // 4. Concurrent RefreshAsync + LoginAsync vs ModerationService.LockUserAsync
+        {
+            var (userId, email, initialSession) = await RegisterUserAsync("race_lock");
+            var (adminId, _, _) = await RegisterUserAsync("race_admin");
+
+            Task<ServiceResult<JwtResponse>> RunRefreshAsync() => Task.Run(async () =>
+            {
+                using var scope = _factory.Services.CreateScope();
+                var auth = scope.ServiceProvider.GetRequiredService<IAuthService>();
+                return await auth.RefreshAsync(new RefreshTokenRequest { RefreshToken = initialSession.RefreshToken! });
+            });
+            Task<ServiceResult<JwtResponse>> RunLoginAsync() => Task.Run(async () =>
+            {
+                using var scope = _factory.Services.CreateScope();
+                var auth = scope.ServiceProvider.GetRequiredService<IAuthService>();
+                return await auth.LoginAsync(new Login { Email = email, Password = initialPassword });
+            });
+            Task<ServiceResult<AdminUserModel>> RunLockUserAsync() => Task.Run(async () =>
+            {
+                using var scope = _factory.Services.CreateScope();
+                var moderation = scope.ServiceProvider.GetRequiredService<IModerationService>();
+                return await moderation.LockUserAsync(userId, adminId);
+            });
+
+            ServiceResult<AdminUserModel> lockResult;
+            if (useConcurrentExecution)
+            {
+                var refreshTask = RunRefreshAsync();
+                var loginTask = RunLoginAsync();
+                var lockTask = RunLockUserAsync();
+                await Task.WhenAll(refreshTask, loginTask, lockTask);
+                lockResult = await lockTask;
+            }
+            else
+            {
+                lockResult = await RunLockUserAsync();
+                (await RunRefreshAsync()).Outcome.Should().Be(ServiceOutcome.Unauthorized);
+                (await RunLoginAsync()).Outcome.Should().Be(ServiceOutcome.LockedOut);
+            }
+
+            lockResult.IsSuccess.Should().BeTrue();
+            var activeTokens = await GetActiveTokensAsync(userId);
+            activeTokens.Should().BeEmpty("LockUserAsync must leave zero active refresh tokens");
+        }
+
+        // 5. Deterministic PostgreSQL FOR UPDATE serialization check:
+        //    Prove RefreshAsync and LoginAsync each block on the User row lock and fail cleanly once revocation + lockout commits.
+        if (IsPostgres())
+        {
+            // 5a. RefreshAsync blocks on User FOR UPDATE
+            {
+                var (userId, _, initialSession) = await RegisterUserAsync("pg_lock_refresh");
+                using var scope1 = _factory.Services.CreateScope();
+                using var scope2 = _factory.Services.CreateScope();
+                var db1 = scope1.ServiceProvider.GetRequiredService<AppDbContext>();
+                var auth2 = scope2.ServiceProvider.GetRequiredService<IAuthService>();
+
+                await using var tx1 = await db1.Database.BeginTransactionAsync();
+                await db1.Database.ExecuteSqlInterpolatedAsync(
+                    $"SELECT 1 FROM \"User\" WHERE \"Id\" = {userId} FOR UPDATE");
+
+                var blockedRefreshTask = Task.Run(() => auth2.RefreshAsync(
+                    new RefreshTokenRequest { RefreshToken = initialSession.RefreshToken! }));
+                await WaitForPostgresLockWaiterAsync(db1, blockedRefreshTask);
+
+                var now = DateTime.UtcNow;
+                await db1.RefreshTokens
+                    .Where(t => t.UserId == userId && !t.IsDeleted && t.RevokedAt == null)
+                    .ExecuteUpdateAsync(s => s
+                        .SetProperty(t => t.RevokedAt, now)
+                        .SetProperty(t => t.ModifiedAt, now));
+                await tx1.CommitAsync();
+
+                var refreshResult = await blockedRefreshTask;
+                refreshResult.Outcome.Should().Be(ServiceOutcome.Unauthorized);
+                (await GetActiveTokensAsync(userId)).Should().BeEmpty("blocked RefreshAsync must not leave an unrevoked RefreshToken");
+            }
+
+            // 5b. LoginAsync blocks on User FOR UPDATE
+            {
+                var (userId, email, _) = await RegisterUserAsync("pg_lock_login");
+                using var scope1 = _factory.Services.CreateScope();
+                using var scope2 = _factory.Services.CreateScope();
+                var db1 = scope1.ServiceProvider.GetRequiredService<AppDbContext>();
+                var auth2 = scope2.ServiceProvider.GetRequiredService<IAuthService>();
+
+                await using var tx1 = await db1.Database.BeginTransactionAsync();
+                await db1.Database.ExecuteSqlInterpolatedAsync(
+                    $"SELECT 1 FROM \"User\" WHERE \"Id\" = {userId} FOR UPDATE");
+
+                var blockedLoginTask = Task.Run(() => auth2.LoginAsync(
+                    new Login { Email = email, Password = initialPassword }));
+                await WaitForPostgresLockWaiterAsync(db1, blockedLoginTask);
+
+                var now = DateTime.UtcNow;
+                await db1.RefreshTokens
+                    .Where(t => t.UserId == userId && !t.IsDeleted && t.RevokedAt == null)
+                    .ExecuteUpdateAsync(s => s
+                        .SetProperty(t => t.RevokedAt, now)
+                        .SetProperty(t => t.ModifiedAt, now));
+                await db1.Users
+                    .Where(u => u.Id == userId)
+                    .ExecuteUpdateAsync(s => s
+                        .SetProperty(u => u.LockoutEnabled, true)
+                        .SetProperty(u => u.LockoutEnd, DateTimeOffset.MaxValue));
+                await tx1.CommitAsync();
+
+                var loginResult = await blockedLoginTask;
+                loginResult.Outcome.Should().Be(ServiceOutcome.LockedOut);
+                (await GetActiveTokensAsync(userId)).Should().BeEmpty("blocked LoginAsync must not leave an unrevoked RefreshToken");
+            }
+        }
+    }
 }

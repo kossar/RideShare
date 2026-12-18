@@ -75,9 +75,62 @@ public sealed class AuthService : IAuthService
         if (outcome == PasswordSignInOutcome.Succeeded)
         {
             var deviceName = DeviceNameResolver.Resolve(dto.DeviceName, userAgent);
-            var response = await _sessionService.CreateSessionAsync(appUser.Id, deviceName, cancellationToken);
+            var txResult = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
+            {
+                await _unitOfWork.Users.LockUsersForUpdateAsync([appUser.Id], ct);
+
+                var lockedUser = await _identityGateway.FindByIdAsync(appUser.Id, ct);
+                if (lockedUser == null
+                    || lockedUser.IsDeleted
+                    || !string.Equals(lockedUser.Email, appUser.Email, StringComparison.OrdinalIgnoreCase))
+                {
+                    return ServiceResult.Unauthorized<JwtResponse>("Invalid email or password.", ApiErrorCode.InvalidCredentials);
+                }
+
+                if (await _identityGateway.IsLockedOutAsync(lockedUser.Id, ct))
+                {
+                    return ServiceResult.LockedOut<JwtResponse>(
+                        "Account is temporarily locked due to multiple failed login attempts.",
+                        ApiErrorCode.AccountLocked);
+                }
+
+                var recheckOutcome = await _identityGateway.CheckPasswordSignInAsync(
+                    lockedUser.Id,
+                    dto.Password,
+                    lockoutOnFailure: false,
+                    ct);
+                if (recheckOutcome == PasswordSignInOutcome.LockedOut)
+                {
+                    return ServiceResult.LockedOut<JwtResponse>(
+                        "Account is temporarily locked due to multiple failed login attempts.",
+                        ApiErrorCode.AccountLocked);
+                }
+
+                if (recheckOutcome != PasswordSignInOutcome.Succeeded)
+                {
+                    return ServiceResult.Unauthorized<JwtResponse>("Invalid email or password.", ApiErrorCode.InvalidCredentials);
+                }
+
+                var response = await _sessionService.CreateSessionAsync(lockedUser.Id, deviceName, ct);
+                return ServiceResult.Ok(response);
+            }, cancellationToken);
+
+            if (!txResult.IsSuccess)
+            {
+                if (txResult.Outcome == ServiceOutcome.LockedOut)
+                {
+                    _logger.LogWarning("WebApi login blocked after lock re-check: user {UserId} is locked out", appUser.Id);
+                }
+                else
+                {
+                    _logger.LogWarning("WebApi login failed after lock re-check for user {UserId}", appUser.Id);
+                }
+
+                return txResult;
+            }
+
             _logger.LogInformation("WebApi login succeeded for user {UserId}", appUser.Id);
-            return ServiceResult.Ok(response);
+            return txResult;
         }
 
         _logger.LogWarning("WebApi login failed: bad password for user {UserId}", appUser.Id);
@@ -152,6 +205,14 @@ public sealed class AuthService : IAuthService
         {
             rotationResult = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
             {
+                var initial = await _unitOfWork.RefreshTokens.GetByTokenHashReadOnlyAsync(tokenHash, ct);
+                if (initial == null)
+                {
+                    return RefreshRotationResult.Fail(RefreshRotationStatus.Invalid, Guid.Empty);
+                }
+
+                await _unitOfWork.Users.LockUsersForUpdateAsync([initial.UserId], ct);
+
                 var now = _timeProvider.GetUtcNow().UtcDateTime;
                 var existing = await _unitOfWork.RefreshTokens.GetByTokenHashAsync(tokenHash, ct);
                 if (existing == null)
@@ -246,6 +307,12 @@ public sealed class AuthService : IAuthService
 
                 await _unitOfWork.SaveChangesAsync(ct);
 
+                var jwtResponse = await _jwtTokenService.GenerateJwtResponseAsync(
+                    user.Id,
+                    existing.FamilyId,
+                    newRawToken,
+                    ct);
+
                 if (graceWindow > TimeSpan.Zero)
                 {
                     _refreshGraceCache.Store(
@@ -261,7 +328,7 @@ public sealed class AuthService : IAuthService
                     cachedGraceEntryAdded = true;
                 }
 
-                return new RefreshRotationResult(RefreshRotationStatus.Succeeded, user.Id, existing.FamilyId, newRawToken);
+                return new RefreshRotationResult(RefreshRotationStatus.Succeeded, user.Id, existing.FamilyId, newRawToken, jwtResponse);
             }, cancellationToken);
         }
         catch
@@ -276,7 +343,7 @@ public sealed class AuthService : IAuthService
 
         if (rotationResult.Status is not (RefreshRotationStatus.Succeeded or RefreshRotationStatus.GraceReplay)
             || rotationResult.UserId == Guid.Empty
-            || rotationResult.NewRawToken == null)
+            || rotationResult.Response == null)
         {
             if (rotationResult.Status == RefreshRotationStatus.ReuseDetected)
             {
@@ -307,12 +374,7 @@ public sealed class AuthService : IAuthService
                 rotationResult.FamilyId);
         }
 
-        var response = await _jwtTokenService.GenerateJwtResponseAsync(
-            rotationResult.UserId,
-            rotationResult.FamilyId,
-            rotationResult.NewRawToken,
-            cancellationToken);
-        return ServiceResult.Ok(response);
+        return ServiceResult.Ok(rotationResult.Response);
     }
 
     public async Task<ServiceResult<Message>> ForgotPasswordAsync(
@@ -344,9 +406,28 @@ public sealed class AuthService : IAuthService
     {
         cancellationToken.ThrowIfCancellationRequested();
 
+        const string invalidTokenMessage = "Invalid or expired password reset token.";
         var trimmedEmail = dto.Email.Trim();
         var txResult = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
+            var targetUser = await _identityGateway.FindByEmailAsync(trimmedEmail, ct);
+            if (targetUser == null || targetUser.IsDeleted)
+            {
+                _logger.LogWarning("Password reset failed: user not found or deleted");
+                return ServiceResult.BadRequest<Guid>(invalidTokenMessage);
+            }
+
+            await _unitOfWork.Users.LockUsersForUpdateAsync([targetUser.Id], ct);
+
+            var lockedUser = await _identityGateway.FindByIdAsync(targetUser.Id, ct);
+            if (lockedUser == null
+                || lockedUser.IsDeleted
+                || !string.Equals(lockedUser.Email, trimmedEmail, StringComparison.OrdinalIgnoreCase))
+            {
+                _logger.LogWarning("Password reset failed: user not found, deleted, or email changed");
+                return ServiceResult.BadRequest<Guid>(invalidTokenMessage);
+            }
+
             var now = _timeProvider.GetUtcNow().UtcDateTime;
             var resetResult = await _identityGateway.ResetPasswordByEmailAsync(
                 trimmedEmail,
@@ -481,11 +562,18 @@ public sealed class AuthService : IAuthService
             return RefreshRotationResult.Fail(RefreshRotationStatus.UserInactive, existing.FamilyId, existing.UserId);
         }
 
+        var jwtResponse = await _jwtTokenService.GenerateJwtResponseAsync(
+            existing.UserId,
+            existing.FamilyId,
+            cached.NewRawToken,
+            cancellationToken);
+
         return new RefreshRotationResult(
             RefreshRotationStatus.GraceReplay,
             existing.UserId,
             existing.FamilyId,
-            cached.NewRawToken);
+            cached.NewRawToken,
+            jwtResponse);
     }
 
     private enum RefreshRotationStatus
@@ -502,9 +590,10 @@ public sealed class AuthService : IAuthService
         RefreshRotationStatus Status,
         Guid UserId,
         Guid FamilyId,
-        string? NewRawToken)
+        string? NewRawToken,
+        JwtResponse? Response = null)
     {
         public static RefreshRotationResult Fail(RefreshRotationStatus status, Guid familyId, Guid userId = default) =>
-            new(status, userId, familyId, null);
+            new(status, userId, familyId, null, null);
     }
 }

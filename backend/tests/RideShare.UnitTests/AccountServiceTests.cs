@@ -1118,6 +1118,154 @@ public class AccountServiceTests
     }
 
     [Fact]
+    public async Task LoginAsync_AcquiresUserLockAndAborts_WhenStateChangesBeforeLock()
+    {
+        // 1. Deleted before lock acquired -> Unauthorized, no session created
+        var deletedRaceUser = CreateUser("login-del@rideshare.ee");
+        var deletedHarness = CreateHarness(deletedRaceUser);
+        deletedHarness.UnitOfWork.UserRepo.OnLockUsers = _ => deletedRaceUser.IsDeleted = true;
+        var deletedResult = await deletedHarness.AuthService.LoginAsync(new Login
+        {
+            Email = deletedRaceUser.Email!,
+            Password = "Password1!"
+        });
+        deletedResult.Outcome.Should().Be(ServiceOutcome.Unauthorized);
+        deletedHarness.UnitOfWork.UserRepo.LockCalls.Should().ContainSingle().Which.Should().Equal(deletedRaceUser.Id);
+        deletedHarness.UnitOfWork.RefreshTokenRepo.Tokens.Should().BeEmpty();
+
+        // 2. Locked out before lock acquired -> LockedOut, no session created
+        var lockedRaceUser = CreateUser("login-lock@rideshare.ee");
+        var lockedHarness = CreateHarness(lockedRaceUser);
+        lockedHarness.UnitOfWork.UserRepo.OnLockUsers = _ => lockedRaceUser.LockoutEnd = DateTimeOffset.UtcNow.AddHours(1);
+        var lockedResult = await lockedHarness.AuthService.LoginAsync(new Login
+        {
+            Email = lockedRaceUser.Email!,
+            Password = "Password1!"
+        });
+        lockedResult.Outcome.Should().Be(ServiceOutcome.LockedOut);
+        lockedResult.ErrorCode.Should().Be(ApiErrorCodes.AccountLocked);
+        lockedHarness.UnitOfWork.UserRepo.LockCalls.Should().ContainSingle().Which.Should().Equal(lockedRaceUser.Id);
+        lockedHarness.UnitOfWork.RefreshTokenRepo.Tokens.Should().BeEmpty();
+
+        // 3. Email changed before lock acquired -> Unauthorized, no session created
+        var emailRaceUser = CreateUser("login-old@rideshare.ee");
+        var emailHarness = CreateHarness(emailRaceUser);
+        emailHarness.UnitOfWork.UserRepo.OnLockUsers = _ => emailRaceUser.Email = "login-new@rideshare.ee";
+        var emailResult = await emailHarness.AuthService.LoginAsync(new Login
+        {
+            Email = "login-old@rideshare.ee",
+            Password = "Password1!"
+        });
+        emailResult.Outcome.Should().Be(ServiceOutcome.Unauthorized);
+        emailHarness.UnitOfWork.UserRepo.LockCalls.Should().ContainSingle().Which.Should().Equal(emailRaceUser.Id);
+        emailHarness.UnitOfWork.RefreshTokenRepo.Tokens.Should().BeEmpty();
+
+        // 4. Password changed before lock acquired (recheck fails) -> Unauthorized, no session created
+        var pwdRaceUser = CreateUser("login-pwd@rideshare.ee");
+        var pwdHarness = CreateHarness(pwdRaceUser);
+        pwdHarness.UnitOfWork.UserRepo.OnLockUsers = _ => pwdHarness.SignInManager.SignInResultOverride = SignInResult.Failed;
+        var pwdResult = await pwdHarness.AuthService.LoginAsync(new Login
+        {
+            Email = pwdRaceUser.Email!,
+            Password = "OldPassword1!"
+        });
+        pwdResult.Outcome.Should().Be(ServiceOutcome.Unauthorized);
+        pwdHarness.UnitOfWork.UserRepo.LockCalls.Should().ContainSingle().Which.Should().Equal(pwdRaceUser.Id);
+        pwdHarness.UnitOfWork.RefreshTokenRepo.Tokens.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task RefreshAsync_AcquiresUserLockAndRejects_WhenTokenRevokedOrUserLockedWhileWaitingForLock()
+    {
+        // 1. Token revoked concurrently while waiting on User row lock -> Unauthorized, no successor created
+        var user1 = CreateUser("refresh-revoked@rideshare.ee");
+        var harness1 = CreateHarness(user1);
+        const string rawToken1 = "refresh-race-token-1";
+        var token1 = RefreshToken.Create(
+            Guid.NewGuid(),
+            user1.Id,
+            Guid.NewGuid(),
+            HashToken(rawToken1),
+            DateTime.UtcNow.AddDays(10));
+        harness1.UnitOfWork.RefreshTokenRepo.Tokens.Add(token1);
+        harness1.UnitOfWork.UserRepo.OnLockUsers = _ => token1.Revoke(DateTime.UtcNow);
+
+        var result1 = await harness1.AuthService.RefreshAsync(new RefreshTokenRequest { RefreshToken = rawToken1 });
+        result1.Outcome.Should().Be(ServiceOutcome.Unauthorized);
+        harness1.UnitOfWork.UserRepo.LockCalls.Should().ContainSingle().Which.Should().Equal(user1.Id);
+        harness1.UnitOfWork.RefreshTokenRepo.Tokens.Should().ContainSingle();
+        harness1.UnitOfWork.RefreshTokenRepo.Tokens[0].RevokedAt.Should().NotBeNull();
+
+        // 2. User locked out concurrently while waiting on User row lock -> Unauthorized, family revoked, no successor created
+        var user2 = CreateUser("refresh-locked@rideshare.ee");
+        var harness2 = CreateHarness(user2);
+        const string rawToken2 = "refresh-race-token-2";
+        var token2 = RefreshToken.Create(
+            Guid.NewGuid(),
+            user2.Id,
+            Guid.NewGuid(),
+            HashToken(rawToken2),
+            DateTime.UtcNow.AddDays(10));
+        harness2.UnitOfWork.RefreshTokenRepo.Tokens.Add(token2);
+        harness2.UnitOfWork.UserRepo.OnLockUsers = _ => user2.LockoutEnd = DateTimeOffset.UtcNow.AddHours(1);
+
+        var result2 = await harness2.AuthService.RefreshAsync(new RefreshTokenRequest { RefreshToken = rawToken2 });
+        result2.Outcome.Should().Be(ServiceOutcome.Unauthorized);
+        harness2.UnitOfWork.UserRepo.LockCalls.Should().ContainSingle().Which.Should().Equal(user2.Id);
+        harness2.UnitOfWork.RefreshTokenRepo.Tokens.Should().ContainSingle();
+        harness2.UnitOfWork.RefreshTokenRepo.RevokedFamilyIds.Should().Contain(token2.FamilyId);
+    }
+
+    [Fact]
+    public async Task CredentialChangeOperations_AcquireUserLockAndAbort_WhenUserBecomesLockedOrDeletedBeforeLock()
+    {
+        // 1. ChangePasswordAsync -> acquires User lock and rejects if locked out before lock acquired
+        var pwdUser = CreateUser("chgpwd-lockrace@rideshare.ee");
+        var pwdHarness = CreateHarness(pwdUser);
+        pwdHarness.UnitOfWork.UserRepo.OnLockUsers = _ => pwdUser.LockoutEnd = DateTimeOffset.UtcNow.AddHours(1);
+        var pwdResult = await pwdHarness.ProfileService.ChangePasswordAsync(pwdUser.Id, new ChangePasswordRequest
+        {
+            CurrentPassword = "OldPassword1!",
+            NewPassword = "NewPassword2!",
+            ConfirmNewPassword = "NewPassword2!"
+        });
+        pwdResult.Outcome.Should().Be(ServiceOutcome.LockedOut);
+        pwdResult.ErrorCode.Should().Be(ApiErrorCodes.AccountLocked);
+        pwdHarness.UnitOfWork.UserRepo.LockCalls.Should().ContainSingle().Which.Should().Equal(pwdUser.Id);
+        pwdHarness.UnitOfWork.RefreshTokenRepo.Tokens.Should().BeEmpty();
+
+        // 2. UpdateProfileAsync (email change) -> acquires User lock and rejects if locked out before lock acquired
+        var emailUser = CreateUser("email-lockrace@rideshare.ee");
+        var emailHarness = CreateHarness(emailUser);
+        emailHarness.UnitOfWork.UserRepo.OnLockUsers = _ => emailUser.LockoutEnd = DateTimeOffset.UtcNow.AddHours(1);
+        var emailResult = await emailHarness.ProfileService.UpdateProfileAsync(emailUser.Id, new UpdateProfileRequest
+        {
+            FirstName = emailUser.FirstName,
+            LastName = emailUser.LastName,
+            Email = "email-changed@rideshare.ee",
+            CurrentPassword = "Password1!"
+        });
+        emailResult.Outcome.Should().Be(ServiceOutcome.LockedOut);
+        emailResult.ErrorCode.Should().Be(ApiErrorCodes.AccountLocked);
+        emailHarness.UnitOfWork.UserRepo.LockCalls.Should().ContainSingle().Which.Should().Equal(emailUser.Id);
+        emailHarness.UnitOfWork.RefreshTokenRepo.Tokens.Should().BeEmpty();
+
+        // 3. ResetPasswordAsync -> acquires User lock and rejects if user deleted before lock acquired
+        var resetUser = CreateUser("reset-delrace@rideshare.ee");
+        var resetHarness = CreateHarness(resetUser);
+        resetHarness.UnitOfWork.UserRepo.OnLockUsers = _ => resetUser.IsDeleted = true;
+        var resetResult = await resetHarness.AuthService.ResetPasswordAsync(new ResetPasswordRequest
+        {
+            Email = resetUser.Email!,
+            Token = "reset-token",
+            NewPassword = "NewPassword2!",
+            ConfirmNewPassword = "NewPassword2!"
+        });
+        resetResult.Outcome.Should().Be(ServiceOutcome.BadRequest);
+        resetHarness.UnitOfWork.UserRepo.LockCalls.Should().ContainSingle().Which.Should().Equal(resetUser.Id);
+    }
+
+    [Fact]
     public async Task ConfirmAndResendEmailAsync_HandleEdgeCasesCleanly()
     {
         var user = CreateUser("user@rideshare.ee");
@@ -1953,6 +2101,7 @@ public class AccountServiceTests
         public StubTransportNeedRepository TransportNeedRepo { get; } = new();
         public StubTransportOfferRepository TransportOfferRepo { get; } = new();
         public StubTransportRepository TransportRepo { get; } = new();
+        public StubUserRepository UserRepo { get; } = new();
 
         public ILocationRepository Locations => throw new NotSupportedException();
         public IVehicleRepository Vehicles => throw new NotSupportedException();
@@ -1971,7 +2120,7 @@ public class AccountServiceTests
         public ISavedAlertRepository SavedAlerts => SavedAlertRepo;
         public IUserBlockRepository UserBlocks => UserBlockRepo;
         public IRefreshTokenRepository RefreshTokens => RefreshTokenRepo;
-        public IUserRepository Users => throw new NotSupportedException();
+        public IUserRepository Users => UserRepo;
         public Schedule AddSchedule(Schedule schedule) => throw new NotSupportedException();
         public void Detach(object entity) { }
         public void ClearChangeTracker() { }
@@ -2384,5 +2533,25 @@ public class AccountServiceTests
         public Task<TransportShareAccessInfo?> GetShareAccessInfoAsync(Guid transportId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<IReadOnlyList<DueDepartureReminderCandidate>> GetAcceptedRidesForDepartureRemindersAsync(DateTime minStartAtUtc, DateTime maxStartAtUtc, int batchSize, DateTime? afterStartAtUtc = null, Guid? afterTransportId = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Transport Add(Transport transport) => throw new NotSupportedException();
+    }
+
+    private sealed class StubUserRepository : IUserRepository
+    {
+        public List<Guid[]> LockCalls { get; } = [];
+        public Action<IReadOnlyCollection<Guid>>? OnLockUsers { get; set; }
+
+        public Task<PublicUserBasicInfo?> GetPublicProfileInfoAsync(Guid userId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<PublicUserBasicInfo?>(null);
+
+        public Task<bool> IsActiveAsync(Guid userId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(true);
+
+        public Task LockUsersForUpdateAsync(IReadOnlyCollection<Guid> userIds, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            LockCalls.Add(userIds.ToArray());
+            OnLockUsers?.Invoke(userIds);
+            return Task.CompletedTask;
+        }
     }
 }
