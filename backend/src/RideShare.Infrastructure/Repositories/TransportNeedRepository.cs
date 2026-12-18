@@ -16,10 +16,15 @@ namespace RideShare.Infrastructure.Repositories;
 public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransportNeedRepository
 {
     private readonly TimeProvider _timeProvider;
+    private readonly IFileStorageService? _fileStorageService;
 
-    public TransportNeedRepository(AppDbContext dbContext, TimeProvider? timeProvider = null) : base(dbContext)
+    public TransportNeedRepository(
+        AppDbContext dbContext,
+        TimeProvider? timeProvider = null,
+        IFileStorageService? fileStorageService = null) : base(dbContext)
     {
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _fileStorageService = fileStorageService;
     }
 
     public Task<PagedResult<TransportAdListModel>> GetPagedActiveAdsAsync(
@@ -92,6 +97,7 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
                 hydrated,
                 now,
                 cancellationToken);
+            ResolveAdListAvatarUrls(hydrated);
 
             return TransportAdQueryHelper.BuildOrderedCorridorPage(hydrated, pageIds, normalizedPage, normalizedPageSize, matchedTotalCount);
         }
@@ -116,6 +122,7 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
             items,
             now,
             cancellationToken);
+        ResolveAdListAvatarUrls(items);
 
         return new PagedResult<TransportAdListModel>
         {
@@ -358,6 +365,7 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
             userId,
             isNeed: true,
             cancellationToken);
+        ResolveAdListAvatarUrls(items);
 
         return new PagedResult<TransportAdListModel>
         {
@@ -402,6 +410,7 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
             items,
             now,
             cancellationToken);
+        ResolveAdListAvatarUrls(items);
 
         return items;
     }
@@ -606,6 +615,11 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
 
         if (dto?.Poster != null)
         {
+            if (_fileStorageService != null)
+            {
+                dto.Poster.AvatarUrl = _fileStorageService.ResolvePublicUrl(dto.Poster.AvatarUrl);
+            }
+
             var metricsByUser = await UserReliabilityQueryHelper.GetMetricsForUsersAsync(
                 DbContext,
                 [dto.UserId],
@@ -741,5 +755,18 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
     {
         return ReadOnlyQueryable
             .AnyAsync(tn => tn.Id == id && tn.UserId == userId, cancellationToken);
+    }
+
+    private void ResolveAdListAvatarUrls(IEnumerable<TransportAdListModel> items)
+    {
+        if (_fileStorageService == null)
+        {
+            return;
+        }
+
+        foreach (var item in items)
+        {
+            item.PosterAvatarUrl = _fileStorageService.ResolvePublicUrl(item.PosterAvatarUrl);
+        }
     }
 }

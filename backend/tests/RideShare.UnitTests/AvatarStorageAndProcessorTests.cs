@@ -1,5 +1,6 @@
 using System.Text;
 using FluentAssertions;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
@@ -41,7 +42,9 @@ public class AvatarStorageAndProcessorTests : IDisposable
 
         stored.StorageKey.Should().StartWith("avatars/");
         stored.StorageKey.Should().EndWith(".png");
-        stored.PublicUrl.Should().Be($"/api/uploads/{stored.StorageKey}");
+        stored.PublicUrl.Should().Be($"{FrontendOptions.DefaultBaseUrl}/api/uploads/{stored.StorageKey}");
+        Uri.TryCreate(stored.PublicUrl, UriKind.Absolute, out var parsedUri).Should().BeTrue();
+        parsedUri!.Scheme.Should().Be(Uri.UriSchemeHttps);
 
         var physicalPath = Path.Combine(_tempRoot, stored.StorageKey.Replace('/', Path.DirectorySeparatorChar));
         File.Exists(physicalPath).Should().BeTrue();
@@ -53,6 +56,75 @@ public class AvatarStorageAndProcessorTests : IDisposable
 
         await service.DeleteAsync(stored.PublicUrl);
         File.Exists(physicalPath).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task LocalFileStorageService_ResolvesRequestOriginAndPathBase_WhenPublicBaseUrlIsRelative()
+    {
+        var httpContext = new DefaultHttpContext();
+        httpContext.Request.Scheme = "https";
+        httpContext.Request.Host = new HostString("api.rideshare.ee");
+        httpContext.Request.PathBase = new PathString("/rideshare");
+        var httpContextAccessor = new HttpContextAccessor { HttpContext = httpContext };
+
+        var service = CreateStorageService(httpContextAccessor: httpContextAccessor);
+        await using var stream = new MemoryStream([1, 2, 3, 4]);
+
+        var stored = await service.SaveAsync(stream, "image/jpeg", ".jpg", category: "avatars");
+
+        stored.PublicUrl.Should().Be($"https://api.rideshare.ee/rideshare/api/uploads/{stored.StorageKey}");
+
+        var physicalPath = Path.Combine(_tempRoot, stored.StorageKey.Replace('/', Path.DirectorySeparatorChar));
+        File.Exists(physicalPath).Should().BeTrue();
+
+        await service.DeleteAsync(stored.PublicUrl);
+        File.Exists(physicalPath).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task LocalFileStorageService_UsesConfiguredAbsolutePublicBaseUrl_AndDeletesViaRelativeKey()
+    {
+        var httpContext = new DefaultHttpContext();
+        httpContext.Request.Scheme = "http";
+        httpContext.Request.Host = new HostString("localhost:5000");
+        var httpContextAccessor = new HttpContextAccessor { HttpContext = httpContext };
+
+        var service = CreateStorageService(
+            publicBaseUrl: "https://cdn.rideshare.ee/uploads/",
+            httpContextAccessor: httpContextAccessor);
+        await using var stream = new MemoryStream([5, 6, 7, 8]);
+
+        var stored = await service.SaveAsync(stream, "image/webp", ".webp", category: "avatars");
+
+        stored.PublicUrl.Should().Be($"https://cdn.rideshare.ee/uploads/{stored.StorageKey}");
+        service.ResolvePublicUrl($"/uploads/{stored.StorageKey}").Should().Be(stored.PublicUrl);
+
+        var physicalPath = Path.Combine(_tempRoot, stored.StorageKey.Replace('/', Path.DirectorySeparatorChar));
+        File.Exists(physicalPath).Should().BeTrue();
+
+        // Also supports deleting by legacy relative path or bare key
+        await service.DeleteAsync($"/uploads/{stored.StorageKey}");
+        File.Exists(physicalPath).Should().BeFalse();
+    }
+
+    [Fact]
+    public void LocalFileStorageService_ResolvePublicUrl_NormalizesLegacyRelativeUrls_AndPreservesAbsoluteUrls()
+    {
+        var httpContext = new DefaultHttpContext();
+        httpContext.Request.Scheme = "https";
+        httpContext.Request.Host = new HostString("api.rideshare.ee");
+        var service = CreateStorageService(httpContextAccessor: new HttpContextAccessor { HttpContext = httpContext });
+
+        service.ResolvePublicUrl(null).Should().BeNull();
+        service.ResolvePublicUrl("   ").Should().BeNull();
+        service.ResolvePublicUrl("/api/uploads/avatars/legacy.jpg")
+            .Should().Be("https://api.rideshare.ee/api/uploads/avatars/legacy.jpg");
+        service.ResolvePublicUrl("https://cdn.example.com/avatars/existing.png")
+            .Should().Be("https://cdn.example.com/avatars/existing.png");
+
+        var fallbackService = CreateStorageService(frontendUrlProvider: new StubFrontendUrlProvider());
+        fallbackService.ResolvePublicUrl("/api/uploads/avatars/legacy.jpg")
+            .Should().Be("https://rideshare.test/api/uploads/avatars/legacy.jpg");
     }
 
     [Fact]
@@ -222,15 +294,22 @@ public class AvatarStorageAndProcessorTests : IDisposable
         gateway.CurrentUser.IsDeleted.Should().BeTrue();
     }
 
-    private LocalFileStorageService CreateStorageService()
+    private LocalFileStorageService CreateStorageService(
+        string publicBaseUrl = "/api/uploads",
+        IHttpContextAccessor? httpContextAccessor = null,
+        IFrontendUrlProvider? frontendUrlProvider = null)
     {
         var options = Options.Create(new FileStorageOptions
         {
             Provider = FileStorageOptions.LocalProvider,
             LocalPath = _tempRoot,
-            PublicBaseUrl = "/api/uploads"
+            PublicBaseUrl = publicBaseUrl
         });
-        return new LocalFileStorageService(options, new StubHostEnvironment(_tempRoot));
+        return new LocalFileStorageService(
+            options,
+            new StubHostEnvironment(_tempRoot),
+            httpContextAccessor,
+            frontendUrlProvider);
     }
 
     private static byte[] CreateEncodedImage(int width, int height, SKEncodedImageFormat format)

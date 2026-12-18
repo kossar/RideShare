@@ -432,7 +432,7 @@ public sealed class AccountProfileService : IAccountProfileService
         }
     }
 
-    private static UserProfile MapToUserProfile(
+    private UserProfile MapToUserProfile(
         AccountUserInfo user,
         IReadOnlyList<string> roles,
         double? averageRating,
@@ -448,7 +448,9 @@ public sealed class AccountProfileService : IAccountProfileService
             Email = user.Email,
             PhoneNumber = user.PhoneNumber,
             PreferredLocale = user.PreferredLocale,
-            AvatarUrl = user.AvatarUrl,
+            AvatarUrl = _fileStorageService != null
+                ? _fileStorageService.ResolvePublicUrl(user.AvatarUrl)
+                : user.AvatarUrl,
             Bio = user.Bio,
             Chattiness = TravelerProfileRules.FormatChattiness(user.Chattiness),
             MusicPreference = TravelerProfileRules.FormatMusicPreference(user.MusicPreference),

@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using RideShare.Application.Common;
 using RideShare.Domain.Enums;
 
@@ -7,6 +8,8 @@ public class PosterContactModel
 {
     public string FirstName { get; set; } = default!;
     public string? LastName { get; set; }
+
+    [DataType(DataType.Url)]
     public string? AvatarUrl { get; set; }
     public string? Bio { get; set; }
 

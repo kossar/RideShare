@@ -11,10 +11,14 @@ public sealed class AccountDataExportRepository : IAccountDataExportRepository
 {
     private const int MaxExportItems = 1000;
     private readonly AppDbContext _dbContext;
+    private readonly IFileStorageService? _fileStorageService;
 
-    public AccountDataExportRepository(AppDbContext dbContext)
+    public AccountDataExportRepository(
+        AppDbContext dbContext,
+        IFileStorageService? fileStorageService = null)
     {
         _dbContext = dbContext;
+        _fileStorageService = fileStorageService;
     }
 
     public async Task<AccountDataExportModel?> GetUserDataExportAsync(
@@ -54,7 +58,9 @@ public sealed class AccountDataExportRepository : IAccountDataExportRepository
             LastName = profileRow.LastName,
             Email = profileRow.Email,
             PhoneNumber = profileRow.PhoneNumber,
-            AvatarUrl = profileRow.AvatarUrl,
+            AvatarUrl = _fileStorageService != null
+                ? _fileStorageService.ResolvePublicUrl(profileRow.AvatarUrl)
+                : profileRow.AvatarUrl,
             Bio = profileRow.Bio,
             Chattiness = TravelerProfileRules.FormatChattiness(profileRow.Chattiness),
             MusicPreference = TravelerProfileRules.FormatMusicPreference(profileRow.MusicPreference),

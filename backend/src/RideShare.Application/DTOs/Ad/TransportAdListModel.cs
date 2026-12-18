@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using RideShare.Application.Common;
 using RideShare.Application.DTOs.TransportOffer;
 using RideShare.Domain.Enums;
@@ -32,6 +33,8 @@ public class TransportAdListModel
     public string? ScheduleName { get; set; }
     public bool UserCanView { get; set; }
     public string? PosterFirstName { get; set; }
+
+    [DataType(DataType.Url)]
     public string? PosterAvatarUrl { get; set; }
     public bool PosterEmailConfirmed { get; set; }
     public double? PosterAverageRating { get; set; }

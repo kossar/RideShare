@@ -26,19 +26,22 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
     private readonly TimeProvider _timeProvider;
     private readonly TimeSpan _decisionCutoff;
     private readonly TimeSpan _activeRideWindow;
+    private readonly IFileStorageService? _fileStorageService;
 
     public TransportRepository(
         AppDbContext dbContext,
         IIdempotencyMutationState? mutationState = null,
         TimeProvider? timeProvider = null,
         PendingMatchTimingOptions? pendingMatchTimingOptions = null,
-        RideCompletionOptions? rideCompletionOptions = null) : base(dbContext)
+        RideCompletionOptions? rideCompletionOptions = null,
+        IFileStorageService? fileStorageService = null) : base(dbContext)
     {
         _mutationState = mutationState;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _decisionCutoff = (pendingMatchTimingOptions ?? new PendingMatchTimingOptions()).ResolveDecisionCutoff();
         var gracePeriod = (rideCompletionOptions ?? new RideCompletionOptions()).GracePeriod;
         _activeRideWindow = gracePeriod < TimeSpan.Zero ? TimeSpan.Zero : gracePeriod;
+        _fileStorageService = fileStorageService;
     }
 
     /// <summary>
@@ -153,6 +156,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             items,
             viewerUserId,
             cancellationToken);
+        ResolveMatchSubmitterAvatarUrls(items);
 
         return new PagedResult<TransportMatchModel>
         {
@@ -186,6 +190,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                 [dto],
                 viewerUserId,
                 cancellationToken);
+            ResolveMatchSubmitterAvatarUrls([dto]);
         }
 
         return dto;
@@ -3531,5 +3536,21 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                 t.TransportNeed!.UserId,
                 t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt))
             .ToListAsync(cancellationToken);
+    }
+
+    private void ResolveMatchSubmitterAvatarUrls(IEnumerable<TransportMatchModel> items)
+    {
+        if (_fileStorageService == null)
+        {
+            return;
+        }
+
+        foreach (var item in items)
+        {
+            if (item.Submitter != null)
+            {
+                item.Submitter.AvatarUrl = _fileStorageService.ResolvePublicUrl(item.Submitter.AvatarUrl);
+            }
+        }
     }
 }

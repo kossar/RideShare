@@ -23,4 +23,10 @@ public interface IFileStorageService
     Task DeleteAsync(
         string? fileUrlOrKey,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Resolves a stored file URL or relative path (including legacy relative <c>/api/uploads/...</c> values)
+    /// into a client-resolvable absolute HTTP(S) URL.
+    /// </summary>
+    string? ResolvePublicUrl(string? fileUrlOrKey) => fileUrlOrKey;
 }

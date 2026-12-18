@@ -4,8 +4,10 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using FluentAssertions;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
 using RideShare.Application.Common;
 using RideShare.Application.DTOs.Ad;
 using RideShare.Application.DTOs.Common;
@@ -13,6 +15,7 @@ using RideShare.Application.DTOs.Identity;
 using RideShare.Application.DTOs.Location;
 using RideShare.Application.DTOs.TransportNeed;
 using RideShare.Application.Interfaces;
+using RideShare.Infrastructure.Persistence;
 using RideShare.IntegrationTests.Factories;
 using RideShare.IntegrationTests.Helpers;
 using SkiaSharp;
@@ -77,12 +80,14 @@ public class AccountAvatarTests : IClassFixture<RideShareWebApplicationFactory>
         var firstResponse = await client.PostAsync("api/v1/Account/Avatar", firstUploadForm);
         firstResponse.StatusCode.Should().Be(HttpStatusCode.OK);
         var firstAvatar = (await firstResponse.Content.ReadFromJsonAsync<AvatarResponse>())!;
-        firstAvatar.AvatarUrl.Should().StartWith("/api/uploads/avatars/");
+        Uri.TryCreate(firstAvatar.AvatarUrl, UriKind.Absolute, out var firstAvatarUri).Should().BeTrue();
+        firstAvatarUri!.Scheme.Should().BeOneOf(Uri.UriSchemeHttp, Uri.UriSchemeHttps);
+        firstAvatarUri.AbsolutePath.Should().StartWith("/api/uploads/avatars/");
         firstAvatar.AvatarUrl.Should().NotContain("evil-name");
 
-        // Served publicly with nosniff header, normalized <= 512x512, and EXIF stripped
+        // Served publicly at the returned absolute URL with nosniff header, normalized <= 512x512, and EXIF stripped
         using var anonClient = CreateClient();
-        var servedResponse = await anonClient.GetAsync(firstAvatar.AvatarUrl.TrimStart('/'));
+        var servedResponse = await anonClient.GetAsync(firstAvatar.AvatarUrl);
         servedResponse.StatusCode.Should().Be(HttpStatusCode.OK);
         servedResponse.Headers.TryGetValues("X-Content-Type-Options", out var nosniff).Should().BeTrue();
         nosniff.Should().Contain("nosniff");
@@ -134,19 +139,21 @@ public class AccountAvatarTests : IClassFixture<RideShareWebApplicationFactory>
         secondResponse.StatusCode.Should().Be(HttpStatusCode.OK);
         var secondAvatar = (await secondResponse.Content.ReadFromJsonAsync<AvatarResponse>())!;
         secondAvatar.AvatarUrl.Should().NotBe(firstAvatar.AvatarUrl);
+        Uri.TryCreate(secondAvatar.AvatarUrl, UriKind.Absolute, out var secondAvatarUri).Should().BeTrue();
+        secondAvatarUri!.AbsolutePath.Should().StartWith("/api/uploads/avatars/");
         secondAvatar.AvatarUrl.Should().EndWith(".png");
 
-        var oldFileFetch = await anonClient.GetAsync(firstAvatar.AvatarUrl.TrimStart('/'));
+        var oldFileFetch = await anonClient.GetAsync(firstAvatar.AvatarUrl);
         oldFileFetch.StatusCode.Should().Be(HttpStatusCode.NotFound);
 
-        var newFileFetch = await anonClient.GetAsync(secondAvatar.AvatarUrl.TrimStart('/'));
+        var newFileFetch = await anonClient.GetAsync(secondAvatar.AvatarUrl);
         newFileFetch.StatusCode.Should().Be(HttpStatusCode.OK);
 
         // 4. DELETE /api/v1/Account/Avatar removes file and clears AvatarUrl
         var deleteResp = await client.DeleteAsync("api/v1/Account/Avatar");
         deleteResp.StatusCode.Should().Be(HttpStatusCode.NoContent);
 
-        var deletedFileFetch = await anonClient.GetAsync(secondAvatar.AvatarUrl.TrimStart('/'));
+        var deletedFileFetch = await anonClient.GetAsync(secondAvatar.AvatarUrl);
         deletedFileFetch.StatusCode.Should().Be(HttpStatusCode.NotFound);
 
         var profileAfterDelete = (await (await client.GetAsync("api/v1/Account/Profile"))
@@ -256,12 +263,98 @@ public class AccountAvatarTests : IClassFixture<RideShareWebApplicationFactory>
         var uploaded = (await uploadResp.Content.ReadFromJsonAsync<AvatarResponse>())!;
 
         using var anonClient = CreateClient();
-        (await anonClient.GetAsync(uploaded.AvatarUrl.TrimStart('/'))).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await anonClient.GetAsync(uploaded.AvatarUrl)).StatusCode.Should().Be(HttpStatusCode.OK);
 
         var deleteProfileResp = await client.DeleteAsync("api/v1/Account/Profile");
         deleteProfileResp.StatusCode.Should().Be(HttpStatusCode.NoContent);
 
-        (await anonClient.GetAsync(uploaded.AvatarUrl.TrimStart('/'))).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await anonClient.GetAsync(uploaded.AvatarUrl)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task LegacyRelativeAvatarUrl_IsResolvedToAbsoluteUrlAcrossProfileAndListings()
+    {
+        using var client = CreateClient();
+        var email = $"avatar-legacy-{Guid.NewGuid():N}@rideshare.ee";
+        var (token, userId) = await RegisterAndConfirmUserAsync(client, email);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+        const string legacyRelativePath = "/api/uploads/avatars/legacy-avatar.jpg";
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var user = await db.Users.FindAsync(userId);
+            user.Should().NotBeNull();
+            user!.AvatarUrl = legacyRelativePath;
+            await db.SaveChangesAsync();
+        }
+
+        var expectedAbsoluteUrl = $"{client.BaseAddress!.GetLeftPart(UriPartial.Authority)}{legacyRelativePath}";
+
+        var profile = (await (await client.GetAsync("api/v1/Account/Profile"))
+            .Content.ReadFromJsonAsync<UserProfile>())!;
+        profile.AvatarUrl.Should().Be(expectedAbsoluteUrl);
+
+        using var anonClient = CreateClient();
+        var publicProfile = (await (await anonClient.GetAsync($"api/v1/Users/{userId}/public-profile"))
+            .Content.ReadFromJsonAsync<PublicUserProfileModel>())!;
+        publicProfile.AvatarUrl.Should().Be(expectedAbsoluteUrl);
+
+        var needResp = await client.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 2" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Parnu", Address = "Ruuutli 1" },
+            PersonCount = 1,
+            Price = 12,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(3)
+        });
+        needResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var createdNeed = (await needResp.Content.ReadFromJsonAsync<TransportNeedModel>())!;
+        createdNeed.Poster!.AvatarUrl.Should().Be(expectedAbsoluteUrl);
+
+        var listResp = await anonClient.GetAsync("api/v1/TransportNeeds?page=1&pageSize=20");
+        listResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var pagedNeeds = (await listResp.Content.ReadFromJsonAsync<PagedResult<TransportAdListModel>>())!;
+        pagedNeeds.Items.Should().Contain(i => i.Id == createdNeed.Id && i.PosterAvatarUrl == expectedAbsoluteUrl);
+    }
+
+    [Fact]
+    public async Task UploadAvatar_WithConfiguredAbsolutePublicBaseUrl_ReturnsConfiguredUrlAndPreservesLocalServingAndDelete()
+    {
+        using var customFactory = _factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("FileStorage:PublicBaseUrl", "https://cdn.rideshare.ee/api/uploads");
+        });
+        using var client = customFactory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var email = $"avatar-cdn-{Guid.NewGuid():N}@rideshare.ee";
+        var registerResp = await client.PostAsJsonAsync("api/v1/Account/Register", new Register
+        {
+            Email = email,
+            Password = "Password1!",
+            PasswordConfirmation = "Password1!",
+            FirstName = "Kati",
+            LastName = "Kask"
+        });
+        registerResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var jwt = (await registerResp.Content.ReadFromJsonAsync<JwtResponse>())!;
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", jwt.Token);
+
+        using var uploadForm = CreateFileContent(CreateEncodedImage(64, 64, SKEncodedImageFormat.Png), "avatar.png", "image/png");
+        var uploadResp = await client.PostAsync("api/v1/Account/Avatar", uploadForm);
+        uploadResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var uploaded = (await uploadResp.Content.ReadFromJsonAsync<AvatarResponse>())!;
+        uploaded.AvatarUrl.Should().StartWith("https://cdn.rideshare.ee/api/uploads/avatars/");
+
+        // Local static-file middleware still serves the file at the configured path
+        var localPath = new Uri(uploaded.AvatarUrl).AbsolutePath;
+        using var anonClient = customFactory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        (await anonClient.GetAsync(localPath)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Delete removes the local file even when the stored URL uses an external CDN host
+        var deleteResp = await client.DeleteAsync("api/v1/Account/Avatar");
+        deleteResp.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await anonClient.GetAsync(localPath)).StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
     private static MultipartFormDataContent CreateFileContent(byte[] bytes, string fileName, string contentType)
