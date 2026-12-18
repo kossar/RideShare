@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Mvc.Abstractions;
 using Microsoft.AspNetCore.Mvc.ApiExplorer;
 using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
+using Microsoft.OpenApi.Any;
 using Microsoft.OpenApi.Models;
 using RideShare.API.Configuration;
 using RideShare.Application.DTOs.Ad;
@@ -107,6 +108,54 @@ public class SwaggerSchemaAndSecurityTests
 
         filter.Apply(externalSchema, externalContext);
         externalSchema.Required.Should().BeNullOrEmpty();
+    }
+
+    [Fact]
+    public void ProblemDetailsExtensionsSchemaFilter_DocumentsExtensionsAndApiErrorCodes_OnProblemDetailsSchemas()
+    {
+        var filter = new ProblemDetailsExtensionsSchemaFilter();
+        var repo = new SchemaRepository();
+        var expectedCodes = ProblemDetailsExtensionsSchemaFilter.GetAllApiErrorCodes();
+
+        // Non-ProblemDetails types are ignored without mutating schema or repository
+        var nonProblemSchema = new OpenApiSchema { Type = "object", Properties = new Dictionary<string, OpenApiSchema>() };
+        filter.Apply(nonProblemSchema, new SchemaFilterContext(typeof(Login), null, repo, null));
+        nonProblemSchema.Properties.Should().BeEmpty();
+        repo.Schemas.Should().BeEmpty();
+
+        foreach (var problemType in new[] { typeof(ProblemDetails), typeof(ValidationProblemDetails) })
+        {
+            var schema = new OpenApiSchema
+            {
+                Type = "object",
+                Properties = new Dictionary<string, OpenApiSchema>
+                {
+                    ["title"] = new() { Type = "string", Nullable = true }
+                }
+            };
+
+            filter.Apply(schema, new SchemaFilterContext(problemType, null, repo, null));
+
+            schema.Required.Should().BeNullOrEmpty();
+            schema.Properties.Should().ContainKeys("code", "traceId", "correlationId");
+
+            var codeProp = schema.Properties["code"];
+            codeProp.Nullable.Should().BeTrue();
+            codeProp.AllOf.Should().ContainSingle();
+            codeProp.AllOf[0].Reference.Id.Should().Be(ProblemDetailsExtensionsSchemaFilter.ApiErrorCodesSchemaId);
+
+            schema.Properties["traceId"].Type.Should().Be("string");
+            schema.Properties["traceId"].Nullable.Should().BeTrue();
+
+            schema.Properties["correlationId"].Type.Should().Be("string");
+            schema.Properties["correlationId"].Nullable.Should().BeTrue();
+        }
+
+        repo.Schemas.Should().ContainKey(ProblemDetailsExtensionsSchemaFilter.ApiErrorCodesSchemaId);
+        var errorCodesSchema = repo.Schemas[ProblemDetailsExtensionsSchemaFilter.ApiErrorCodesSchemaId];
+        errorCodesSchema.Type.Should().Be("string");
+        errorCodesSchema.Enum.OfType<OpenApiString>().Select(s => s.Value)
+            .Should().BeEquivalentTo(expectedCodes);
     }
 
     [Fact]

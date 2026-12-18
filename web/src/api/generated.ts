@@ -1459,6 +1459,12 @@ export interface components {
             status?: number | null;
             detail?: string | null;
             instance?: string | null;
+            /** @description Machine-readable API error code. */
+            code?: components["schemas"]["RideShare.Application.DTOs.Common.ApiErrorCodes"] | null;
+            /** @description Distributed trace identifier for diagnostics. */
+            traceId?: string | null;
+            /** @description Request correlation identifier for diagnostics. */
+            correlationId?: string | null;
         } & {
             [key: string]: unknown;
         };
@@ -1472,6 +1478,12 @@ export interface components {
             errors?: {
                 [key: string]: string[];
             };
+            /** @description Machine-readable API error code. */
+            code?: components["schemas"]["RideShare.Application.DTOs.Common.ApiErrorCodes"] | null;
+            /** @description Distributed trace identifier for diagnostics. */
+            traceId?: string | null;
+            /** @description Request correlation identifier for diagnostics. */
+            correlationId?: string | null;
         } & {
             [key: string]: unknown;
         };
@@ -1714,6 +1726,11 @@ export interface components {
             privacyPolicyUrl: string;
             termsOfServiceUrl: string;
         };
+        /**
+         * @description Machine-readable error codes returned in RFC 7807 ProblemDetails responses.
+         * @enum {string}
+         */
+        "RideShare.Application.DTOs.Common.ApiErrorCodes": "account_locked" | "already_accepted" | "already_cancelled" | "already_completed" | "already_declined" | "already_no_show" | "bad_request" | "conflict" | "email_verification_required" | "forbidden" | "idempotency_key_in_progress" | "idempotency_key_payload_mismatch" | "internal_error" | "invalid_credentials" | "invalid_idempotency_key" | "invalid_refresh_token" | "method_not_allowed" | "no_show_cooldown" | "not_found" | "payload_too_large" | "rate_limit_exceeded" | "route_body_id_mismatch" | "schedule_conflict" | "unauthorized" | "unsupported_media_type" | "validation_failed";
         "RideShare.Application.DTOs.Common.Message": {
             messages: string[];
         };
