@@ -1714,4 +1714,109 @@ public class MultiStopBookingIntegrationTests : IClassFixture<RideShareWebApplic
         refreshedDriverSchedule!.Items.Should().ContainSingle(i => i.Id == linkedMatch.Id).Subject
             .EstimatedPickupAt.Should().BeCloseTo(updatedExpectedPickup, TimeSpan.FromSeconds(2));
     }
+
+    [Fact]
+    public async Task LatestAndMyAds_ReportLegAwareMinimumRemainingSeatCount_WhenNonOverlappingStopBookingsExist()
+    {
+        var driverClient = CreateClient();
+        var driverJwt = await RegisterAsync(driverClient, "Driver", $"ms-latest-driver-{Guid.NewGuid():N}@test.ee");
+        driverClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverJwt);
+
+        var passAClient = CreateClient();
+        var passAJwt = await RegisterAsync(passAClient, "Alice", $"ms-latest-a-{Guid.NewGuid():N}@test.ee");
+        passAClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", passAJwt);
+
+        var passBClient = CreateClient();
+        var passBJwt = await RegisterAsync(passBClient, "Bob", $"ms-latest-b-{Guid.NewGuid():N}@test.ee");
+        passBClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", passBJwt);
+
+        var departure = DateTime.UtcNow.AddDays(25);
+
+        // 4-seat Instant Book offer: Tallinn -> Paide -> Tartu
+        // Non-overlapping bookings: 2 seats Tallinn -> Paide (2 free on leg 0) and 3 seats Paide -> Tartu (1 free on leg 1).
+        // Naive global sum: max(0, 4 - (2 + 3)) = 0; leg-aware min remaining: min(2, 1) = 1.
+        var offerResp = await driverClient.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                City = "Tallinn",
+                Address = "Viru 20",
+                Latitude = 59.4370,
+                Longitude = 24.7536
+            },
+            DestinationLocation = new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                City = "Tartu",
+                Address = "Raekoja plats 20",
+                Latitude = 58.3780,
+                Longitude = 26.7290
+            },
+            StopLocations =
+            [
+                new StopLocationModel
+                {
+                    OrderIndex = 0,
+                    City = "Paide",
+                    Address = "Keskväljak 20",
+                    Latitude = 58.8856,
+                    Longitude = 25.5572,
+                    EstimatedOffsetMinutes = 50,
+                    PriceFromStart = 6m
+                }
+            ],
+            Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "552LEG" },
+            AvailableSeatCount = 4,
+            Price = 18m,
+            AcceptedPaymentMethods = ["Cash"],
+            IsAd = true,
+            InstantBookEnabled = true,
+            StartAt = departure
+        });
+        offerResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var offer = await offerResp.Content.ReadFromJsonAsync<TransportOfferModel>();
+        var paideId = offer!.StopLocations![0].Id!.Value;
+
+        var aliceResp = await passAClient.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer.Id}", new RequestForOfferRequest
+        {
+            PersonCount = 2,
+            PickupStopId = null,
+            DropoffStopId = paideId
+        });
+        aliceResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var aliceMatch = await aliceResp.Content.ReadFromJsonAsync<TransportMatchModel>();
+        aliceMatch!.Status.Should().Be("Accepted");
+
+        var bobResp = await passBClient.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer.Id}", new RequestForOfferRequest
+        {
+            PersonCount = 3,
+            PickupStopId = paideId,
+            DropoffStopId = null
+        });
+        bobResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var bobMatch = await bobResp.Content.ReadFromJsonAsync<TransportMatchModel>();
+        bobMatch!.Status.Should().Be("Accepted");
+
+        // Detail endpoint baseline: legs [2, 1] -> RemainingSeatCount = 1
+        var detail = await driverClient.GetFromJsonAsync<TransportOfferModel>($"api/v1/TransportOffers/{offer.Id}");
+        detail!.LegRemainingSeatCounts.Should().Equal([2, 1]);
+        detail.RemainingSeatCount.Should().Be(1);
+
+        // Search endpoint baseline
+        var search = await passAClient.GetFromJsonAsync<PagedResult<TransportAdListModel>>(
+            "api/v1/TransportOffers?originCity=Tallinn&destinationCity=Tartu");
+        var searchCard = search!.Items.Should().ContainSingle(i => i.Id == offer.Id).Subject;
+        searchCard.RemainingSeatCount.Should().Be(1);
+
+        // Latest feed must report leg-aware RemainingSeatCount = 1 (not 0)
+        var latest = await passAClient.GetFromJsonAsync<List<TransportAdListModel>>("api/v1/Transports/Latest?count=50");
+        var latestCard = latest!.Should().ContainSingle(i => i.Id == offer.Id).Subject;
+        latestCard.RemainingSeatCount.Should().Be(1);
+
+        // My Ads must report leg-aware RemainingSeatCount = 1 (not 0)
+        var mine = await driverClient.GetFromJsonAsync<PagedResult<TransportAdListModel>>("api/v1/TransportOffers/mine");
+        var mineCard = mine!.Items.Should().ContainSingle(i => i.Id == offer.Id).Subject;
+        mineCard.RemainingSeatCount.Should().Be(1);
+    }
 }
