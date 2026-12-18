@@ -603,53 +603,62 @@ public class ModerationService : IModerationService
         var gateway = _identityAdminGateway
             ?? throw new InvalidOperationException("IIdentityAdminGateway is required for user moderation operations.");
 
-        var txResult = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
+        var lockResult = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
             var preCheck = await gateway.GetAdminUserAsync(targetUserId, ct);
             if (!preCheck.IsSuccess)
             {
-                return preCheck.ToFailure<LockUserTxOutcome>();
+                return preCheck;
             }
 
             if (preCheck.Data.IsAdmin)
             {
-                return ServiceResult.BadRequest<LockUserTxOutcome>("Cannot lock an Admin account.");
+                return ServiceResult.BadRequest<AdminUserModel>("Cannot lock an Admin account.");
             }
-
-            var now = _timeProvider.GetUtcNow().UtcDateTime;
-            var cascade = await _matchLifecycleService.CancelActiveMatchesAndFutureAdsForUserAsync(
-                targetUserId,
-                now,
-                "Participant account was suspended.",
-                "the other participant's account was suspended.",
-                ct);
 
             await _unitOfWork.Users.LockUsersForUpdateAsync([targetUserId], ct);
 
-            var lockResult = await gateway.LockUserAsync(targetUserId, ct);
-            if (!lockResult.IsSuccess)
+            var locked = await gateway.LockUserAsync(targetUserId, ct);
+            if (!locked.IsSuccess)
             {
-                return lockResult.ToFailure<LockUserTxOutcome>();
+                return locked;
             }
 
+            var now = _timeProvider.GetUtcNow().UtcDateTime;
             await _unitOfWork.TripShares.RevokeAllForUserAsync(targetUserId, now, ct);
             await _unitOfWork.TransportOffers.ClearLiveLocationForUserAsync(targetUserId, now, ct);
             await _sessionRevocationService.RevokeAllUserSessionsPersistenceAsync(targetUserId, now, ct);
             await _unitOfWork.SaveChangesAsync(ct);
 
-            return ServiceResult.Ok(new LockUserTxOutcome(lockResult.Data, cascade));
+            return locked;
         }, cancellationToken);
 
-        if (!txResult.IsSuccess)
+        if (!lockResult.IsSuccess)
         {
-            return txResult.ToFailure<AdminUserModel>();
+            return lockResult;
         }
+
+        // Run match/ad cascade in a second transaction after committing User lockout so any
+        // concurrent match, waitlist, or ad creation either committed before the User lock
+        // (and is caught by this scan) or observes the locked-out User after acquiring the lock.
+        var cascade = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
+        {
+            var now = _timeProvider.GetUtcNow().UtcDateTime;
+            var result = await _matchLifecycleService.CancelActiveMatchesAndFutureAdsForUserAsync(
+                targetUserId,
+                now,
+                "Participant account was suspended.",
+                "the other participant's account was suspended.",
+                ct);
+            await _unitOfWork.SaveChangesAsync(ct);
+            return result;
+        }, CancellationToken.None);
 
         await _sessionRevocationService.DisconnectUserSafelyAsync(targetUserId, CancellationToken.None);
 
-        await _matchLifecycleService.DispatchCancellationNotificationsAsync(txResult.Data.Cascade, CancellationToken.None);
+        await _matchLifecycleService.DispatchCancellationNotificationsAsync(cascade, CancellationToken.None);
         _logger.LogInformation("Admin {AdminId} locked user {TargetUserId}", actingAdminUserId, targetUserId);
-        return ServiceResult.Ok(txResult.Data.Model);
+        return ServiceResult.Ok(lockResult.Data);
     }
 
     public async Task<ServiceResult<AdminUserModel>> UnlockUserAsync(
@@ -668,6 +677,4 @@ public class ModerationService : IModerationService
 
         return result;
     }
-
-    private sealed record LockUserTxOutcome(AdminUserModel Model, MatchCascadeResult Cascade);
 }

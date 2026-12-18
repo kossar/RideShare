@@ -35,6 +35,21 @@ public static class AdReferenceHelper
         return null;
     }
 
+    public static async Task<ServiceResult<TDto>?> LockAndEnsureActingUserActiveAsync<TDto>(
+        IUnitOfWork unitOfWork,
+        Guid userId,
+        CancellationToken cancellationToken)
+        where TDto : notnull
+    {
+        await unitOfWork.Users.LockUsersForUpdateAsync([userId], cancellationToken);
+        if (!await unitOfWork.Users.IsActiveAsync(userId, cancellationToken))
+        {
+            return ServiceResult.Unauthorized<TDto>("Your account is not active.");
+        }
+
+        return null;
+    }
+
     public static (Guid LocationId, Location? SnapshotLocation) ResolveClonedLocation(
         Location sourceLocation,
         Guid userId)

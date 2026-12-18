@@ -495,7 +495,7 @@ public class AvatarStorageAndProcessorTests : IDisposable
         public IFaqRepository Faqs => throw new NotSupportedException();
         public ISavedAlertRepository SavedAlerts => new StubSavedAlertRepository();
         public IUserBlockRepository UserBlocks => new StubUserBlockRepository();
-        public IUserRepository Users => throw new NotSupportedException();
+        public IUserRepository Users => new StubUserRepository();
         public IRefreshTokenRepository RefreshTokens => throw new NotSupportedException();
         public RideShare.Domain.Entities.Schedule AddSchedule(RideShare.Domain.Entities.Schedule schedule) => throw new NotSupportedException();
         public void Detach(object entity) { }
@@ -504,6 +504,15 @@ public class AvatarStorageAndProcessorTests : IDisposable
         public Task<T> ExecuteInTransactionAsync<T>(Func<CancellationToken, Task<T>> action, CancellationToken cancellationToken = default) => action(cancellationToken);
         public Task<ServiceResult> ExecuteInTransactionAsync(Func<CancellationToken, Task<ServiceResult>> action, CancellationToken cancellationToken = default) => action(cancellationToken);
         public Task<ServiceResult<T>> ExecuteInTransactionAsync<T>(Func<CancellationToken, Task<ServiceResult<T>>> action, CancellationToken cancellationToken = default) where T : notnull => action(cancellationToken);
+    }
+
+    private sealed class StubUserRepository : IUserRepository
+    {
+        public Task<PublicUserBasicInfo?> GetPublicProfileInfoAsync(Guid userId, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<bool> IsActiveAsync(Guid userId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(true);
     }
 
     private sealed class StubTransportOfferRepository : ITransportOfferRepository

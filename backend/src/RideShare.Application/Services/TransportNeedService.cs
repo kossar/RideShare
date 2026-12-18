@@ -128,6 +128,18 @@ public class TransportNeedService : ITransportNeedService
                     MatchOccurrences: (List<AlertMatchOccurrence>?)null);
             }
 
+            var userInactiveError = await AdReferenceHelper.LockAndEnsureActingUserActiveAsync<TransportNeedModel>(
+                _unitOfWork,
+                userId,
+                ct);
+            if (userInactiveError != null)
+            {
+                return (
+                    Dto: (TransportNeedModel?)null,
+                    Error: userInactiveError,
+                    MatchOccurrences: (List<AlertMatchOccurrence>?)null);
+            }
+
             var occurrences = OccurrenceHelper.BuildOccurrences(model.StartAt, model.RecurrenceDates);
             Schedule? schedule = null;
             if (occurrences.Count > 1)
@@ -249,6 +261,17 @@ public class TransportNeedService : ITransportNeedService
                 return (
                     Dto: (TransportNeedModel?)null,
                     Error: ServiceResult.BadRequest<TransportNeedModel>("Source listing is missing required route details."));
+            }
+
+            var userInactiveError = await AdReferenceHelper.LockAndEnsureActingUserActiveAsync<TransportNeedModel>(
+                _unitOfWork,
+                userId,
+                ct);
+            if (userInactiveError != null)
+            {
+                return (
+                    Dto: (TransportNeedModel?)null,
+                    Error: userInactiveError);
             }
 
             var targetSourceStart = request.ReverseRoute ? source.DestinationLocation : source.StartLocation;

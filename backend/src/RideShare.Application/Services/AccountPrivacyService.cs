@@ -76,6 +76,12 @@ public sealed class AccountPrivacyService : IAccountPrivacyService
                     ct)
                 : MatchCascadeResult.Empty;
 
+            await _unitOfWork.Users.LockUsersForUpdateAsync([appUser.Id], ct);
+            if (!await _unitOfWork.Users.IsActiveAsync(appUser.Id, ct))
+            {
+                return ServiceResult.Unauthorized<DeleteProfileTxOutcome>("Your account is not active.");
+            }
+
             var deleteIdentityResult = await _identityGateway.SoftDeleteAndAnonymizeAsync(
                 appUser.Id,
                 anonymizedEmail,
