@@ -107,7 +107,7 @@ public class TravelerProfileIntegrationTests : IClassFixture<RideShareWebApplica
         });
         badBioResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         var badBioProblem = await badBioResp.Content.ReadFromJsonAsync<ValidationProblemDetails>();
-        badBioProblem!.Errors.Should().ContainKey("Bio");
+        badBioProblem!.Errors.Should().ContainKey("bio");
 
         var badChattinessResp = await client.PutAsJsonAsync("api/v1/Account/Profile", new UpdateProfileRequest
         {

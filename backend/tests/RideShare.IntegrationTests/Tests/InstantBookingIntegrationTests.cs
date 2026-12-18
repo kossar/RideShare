@@ -234,7 +234,7 @@ public class InstantBookingIntegrationTests : IClassFixture<RideShareWebApplicat
             BuildOfferRequest(originCity, "Tartu", instantBookEnabled: true, instantBookMinRating: 5.5m));
         invalidRatingResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         var problem = await invalidRatingResp.Content.ReadFromJsonAsync<ValidationProblemDetails>();
-        problem!.Errors.Should().ContainKey("InstantBookMinRating");
+        problem!.Errors.Should().ContainKey("instantBookMinRating");
 
         // Create Instant Book offer with guardrails
         var ibResp = await driverClient.PostAsJsonAsync(
