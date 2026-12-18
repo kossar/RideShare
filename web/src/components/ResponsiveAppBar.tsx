@@ -31,7 +31,7 @@ import { NavLink, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { AppContext } from "../context/AppContext";
 import { useThemeMode } from "../context/ThemeContext";
-import { EMPTY_AUTH, isAdminToken } from "../helpers/authStorage";
+import { EMPTY_AUTH, getUserIdFromToken, isAdminToken } from "../helpers/authStorage";
 import { subscribeUnreadMessagesChanged } from "../helpers/chatEvents";
 import { normalizeLanguage, setAppLanguage, SupportedLanguage } from "../i18n";
 import { AccountService } from "../services/AccountService";
@@ -53,27 +53,35 @@ const ResponsiveAppBar = () => {
   const isDark = mode === "dark";
   const isAdmin = isAdminToken(appState.auth.token);
   const authToken = appState.auth.token;
+  const tokenRef = React.useRef(authToken);
+  tokenRef.current = authToken;
+  const hasToken = Boolean(authToken);
+  const currentUserId = React.useMemo(() => getUserIdFromToken(authToken), [authToken]);
 
   const fetchUnreadMessagesCount = React.useCallback(async () => {
-    if (!authToken) {
-      setUnreadMessagesCount(0);
+    const token = tokenRef.current;
+    if (!hasToken || !token || getUserIdFromToken(token) !== currentUserId) {
+      if (!hasToken || !token) {
+        setUnreadMessagesCount(0);
+      }
       return;
     }
-    const res = await TransportService.getConversations(authToken, 1, 1);
+    const res = await TransportService.getConversations(token, 1, 1);
     if (res.ok && res.data) {
       setUnreadMessagesCount(res.data.totalUnreadCount ?? 0);
     }
-  }, [authToken]);
+  }, [currentUserId, hasToken]);
 
   React.useEffect(() => {
-    if (!authToken) {
+    const token = tokenRef.current;
+    if (!hasToken || !token) {
       setUnreadMessagesCount(0);
       return;
     }
 
     void fetchUnreadMessagesCount();
 
-    const unsubNotifs = RealtimeService.subscribeNotifications(authToken, (notification) => {
+    const unsubNotifs = RealtimeService.subscribeNotifications(token, (notification) => {
       if (notification.type === "ChatMessageReceived") {
         void fetchUnreadMessagesCount();
       }
@@ -90,7 +98,7 @@ const ResponsiveAppBar = () => {
       unsubReconnect();
       unsubLocalRead();
     };
-  }, [authToken, fetchUnreadMessagesCount]);
+  }, [currentUserId, fetchUnreadMessagesCount, hasToken]);
 
   const handleLanguageChange = (lang: SupportedLanguage) => {
     void setAppLanguage(lang);

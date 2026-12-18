@@ -24,6 +24,7 @@ import { MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from "r
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import type { NotificationModel } from "../../api/types";
+import { getUserIdFromToken } from "../../helpers/authStorage";
 import { ToTextHelper } from "../../helpers/ToTextHelper";
 import { normalizeLanguage } from "../../i18n";
 import { NotificationService } from "../../services/NotificationService";
@@ -84,20 +85,25 @@ const NotificationBell = ({ jwt }: NotificationBellProps) => {
     () => RealtimeService.getStatus() === "connected"
   );
   const requestIdRef = useRef(0);
+  const tokenRef = useRef(jwt);
+  tokenRef.current = jwt;
+  const hasToken = Boolean(jwt);
+  const currentUserId = useMemo(() => getUserIdFromToken(jwt), [jwt]);
 
   const { items, unreadCount } = notificationState;
   const open = Boolean(anchorEl);
 
   const fetchNotifications = useCallback(
     async (silent = false) => {
-      if (!jwt) return;
+      const token = tokenRef.current;
+      if (!hasToken || !token || getUserIdFromToken(token) !== currentUserId) return;
       const reqId = ++requestIdRef.current;
       if (!silent) {
         setLoading(true);
         setLoadError(null);
       }
 
-      const res = await NotificationService.getAll(jwt, 1, 30);
+      const res = await NotificationService.getAll(token, 1, 30);
       if (reqId !== requestIdRef.current) return;
 
       if (res.ok && res.data) {
@@ -112,11 +118,12 @@ const NotificationBell = ({ jwt }: NotificationBellProps) => {
 
       setLoading(false);
     },
-    [jwt]
+    [currentUserId, hasToken]
   );
 
   useEffect(() => {
-    if (!jwt) {
+    const token = tokenRef.current;
+    if (!hasToken || !token) {
       setNotificationState({ items: [], unreadCount: 0 });
       setRealtimeConnected(false);
       return;
@@ -127,7 +134,7 @@ const NotificationBell = ({ jwt }: NotificationBellProps) => {
     const unsubStatus = RealtimeService.onStatusChange((status) => {
       setRealtimeConnected(status === "connected");
     });
-    const unsubNotifications = RealtimeService.subscribeNotifications(jwt, (notification) => {
+    const unsubNotifications = RealtimeService.subscribeNotifications(token, (notification) => {
       setNotificationState((prev) => {
         if (notification.id && prev.items.some((item) => item.id === notification.id)) {
           return prev;
@@ -148,10 +155,10 @@ const NotificationBell = ({ jwt }: NotificationBellProps) => {
       unsubNotifications();
       unsubReconnect();
     };
-  }, [fetchNotifications, jwt]);
+  }, [currentUserId, fetchNotifications, hasToken]);
 
   useEffect(() => {
-    if (!jwt || realtimeConnected) {
+    if (!hasToken || realtimeConnected) {
       return;
     }
 
@@ -164,7 +171,7 @@ const NotificationBell = ({ jwt }: NotificationBellProps) => {
     return () => {
       window.clearInterval(intervalId);
     };
-  }, [fetchNotifications, jwt, realtimeConnected]);
+  }, [fetchNotifications, hasToken, realtimeConnected]);
 
   const handleOpen = (event: MouseEvent<HTMLElement>) => {
     setAnchorEl(event.currentTarget);

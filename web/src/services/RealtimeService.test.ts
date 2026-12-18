@@ -416,7 +416,12 @@ describe("RealtimeService", () => {
     unsubReconnected();
   });
 
-  it("stops a Reconnecting HubConnection before replacing it and ignores stale HUB_EVENTS from the old connection", async () => {
+  it("stops a Reconnecting HubConnection before replacing it on user switch and ignores stale HUB_EVENTS from the old connection", async () => {
+    const makeJwt = (userId: string) =>
+      `hdr.${window.btoa(JSON.stringify({ nameid: userId }))}.sig`;
+    const jwtUser1 = makeJwt("u-1");
+    const jwtUser2 = makeJwt("u-2");
+
     const conn1 = mockHub.createConnection();
     const conn2 = mockHub.createConnection();
     mockHub.enqueueConnections(conn1, conn2);
@@ -435,13 +440,13 @@ describe("RealtimeService", () => {
     const matchEvents: unknown[] = [];
     const chatMessages: unknown[] = [];
 
-    const unsubNotif = RealtimeService.subscribeNotifications("jwt-1", (n) =>
+    const unsubNotif = RealtimeService.subscribeNotifications(jwtUser1, (n) =>
       notifications.push(n)
     );
-    const unsubMatch = RealtimeService.subscribeMatchStatusChanged("jwt-1", (e) =>
+    const unsubMatch = RealtimeService.subscribeMatchStatusChanged(jwtUser1, (e) =>
       matchEvents.push(e)
     );
-    const unsubChat = RealtimeService.subscribeRideChat("jwt-1", "tr-reconnecting", (m) =>
+    const unsubChat = RealtimeService.subscribeRideChat(jwtUser1, "tr-reconnecting", (m) =>
       chatMessages.push(m)
     );
 
@@ -455,7 +460,7 @@ describe("RealtimeService", () => {
     expect(conn1.connection.state).toBe(HubConnectionState.Reconnecting);
     expect(RealtimeService.getStatus()).toBe("reconnecting");
 
-    const connected = await RealtimeService.ensureConnected("jwt-1");
+    const connected = await RealtimeService.ensureConnected(jwtUser2);
     expect(connected).toBe(true);
     expect(conn1.connection.stop).toHaveBeenCalledTimes(1);
     expect(conn1.connection.state).toBe(HubConnectionState.Disconnected);
@@ -520,7 +525,12 @@ describe("RealtimeService", () => {
     unsubNotif();
   });
 
-  it("coalesces concurrent ensureConnected calls while stopping a Reconnecting connection", async () => {
+  it("coalesces concurrent ensureConnected calls while stopping a Reconnecting connection on user switch", async () => {
+    const makeJwt = (userId: string) =>
+      `hdr.${window.btoa(JSON.stringify({ nameid: userId }))}.sig`;
+    const jwtUser1 = makeJwt("u-1");
+    const jwtUser2 = makeJwt("u-2");
+
     const conn1 = mockHub.createConnection();
     const conn2 = mockHub.createConnection();
     const conn3 = mockHub.createConnection();
@@ -537,7 +547,7 @@ describe("RealtimeService", () => {
         })
     );
 
-    const unsubNotif = RealtimeService.subscribeNotifications("jwt-1", () => {});
+    const unsubNotif = RealtimeService.subscribeNotifications(jwtUser1, () => {});
     await vi.waitFor(() => {
       expect(conn1.connection.start).toHaveBeenCalledTimes(1);
       expect(RealtimeService.getStatus()).toBe("connected");
@@ -546,8 +556,8 @@ describe("RealtimeService", () => {
 
     conn1.triggerReconnecting();
 
-    const p1 = RealtimeService.ensureConnected("jwt-1");
-    const p2 = RealtimeService.ensureConnected("jwt-1");
+    const p1 = RealtimeService.ensureConnected(jwtUser2);
+    const p2 = RealtimeService.ensureConnected(jwtUser2);
 
     expect(conn1.connection.stop).toHaveBeenCalledTimes(1);
     expect(conn2.connection.start).not.toHaveBeenCalled();
@@ -909,6 +919,222 @@ describe("RealtimeService", () => {
       jwtFresh,
     ]);
     expect(urlOptions?.accessTokenFactory?.()).toBe(jwtFresh);
+
+    unsubNotif();
+  });
+
+  it("preserves an active Reconnecting connection when token refresh propagates ensureConnected for the same user", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-16T08:00:00Z"));
+
+    const makeJwtWithExp = (userId: string, expOffsetSec: number, jti: string) => {
+      const exp = Math.floor(Date.now() / 1000) + expOffsetSec;
+      return `hdr.${window.btoa(JSON.stringify({ nameid: userId, exp, jti }))}.sig`;
+    };
+
+    const jwtInitial = makeJwtWithExp("u-1", 5, "initial");
+    const jwtFresh = makeJwtWithExp("u-1", 900, "fresh");
+    const onReconnected = vi.fn();
+    const joinStates: boolean[] = [];
+
+    // Simulate App.tsx handleTokenRefresh updating React state and triggering ensureConnected(jwtFresh)
+    const refreshHandler = vi.fn(async () => {
+      void RealtimeService.ensureConnected(jwtFresh);
+      return { status: "refreshed" as const, token: jwtFresh };
+    });
+
+    RealtimeService.setTokenRefreshHandler(refreshHandler);
+    const unsubReconnected = RealtimeService.onReconnected(onReconnected);
+    const unsubRide = RealtimeService.subscribeRideChat(
+      jwtInitial,
+      "tr-reconnecting",
+      () => {},
+      (joined) => joinStates.push(joined)
+    );
+
+    await vi.waitFor(() => {
+      expect(mockHub.connection.start).toHaveBeenCalledTimes(1);
+      expect(mockHub.connection.invoke).toHaveBeenCalledWith("JoinRide", "tr-reconnecting");
+    });
+    expect(joinStates[joinStates.length - 1]).toBe(true);
+
+    const urlOptions = mockHub.withUrl.mock.calls[mockHub.withUrl.mock.calls.length - 1]?.[1] as
+      { accessTokenFactory?: () => string | Promise<string> } | undefined;
+
+    mockHub.connection.invoke.mockClear();
+    onReconnected.mockClear();
+
+    // Advance past JWT expiry and enter SignalR automatic Reconnecting state
+    await vi.advanceTimersByTimeAsync(10_000);
+    mockHub.triggerReconnecting();
+    expect(RealtimeService.getStatus()).toBe("reconnecting");
+    expect(joinStates[joinStates.length - 1]).toBe(false);
+
+    // SignalR calls accessTokenFactory during reconnect -> triggers refresh -> ensureConnected(jwtFresh)
+    const refreshedToken = await urlOptions?.accessTokenFactory?.();
+    expect(refreshedToken).toBe(jwtFresh);
+    expect(mockHub.connection.stop).not.toHaveBeenCalled();
+    expect(mockHub.connection.start).toHaveBeenCalledTimes(1);
+    expect(RealtimeService.getStatus()).toBe("reconnecting");
+
+    // SignalR completes automatic reconnect -> must rejoin active rides and notify onReconnected
+    mockHub.triggerReconnected();
+    await vi.waitFor(() => {
+      expect(mockHub.connection.invoke).toHaveBeenCalledWith("JoinRide", "tr-reconnecting");
+      expect(onReconnected).toHaveBeenCalledTimes(1);
+    });
+    expect(joinStates[joinStates.length - 1]).toBe(true);
+    expect(RealtimeService.getStatus()).toBe("connected");
+
+    unsubRide();
+    unsubReconnected();
+  });
+
+  it("preserves in-flight executeRetry when token refresh propagates ensureConnected for the same user and still runs JoinRide and onReconnected", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-16T08:00:00Z"));
+
+    const makeJwtWithExp = (userId: string, expOffsetSec: number, jti: string) => {
+      const exp = Math.floor(Date.now() / 1000) + expOffsetSec;
+      return `hdr.${window.btoa(JSON.stringify({ nameid: userId, exp, jti }))}.sig`;
+    };
+
+    const jwtInitial = makeJwtWithExp("u-1", 5, "initial");
+    const jwtFresh = makeJwtWithExp("u-1", 900, "fresh");
+    const onReconnected = vi.fn();
+    const joinStates: boolean[] = [];
+
+    // Simulate App.tsx handleTokenRefresh calling setAuth(nextAuth) which invokes ensureConnected(jwtFresh)
+    const refreshHandler = vi.fn(async () => {
+      void RealtimeService.ensureConnected(jwtFresh);
+      return { status: "refreshed" as const, token: jwtFresh };
+    });
+
+    RealtimeService.setTokenRefreshHandler(refreshHandler);
+    const unsubReconnected = RealtimeService.onReconnected(onReconnected);
+    const unsubRide = RealtimeService.subscribeRideChat(
+      jwtInitial,
+      "tr-retry-refresh",
+      () => {},
+      (joined) => joinStates.push(joined)
+    );
+
+    await vi.waitFor(() => {
+      expect(mockHub.connection.start).toHaveBeenCalledTimes(1);
+      expect(mockHub.connection.invoke).toHaveBeenCalledWith("JoinRide", "tr-retry-refresh");
+    });
+
+    mockHub.connection.invoke.mockClear();
+    onReconnected.mockClear();
+    mockHub.triggerClose();
+
+    await vi.advanceTimersByTimeAsync(15_000);
+
+    await vi.waitFor(() => {
+      expect(refreshHandler).toHaveBeenCalledTimes(1);
+      expect(mockHub.connection.start).toHaveBeenCalledTimes(2);
+      expect(mockHub.connection.invoke).toHaveBeenCalledWith("JoinRide", "tr-retry-refresh");
+      expect(onReconnected).toHaveBeenCalledTimes(1);
+    });
+    expect(joinStates[joinStates.length - 1]).toBe(true);
+    expect(RealtimeService.getStatus()).toBe("connected");
+
+    unsubRide();
+    unsubReconnected();
+  });
+
+  it("recovers cleanly when connectWithGeneration or executeRetry receives an aborted refresh", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-16T08:00:00Z"));
+
+    const makeJwtWithExp = (userId: string, expOffsetSec: number, jti: string) => {
+      const exp = Math.floor(Date.now() / 1000) + expOffsetSec;
+      return `hdr.${window.btoa(JSON.stringify({ nameid: userId, exp, jti }))}.sig`;
+    };
+
+    const jwtExpired = makeJwtWithExp("u-1", -10, "expired");
+    const jwtFresh = makeJwtWithExp("u-1", 900, "fresh");
+
+    // 1st attempt (connectWithGeneration): aborted without a new token -> schedules retry
+    // 2nd attempt (executeRetry): aborted without a new token -> schedules another retry
+    // 3rd attempt (executeRetry): refreshed -> connects and notifies onReconnected
+    const refreshHandler = vi
+      .fn()
+      .mockResolvedValueOnce({ status: "aborted" })
+      .mockResolvedValueOnce({ status: "aborted" })
+      .mockResolvedValueOnce({ status: "refreshed", token: jwtFresh });
+
+    const onReconnected = vi.fn();
+    RealtimeService.setTokenRefreshHandler(refreshHandler);
+    const unsubReconnected = RealtimeService.onReconnected(onReconnected);
+    const unsubRide = RealtimeService.subscribeRideChat(jwtExpired, "tr-aborted-retry", () => {});
+
+    await vi.waitFor(() => {
+      expect(refreshHandler).toHaveBeenCalledTimes(1);
+      expect(RealtimeService.getStatus()).toBe("disconnected");
+    });
+
+    await vi.advanceTimersByTimeAsync(15_000);
+    await vi.waitFor(() => {
+      expect(refreshHandler).toHaveBeenCalledTimes(2);
+      expect(RealtimeService.getStatus()).toBe("disconnected");
+    });
+
+    await vi.advanceTimersByTimeAsync(15_000);
+    await vi.waitFor(() => {
+      expect(refreshHandler).toHaveBeenCalledTimes(3);
+      expect(mockHub.connection.start).toHaveBeenCalledTimes(1);
+      expect(mockHub.connection.invoke).toHaveBeenCalledWith("JoinRide", "tr-aborted-retry");
+      expect(onReconnected).toHaveBeenCalledTimes(1);
+    });
+    expect(RealtimeService.getStatus()).toBe("connected");
+
+    unsubRide();
+    unsubReconnected();
+  });
+
+  it("retries immediately in startConnection when 401 occurs after ensureConnected updated currentJwt during startup", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-16T08:00:00Z"));
+
+    const makeJwtWithExp = (userId: string, expOffsetSec: number, jti: string) => {
+      const exp = Math.floor(Date.now() / 1000) + expOffsetSec;
+      return `hdr.${window.btoa(JSON.stringify({ nameid: userId, exp, jti }))}.sig`;
+    };
+
+    const jwtOld = makeJwtWithExp("u-1", 300, "old");
+    const jwtFresh = makeJwtWithExp("u-1", 900, "fresh");
+    const refreshHandler = vi.fn().mockResolvedValue({ status: "aborted" });
+    RealtimeService.setTokenRefreshHandler(refreshHandler);
+
+    let rejectFirstStart!: (err: unknown) => void;
+    mockHub.connection.start
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((_resolve, reject) => {
+            rejectFirstStart = reject;
+          })
+      )
+      .mockImplementationOnce(async () => {
+        mockHub.connection.state = HubConnectionState.Connected;
+      });
+
+    const unsubNotif = RealtimeService.subscribeNotifications(jwtOld, () => {});
+    await vi.waitFor(() => {
+      expect(mockHub.connection.start).toHaveBeenCalledTimes(1);
+    });
+
+    // While connection.start() is in flight with jwtOld, ensureConnected updates currentJwt to jwtFresh
+    void RealtimeService.ensureConnected(jwtFresh);
+
+    // First connection.start() rejects with 401 -> must detect startedWithJwt !== jwtFresh and retry immediately
+    rejectFirstStart(new HttpError("Unauthorized", 401));
+
+    await vi.waitFor(() => {
+      expect(mockHub.connection.start).toHaveBeenCalledTimes(2);
+      expect(RealtimeService.getStatus()).toBe("connected");
+    });
+    expect(refreshHandler).not.toHaveBeenCalled();
 
     unsubNotif();
   });
