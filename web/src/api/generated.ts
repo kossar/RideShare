@@ -4995,8 +4995,8 @@ export interface operations {
     };
     Devices_UnregisterDeviceByToken: {
         parameters: {
-            query?: {
-                pushToken?: string;
+            query: {
+                pushToken: string;
             };
             header?: never;
             path?: never;
@@ -7625,9 +7625,9 @@ export interface operations {
     };
     Transports_GetSuggestions: {
         parameters: {
-            query?: {
-                adType?: "Need" | "Offer";
-                adId?: string;
+            query: {
+                adType: "Need" | "Offer";
+                adId: string;
                 page?: number;
                 pageSize?: number;
             };

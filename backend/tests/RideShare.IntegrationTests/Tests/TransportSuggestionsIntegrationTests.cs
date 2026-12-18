@@ -82,6 +82,12 @@ public class TransportSuggestionsIntegrationTests : IClassFixture<RideShareWebAp
             .StatusCode.Should().Be(HttpStatusCode.Created);
 
         // Validation errors
+        (await rider.GetAsync("api/v1/Transports/suggestions"))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await rider.GetAsync($"api/v1/Transports/suggestions?adType=Need"))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await rider.GetAsync($"api/v1/Transports/suggestions?adId={Guid.NewGuid()}"))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await rider.GetAsync($"api/v1/Transports/suggestions?adType=Any&adId={Guid.NewGuid()}"))
             .StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await rider.GetAsync($"api/v1/Transports/suggestions?adType=Need&adId={Guid.Empty}"))

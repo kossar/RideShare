@@ -1,12 +1,20 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Reflection;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using FluentAssertions;
+using FluentValidation;
+using FluentValidation.Validators;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ApiExplorer;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using RideShare.API.Services;
+using RideShare.Application.Common;
+using RideShare.Application.DTOs.Device;
+using RideShare.Application.DTOs.Transport;
 using RideShare.IntegrationTests.Factories;
 using Swashbuckle.AspNetCore.Swagger;
 using Xunit;
@@ -657,6 +665,128 @@ public class OpenApiExportTests : IClassFixture<RideShareWebApplicationFactory>
         badLoginProblem.Should().NotBeNull();
         badLoginProblem!.Status.Should().Be(401);
         badLoginProblem.Title.Should().Be("Invalid email or password.");
+    }
+
+    [Fact]
+    public void OpenApiDocument_RequiredQueryParameters_MatchFluentValidationRules()
+    {
+        var swaggerProvider = _factory.Services.GetRequiredService<ISwaggerProvider>();
+        var document = swaggerProvider.GetSwagger("v1");
+        var json = OpenApiExportHelper.SerializeV3(document);
+
+        using var parsed = JsonDocument.Parse(json);
+        var paths = parsed.RootElement.GetProperty("paths");
+
+        // Explicit assertions for Transports_GetSuggestions and Devices_UnregisterDeviceByToken
+        AssertQueryParamRequired(paths, "/api/v1/Transports/suggestions", "get", "adType", expectedRequired: true);
+        AssertQueryParamRequired(paths, "/api/v1/Transports/suggestions", "get", "adId", expectedRequired: true);
+        AssertQueryParamRequired(paths, "/api/v1/Transports/suggestions", "get", "page", expectedRequired: false);
+        AssertQueryParamRequired(paths, "/api/v1/Transports/suggestions", "get", "pageSize", expectedRequired: false);
+        AssertQueryParamRequired(paths, "/api/v1/Devices", "delete", "pushToken", expectedRequired: true);
+
+        // Generalized guard: every [FromQuery] DTO property rejected when empty by FluentValidation
+        // (via NotEmpty or default-instance validation) must be emitted as required: true in OpenAPI.
+        var apiExplorer = _factory.Services.GetRequiredService<IApiDescriptionGroupCollectionProvider>();
+        using var scope = _factory.Services.CreateScope();
+        var checkedValidatedQueryTypes = new HashSet<Type>();
+
+        foreach (var apiDesc in apiExplorer.ApiDescriptionGroups.Items.SelectMany(g => g.Items))
+        {
+            if (string.IsNullOrWhiteSpace(apiDesc.RelativePath) || string.IsNullOrWhiteSpace(apiDesc.HttpMethod))
+            {
+                continue;
+            }
+
+            foreach (var actionParam in apiDesc.ActionDescriptor.Parameters)
+            {
+                if (actionParam.BindingInfo?.BindingSource != BindingSource.Query)
+                {
+                    continue;
+                }
+
+                var dtoType = actionParam.ParameterType;
+                if (!dtoType.IsClass || dtoType == typeof(string))
+                {
+                    continue;
+                }
+
+                var validatorType = typeof(IValidator<>).MakeGenericType(dtoType);
+                if (scope.ServiceProvider.GetService(validatorType) is not IValidator validator)
+                {
+                    continue;
+                }
+
+                checkedValidatedQueryTypes.Add(dtoType);
+
+                var clrToQueryName = dtoType.GetProperties(BindingFlags.Public | BindingFlags.Instance)
+                    .ToDictionary(
+                        p => p.Name,
+                        p => p.GetCustomAttribute<QueryParamNameAttribute>()?.Name ?? p.Name,
+                        StringComparer.OrdinalIgnoreCase);
+
+                var requiredParamNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+                // 1. Properties with FluentValidation INotEmptyValidator rules
+                var descriptor = validator.CreateDescriptor();
+                foreach (var member in descriptor.GetMembersWithValidators())
+                {
+                    if (member.Any(v => v.Validator is INotEmptyValidator))
+                    {
+                        var queryName = clrToQueryName.TryGetValue(member.Key, out var mapped)
+                            ? mapped
+                            : member.Key;
+                        requiredParamNames.Add(queryName);
+                    }
+                }
+
+                // 2. Properties that fail validation on an empty/default DTO instance
+                var defaultInstance = Activator.CreateInstance(dtoType)!;
+                var validationResult = validator.Validate(new ValidationContext<object>(defaultInstance));
+                foreach (var error in validationResult.Errors)
+                {
+                    var queryName = clrToQueryName.TryGetValue(error.PropertyName, out var mapped)
+                        ? mapped
+                        : error.PropertyName;
+                    requiredParamNames.Add(queryName);
+                }
+
+                if (requiredParamNames.Count == 0)
+                {
+                    continue;
+                }
+
+                var openApiPath = "/" + apiDesc.RelativePath.TrimStart('/');
+                var httpMethod = apiDesc.HttpMethod.ToLowerInvariant();
+                foreach (var requiredParamName in requiredParamNames)
+                {
+                    AssertQueryParamRequired(paths, openApiPath, httpMethod, requiredParamName, expectedRequired: true);
+                }
+            }
+        }
+
+        checkedValidatedQueryTypes.Should().Contain(typeof(TransportSuggestionsQuery));
+        checkedValidatedQueryTypes.Should().Contain(typeof(UnregisterDeviceByTokenQuery));
+    }
+
+    private static void AssertQueryParamRequired(
+        JsonElement paths,
+        string path,
+        string method,
+        string paramName,
+        bool expectedRequired)
+    {
+        var op = paths.GetProperty(path).GetProperty(method);
+        var param = op.GetProperty("parameters").EnumerateArray()
+            .Should().ContainSingle(
+                p => p.GetProperty("in").GetString() == "query"
+                    && string.Equals(p.GetProperty("name").GetString(), paramName, StringComparison.OrdinalIgnoreCase),
+                $"{method.ToUpperInvariant()} {path} should declare query parameter '{paramName}'")
+            .Subject;
+
+        var isRequired = param.TryGetProperty("required", out var reqProp) && reqProp.GetBoolean();
+        isRequired.Should().Be(
+            expectedRequired,
+            $"{method.ToUpperInvariant()} {path} query parameter '{paramName}' required flag should be {expectedRequired}");
     }
 
     private static void AssertNullable(JsonElement schemas, string schemaName, string propertyName, bool expectedNullable)

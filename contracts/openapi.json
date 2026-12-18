@@ -2542,6 +2542,7 @@
           {
             "name": "pushToken",
             "in": "query",
+            "required": true,
             "schema": {
               "type": "string"
             }
@@ -6837,6 +6838,7 @@
           {
             "name": "adType",
             "in": "query",
+            "required": true,
             "schema": {
               "enum": [
                 "Need",
@@ -6848,6 +6850,7 @@
           {
             "name": "adId",
             "in": "query",
+            "required": true,
             "schema": {
               "type": "string",
               "format": "uuid"
