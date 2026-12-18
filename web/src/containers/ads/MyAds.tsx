@@ -39,6 +39,7 @@ import { Link as RouterLink, useSearchParams } from "react-router-dom";
 import type { TransportAdListModel } from "../../api/types";
 import { CTransportNeeds, CTransportOffers } from "../../configuration";
 import { AppContext } from "../../context/AppContext";
+import { getUserIdFromToken } from "../../helpers/authStorage";
 import { ToTextHelper } from "../../helpers/ToTextHelper";
 import { normalizeLanguage } from "../../i18n";
 import { BaseService } from "../../services/BaseService";
@@ -129,6 +130,10 @@ const MyAds = () => {
   } | null>(null);
   const [cloneTarget, setCloneTarget] = useState<CloneRideTarget | null>(null);
   const loadMoreControllerRef = useRef<AbortController | null>(null);
+  const tokenRef = useRef<string | null>(auth.token);
+  tokenRef.current = auth.token;
+  const hasToken = Boolean(auth.token);
+  const currentUserId = useMemo(() => getUserIdFromToken(auth.token), [auth.token]);
 
   const openCloneTarget = (ad: TransportAdListModel, reverseRoute: boolean) => {
     if (!ad.id) return;
@@ -147,7 +152,8 @@ const MyAds = () => {
     setLoadingMore(false);
     setLoadMoreError(null);
 
-    if (!auth.token) {
+    const token = tokenRef.current;
+    if (!hasToken || !token) {
       setLoading(false);
       return;
     }
@@ -167,12 +173,12 @@ const MyAds = () => {
       const [needsRes, offersRes] = await Promise.all([
         BaseService.getPaged<TransportAdListModel>(
           `${CTransportNeeds}/mine?${query}`,
-          auth.token,
+          token,
           controller.signal
         ),
         BaseService.getPaged<TransportAdListModel>(
           `${CTransportOffers}/mine?${query}`,
-          auth.token,
+          token,
           controller.signal
         ),
       ]);
@@ -209,7 +215,7 @@ const MyAds = () => {
       controller.abort();
       loadMoreControllerRef.current?.abort();
     };
-  }, [auth.token, statusTab, reloadTick, connectivityRetryTick]);
+  }, [hasToken, currentUserId, statusTab, reloadTick, connectivityRetryTick]);
 
   const visibleAds = useMemo(() => {
     const combined =
@@ -239,7 +245,8 @@ const MyAds = () => {
     ad.scheduleName?.trim() || t("myAds.recurringSeries");
 
   const handleConfirmDeleteSeries = async (reason?: string) => {
-    if (!deleteSeriesTarget || !auth.token) return;
+    const token = tokenRef.current;
+    if (!deleteSeriesTarget || !token) return;
     setDeletingSeries(true);
     setDeleteSeriesError(null);
     setDeleteSeriesSuccess(false);
@@ -247,8 +254,8 @@ const MyAds = () => {
     const baseEndpoint = deleteSeriesTarget.isTransportNeed ? CTransportNeeds : CTransportOffers;
     const seriesEndpoint = `${baseEndpoint}/schedule/${deleteSeriesTarget.scheduleId}`;
     const res = reason
-      ? await BaseService.deleteResource<void>(seriesEndpoint, auth.token, undefined, { reason })
-      : await BaseService.deleteResource<void>(seriesEndpoint, auth.token);
+      ? await BaseService.deleteResource<void>(seriesEndpoint, token, undefined, { reason })
+      : await BaseService.deleteResource<void>(seriesEndpoint, token);
 
     setDeletingSeries(false);
     setDeleteSeriesTarget(null);
@@ -288,7 +295,8 @@ const MyAds = () => {
         : needsTotalCount + offersTotalCount;
 
   const handleLoadMore = async () => {
-    if (!auth.token || loadingMore || !hasMore) return;
+    const token = tokenRef.current;
+    if (!token || loadingMore || !hasMore) return;
     const fetchNeeds = typeFilter !== "offers" && needsPage < needsTotalPages;
     const fetchOffers = typeFilter !== "needs" && offersPage < offersTotalPages;
     if (!fetchNeeds && !fetchOffers) return;
@@ -307,14 +315,14 @@ const MyAds = () => {
       fetchNeeds
         ? BaseService.getPaged<TransportAdListModel>(
             `${CTransportNeeds}/mine?page=${nextNeedsPage}&pageSize=${PAGE_SIZE}&status=${statusTab}`,
-            auth.token,
+            token,
             controller.signal
           )
         : Promise.resolve(null),
       fetchOffers
         ? BaseService.getPaged<TransportAdListModel>(
             `${CTransportOffers}/mine?page=${nextOffersPage}&pageSize=${PAGE_SIZE}&status=${statusTab}`,
-            auth.token,
+            token,
             controller.signal
           )
         : Promise.resolve(null),
