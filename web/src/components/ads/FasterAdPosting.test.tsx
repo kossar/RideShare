@@ -1024,4 +1024,281 @@ describe("Faster ad posting wizard UX", () => {
       expect(document.activeElement).toBe(needFeedback);
     });
   });
+
+  it("preserves outboundCreated in TransportOfferCreateEdit when navigating back to fix returnStartAt after partialFailure", async () => {
+    mockWizardDataEndpoints();
+    const postSpy = vi
+      .spyOn(BaseService, "post")
+      .mockResolvedValueOnce({
+        ok: true,
+        statusCode: 201,
+        data: { id: "offer-out", vehicleId: "veh-1" },
+      })
+      .mockResolvedValueOnce({
+        ok: false,
+        statusCode: 409,
+        errorCode: "schedule_conflict",
+        messages: ["Schedule conflict"],
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        statusCode: 201,
+        data: { id: "offer-ret", vehicleId: "veh-1" },
+      });
+
+    render(
+      <MemoryRouter>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-1", firstname: "Mari", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <TransportOfferCreateEdit />
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    await screen.findByDisplayValue("Tallinn");
+    fireEvent.click(screen.getByText(/Järgmine/i));
+    fireEvent.click(screen.getByText(/Järgmine/i));
+    fireEvent.click(screen.getByText(/Järgmine/i));
+
+    fireEvent.change(await screen.findByLabelText(/Vabu kohti/i), { target: { value: "2" } });
+    fireEvent.click(screen.getByText(/Homme hommikul/i));
+    fireEvent.click(screen.getByLabelText(/Lisa ka tagasisõidu kuulutus/i));
+    fireEvent.change(screen.getByLabelText(/Tagasisõidu algusaeg/i), {
+      target: { value: "20.05.2028 18:00" },
+    });
+    fireEvent.click(screen.getByText(/Järgmine/i));
+
+    fireEvent.click(await screen.findByText(/Lõpeta ja salvesta/i));
+
+    expect(
+      await screen.findByText(/Mineku kuulutus loodi, kuid tagasisõidu salvestamine ebaõnnestus/i)
+    ).toBeInTheDocument();
+    expect(postSpy).toHaveBeenCalledTimes(2);
+
+    // Navigate back to Step 3 (Details) and adjust returnStartAt
+    fireEvent.click(screen.getByRole("button", { name: /Tagasi/i }));
+    const returnInput = await screen.findByLabelText(/Tagasisõidu algusaeg/i);
+    fireEvent.change(returnInput, { target: { value: "21.05.2028 19:00" } });
+    fireEvent.click(screen.getByText(/Järgmine/i));
+
+    // Re-submit on Review: must only POST the return trip, not duplicate outbound
+    fireEvent.click(await screen.findByText(/Lõpeta ja salvesta/i));
+
+    await waitFor(() => {
+      expect(postSpy).toHaveBeenCalledTimes(3);
+    });
+    const retryPayload = postSpy.mock.calls[2][0] as Record<string, unknown>;
+    expect(retryPayload.startLocationId).toBe("loc-tartu");
+    expect(retryPayload.destinationLocationId).toBe("loc-tallinn");
+    expect(new Date(String(retryPayload.startAt)).getUTCDate()).toBe(21);
+    expect(mockNavigate).toHaveBeenCalledWith("/transportoffers");
+  });
+
+  it("preserves outboundCreated in TransportNeedCreateEdit when navigating back to fix returnStartAt after partialFailure", async () => {
+    mockWizardDataEndpoints();
+    const postSpy = vi
+      .spyOn(BaseService, "post")
+      .mockResolvedValueOnce({
+        ok: true,
+        statusCode: 201,
+        data: { id: "need-out" },
+      })
+      .mockResolvedValueOnce({
+        ok: false,
+        statusCode: 409,
+        errorCode: "schedule_conflict",
+        messages: ["Schedule conflict"],
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        statusCode: 201,
+        data: { id: "need-ret" },
+      });
+
+    render(
+      <MemoryRouter>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-1", firstname: "Mari", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <TransportNeedCreateEdit />
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    await screen.findByDisplayValue("Tallinn");
+    fireEvent.click(screen.getByText(/Järgmine/i));
+    await screen.findByDisplayValue("Tartu");
+    fireEvent.click(screen.getByText(/Järgmine/i));
+
+    fireEvent.change(await screen.findByLabelText(/Inimeste arv/i), { target: { value: "1" } });
+    fireEvent.click(screen.getByText(/Homme hommikul/i));
+    fireEvent.click(screen.getByLabelText(/Lisa ka tagasisõidu kuulutus/i));
+    fireEvent.change(screen.getByLabelText(/Tagasisõidu algusaeg/i), {
+      target: { value: "20.05.2028 18:00" },
+    });
+    fireEvent.click(screen.getByText(/Järgmine/i));
+
+    fireEvent.click(await screen.findByText(/Lõpeta ja salvesta/i));
+
+    expect(
+      await screen.findByText(/Mineku kuulutus loodi, kuid tagasisõidu salvestamine ebaõnnestus/i)
+    ).toBeInTheDocument();
+    expect(postSpy).toHaveBeenCalledTimes(2);
+
+    // Navigate back to Details step and adjust returnStartAt
+    fireEvent.click(screen.getByRole("button", { name: /Tagasi/i }));
+    const returnInput = await screen.findByLabelText(/Tagasisõidu algusaeg/i);
+    fireEvent.change(returnInput, { target: { value: "22.05.2028 19:00" } });
+    fireEvent.click(screen.getByText(/Järgmine/i));
+
+    // Re-submit on Review: must only POST the return trip, not duplicate outbound
+    fireEvent.click(await screen.findByText(/Lõpeta ja salvesta/i));
+
+    await waitFor(() => {
+      expect(postSpy).toHaveBeenCalledTimes(3);
+    });
+    const retryPayload = postSpy.mock.calls[2][0] as Record<string, unknown>;
+    expect(retryPayload.startLocationId).toBe("loc-tartu");
+    expect(retryPayload.destinationLocationId).toBe("loc-tallinn");
+    expect(new Date(String(retryPayload.startAt)).getUTCDate()).toBe(22);
+    expect(mockNavigate).toHaveBeenCalledWith("/transportneeds");
+  });
+
+  it("preserves outboundCreated when disabling returnTripEnabled after partialFailure without reposting outbound", async () => {
+    mockWizardDataEndpoints();
+    const postSpy = vi
+      .spyOn(BaseService, "post")
+      .mockResolvedValueOnce({
+        ok: true,
+        statusCode: 201,
+        data: { id: "offer-out", vehicleId: "veh-1" },
+      })
+      .mockResolvedValueOnce({
+        ok: false,
+        statusCode: 409,
+        errorCode: "schedule_conflict",
+        messages: ["Schedule conflict"],
+      });
+
+    render(
+      <MemoryRouter>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-1", firstname: "Mari", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <TransportOfferCreateEdit />
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    await screen.findByDisplayValue("Tallinn");
+    fireEvent.click(screen.getByText(/Järgmine/i));
+    fireEvent.click(screen.getByText(/Järgmine/i));
+    fireEvent.click(screen.getByText(/Järgmine/i));
+
+    fireEvent.change(await screen.findByLabelText(/Vabu kohti/i), { target: { value: "2" } });
+    fireEvent.click(screen.getByText(/Homme hommikul/i));
+    fireEvent.click(screen.getByLabelText(/Lisa ka tagasisõidu kuulutus/i));
+    fireEvent.change(screen.getByLabelText(/Tagasisõidu algusaeg/i), {
+      target: { value: "20.05.2028 18:00" },
+    });
+    fireEvent.click(screen.getByText(/Järgmine/i));
+
+    fireEvent.click(await screen.findByText(/Lõpeta ja salvesta/i));
+    expect(
+      await screen.findByText(/Mineku kuulutus loodi, kuid tagasisõidu salvestamine ebaõnnestus/i)
+    ).toBeInTheDocument();
+    expect(postSpy).toHaveBeenCalledTimes(2);
+
+    // Navigate back, disable return trip, and finish without duplicating outbound
+    fireEvent.click(screen.getByRole("button", { name: /Tagasi/i }));
+    fireEvent.click(await screen.findByLabelText(/Lisa ka tagasisõidu kuulutus/i));
+    fireEvent.click(screen.getByText(/Järgmine/i));
+    fireEvent.click(await screen.findByText(/Lõpeta ja salvesta/i));
+
+    await waitFor(() => {
+      expect(mockNavigate).toHaveBeenCalledWith("/transportoffers");
+    });
+    expect(postSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it("resets outboundCreated if an outbound-specific field is modified after partialFailure", async () => {
+    mockWizardDataEndpoints();
+    const postSpy = vi
+      .spyOn(BaseService, "post")
+      .mockResolvedValueOnce({
+        ok: true,
+        statusCode: 201,
+        data: { id: "offer-out-1", vehicleId: "veh-1" },
+      })
+      .mockResolvedValueOnce({
+        ok: false,
+        statusCode: 500,
+        messages: ["Return failed"],
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        statusCode: 201,
+        data: { id: "offer-out-2", vehicleId: "veh-1" },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        statusCode: 201,
+        data: { id: "offer-ret-2", vehicleId: "veh-1" },
+      });
+
+    render(
+      <MemoryRouter>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-1", firstname: "Mari", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <TransportOfferCreateEdit />
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    await screen.findByDisplayValue("Tallinn");
+    fireEvent.click(screen.getByText(/Järgmine/i));
+    fireEvent.click(screen.getByText(/Järgmine/i));
+    fireEvent.click(screen.getByText(/Järgmine/i));
+
+    fireEvent.change(await screen.findByLabelText(/Vabu kohti/i), { target: { value: "2" } });
+    fireEvent.click(screen.getByText(/Homme hommikul/i));
+    fireEvent.click(screen.getByLabelText(/Lisa ka tagasisõidu kuulutus/i));
+    fireEvent.change(screen.getByLabelText(/Tagasisõidu algusaeg/i), {
+      target: { value: "20.05.2028 18:00" },
+    });
+    fireEvent.click(screen.getByText(/Järgmine/i));
+
+    fireEvent.click(await screen.findByText(/Lõpeta ja salvesta/i));
+    expect(
+      await screen.findByText(/Mineku kuulutus loodi, kuid tagasisõidu salvestamine ebaõnnestus/i)
+    ).toBeInTheDocument();
+    expect(postSpy).toHaveBeenCalledTimes(2);
+
+    // Navigate back and modify an outbound-specific field (seat count)
+    fireEvent.click(screen.getByRole("button", { name: /Tagasi/i }));
+    fireEvent.change(await screen.findByLabelText(/Vabu kohti/i), { target: { value: "3" } });
+    fireEvent.click(screen.getByText(/Järgmine/i));
+    fireEvent.click(await screen.findByText(/Lõpeta ja salvesta/i));
+
+    await waitFor(() => {
+      expect(postSpy).toHaveBeenCalledTimes(4);
+    });
+    const newOutboundPayload = postSpy.mock.calls[2][0] as Record<string, unknown>;
+    expect(newOutboundPayload.availableSeatCount).toBe(3);
+    expect(mockNavigate).toHaveBeenCalledWith("/transportoffers");
+  });
 });
