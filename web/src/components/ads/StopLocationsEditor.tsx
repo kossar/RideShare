@@ -16,7 +16,7 @@ import {
   TextField,
   Typography,
 } from "@mui/material";
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { GeocodeSuggestionModel } from "../../api/types";
 import { canSwapAdjacentStops } from "../../helpers/multiStopHelpers";
@@ -24,6 +24,23 @@ import type { StopLocationDraft } from "../../types/adWizardTypes";
 import LocationAutocomplete from "../LocationAutocomplete";
 
 export const MAX_STOP_LOCATIONS = 10;
+
+let nextStopRowKeySeq = 0;
+
+function createStopRowKey(): string {
+  nextStopRowKeySeq += 1;
+  return `stop-row-${nextStopRowKeySeq}`;
+}
+
+function alignStopRowKeys(prev: string[], stops: StopLocationDraft[]): string[] {
+  if (prev.length === stops.length) {
+    return prev;
+  }
+  if (stops.length < prev.length) {
+    return prev.slice(0, stops.length);
+  }
+  return [...prev, ...stops.slice(prev.length).map((stop) => stop.id ?? createStopRowKey())];
+}
 
 export interface StopRowError {
   cityError?: string;
@@ -53,9 +70,17 @@ const StopLocationsEditor = ({
     () => new Set((bookedStopIds ?? []).filter((id): id is string => Boolean(id))),
     [bookedStopIds]
   );
+  const [rowKeys, setRowKeys] = useState<string[]>(() =>
+    stops.map((stop) => stop.id ?? createStopRowKey())
+  );
+
+  useEffect(() => {
+    setRowKeys((prev) => alignStopRowKeys(prev, stops));
+  }, [stops]);
 
   const handleAddStop = () => {
     if (stops.length >= maxStops) return;
+    setRowKeys((prev) => [...alignStopRowKeys(prev, stops), createStopRowKey()]);
     onChange([
       ...stops,
       {
@@ -77,12 +102,19 @@ const StopLocationsEditor = ({
   const handleRemoveStop = (index: number) => {
     const target = stops[index];
     if (target?.id && bookedStopIdSet.has(target.id)) return;
+    setRowKeys((prev) => alignStopRowKeys(prev, stops).filter((_, i) => i !== index));
     onChange(stops.filter((_, i) => i !== index));
   };
 
   const handleMoveStop = (index: number, direction: -1 | 1) => {
     if (!canSwapAdjacentStops(stops, index, direction, bookedStopIdSet)) return;
     const targetIndex = index + direction;
+    setRowKeys((prev) => {
+      const nextKeys = [...alignStopRowKeys(prev, stops)];
+      const [movedKey] = nextKeys.splice(index, 1);
+      nextKeys.splice(targetIndex, 0, movedKey);
+      return nextKeys;
+    });
     const next = [...stops];
     const [moved] = next.splice(index, 1);
     next.splice(targetIndex, 0, moved);
@@ -135,6 +167,7 @@ const StopLocationsEditor = ({
       ) : (
         <Stack spacing={1.5}>
           {stops.map((stop, index) => {
+            const rowKey = stop.id ?? rowKeys[index] ?? `stop-${index}`;
             const rowErr = errors?.[index];
             const hasCoords =
               typeof stop.latitude === "number" && typeof stop.longitude === "number";
@@ -144,11 +177,7 @@ const StopLocationsEditor = ({
               index < stops.length - 1 && canSwapAdjacentStops(stops, index, 1, bookedStopIdSet);
 
             return (
-              <Paper
-                key={stop.id ?? `stop-${index}`}
-                variant="outlined"
-                sx={{ p: 1.5, borderRadius: 2 }}
-              >
+              <Paper key={rowKey} variant="outlined" sx={{ p: 1.5, borderRadius: 2 }}>
                 <Stack
                   direction="row"
                   justifyContent="space-between"
@@ -223,7 +252,7 @@ const StopLocationsEditor = ({
                 </Stack>
 
                 <LocationAutocomplete
-                  id={`stop-autocomplete-${index}`}
+                  id={`stop-autocomplete-${rowKey}`}
                   label={t("ads.stops.searchLabel")}
                   onSelectSuggestion={(s) => handleSelectSuggestion(index, s)}
                   sx={{ mb: 1.5 }}
