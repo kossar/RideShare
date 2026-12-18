@@ -275,6 +275,99 @@ public class ReviewServiceTests
     }
 
     [Fact]
+    public async Task CreateAsync_WhenMatchTransitionsToNoShowBeforeLockAcquired_ReturnsConflictAndPersistsNoReview()
+    {
+        var fixedNow = new DateTimeOffset(2026, 12, 12, 12, 0, 0, TimeSpan.Zero);
+        var transportId = Guid.NewGuid();
+        var passengerId = Guid.NewGuid();
+        var driverId = Guid.NewGuid();
+        var initialAccess = new TransportReviewAccessInfo(
+            transportId,
+            ETransportStatus.Accepted,
+            passengerId,
+            driverId,
+            fixedNow.UtcDateTime.AddHours(-2));
+
+        var uow = new StubUnitOfWork(initialAccess, throwUniqueOnSave: false);
+        uow.TransportRepo.OnLockForReviewSubmission = () =>
+            uow.TransportRepo.CurrentAccess = initialAccess with { Status = ETransportStatus.NoShow };
+
+        var service = new ReviewService(uow, timeProvider: new FixedTimeProvider(fixedNow));
+
+        var result = await service.CreateAsync(
+            new CreateReviewRequest { TransportId = transportId, Rating = 5, Comment = "Concurrent review" },
+            passengerId);
+
+        result.Outcome.Should().Be(ServiceOutcome.Conflict);
+        result.ErrorMessage.Should().Be("You cannot review a ride marked as no-show.");
+        uow.TransportRepo.LockForReviewSubmissionCalls.Should().Be(1);
+        uow.TransportRepo.GetReviewAccessInfoCalls.Should().Be(2);
+        uow.ReviewRepo.AddedReviews.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task CreateAsync_WhenMatchTransitionsToCancelledBeforeLockAcquired_ReturnsConflictAndPersistsNoReview()
+    {
+        var fixedNow = new DateTimeOffset(2026, 12, 12, 12, 0, 0, TimeSpan.Zero);
+        var transportId = Guid.NewGuid();
+        var passengerId = Guid.NewGuid();
+        var driverId = Guid.NewGuid();
+        var initialAccess = new TransportReviewAccessInfo(
+            transportId,
+            ETransportStatus.Accepted,
+            passengerId,
+            driverId,
+            fixedNow.UtcDateTime.AddHours(-2));
+
+        var uow = new StubUnitOfWork(initialAccess, throwUniqueOnSave: false);
+        uow.TransportRepo.OnLockForReviewSubmission = () =>
+            uow.TransportRepo.CurrentAccess = initialAccess with { Status = ETransportStatus.Cancelled };
+
+        var service = new ReviewService(uow, timeProvider: new FixedTimeProvider(fixedNow));
+
+        var result = await service.CreateAsync(
+            new CreateReviewRequest { TransportId = transportId, Rating = 5, Comment = "Concurrent review" },
+            passengerId);
+
+        result.Outcome.Should().Be(ServiceOutcome.Conflict);
+        result.ErrorMessage.Should().Be("You can only review accepted or completed rides.");
+        uow.TransportRepo.LockForReviewSubmissionCalls.Should().Be(1);
+        uow.TransportRepo.GetReviewAccessInfoCalls.Should().Be(2);
+        uow.ReviewRepo.AddedReviews.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task CreateAsync_WhenMatchSoftDeletedBeforeLockAcquired_ReturnsNotFoundAndPersistsNoReview()
+    {
+        var fixedNow = new DateTimeOffset(2026, 12, 12, 12, 0, 0, TimeSpan.Zero);
+        var transportId = Guid.NewGuid();
+        var passengerId = Guid.NewGuid();
+        var driverId = Guid.NewGuid();
+        var initialAccess = new TransportReviewAccessInfo(
+            transportId,
+            ETransportStatus.Accepted,
+            passengerId,
+            driverId,
+            fixedNow.UtcDateTime.AddHours(-2));
+
+        var uow = new StubUnitOfWork(initialAccess, throwUniqueOnSave: false);
+        uow.TransportRepo.OnLockForReviewSubmission = () =>
+            uow.TransportRepo.CurrentAccess = null;
+
+        var service = new ReviewService(uow, timeProvider: new FixedTimeProvider(fixedNow));
+
+        var result = await service.CreateAsync(
+            new CreateReviewRequest { TransportId = transportId, Rating = 5, Comment = "Concurrent review" },
+            passengerId);
+
+        result.Outcome.Should().Be(ServiceOutcome.NotFound);
+        result.ErrorMessage.Should().Be("Ride match not found.");
+        uow.TransportRepo.LockForReviewSubmissionCalls.Should().Be(1);
+        uow.TransportRepo.GetReviewAccessInfoCalls.Should().Be(2);
+        uow.ReviewRepo.AddedReviews.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task ModerationService_DeleteReviewAsync_RecordsModerationMetadataAndSoftDeletes()
     {
         var fixedNow = new DateTimeOffset(2026, 12, 12, 15, 30, 0, TimeSpan.Zero);
@@ -496,15 +589,28 @@ public class ReviewServiceTests
 
     private sealed class StubTransportRepository : ITransportRepository
     {
-        private readonly TransportReviewAccessInfo _access;
-
         public StubTransportRepository(TransportReviewAccessInfo access)
         {
-            _access = access;
+            CurrentAccess = access;
         }
 
-        public Task<TransportReviewAccessInfo?> GetReviewAccessInfoAsync(Guid id, CancellationToken cancellationToken = default) =>
-            Task.FromResult<TransportReviewAccessInfo?>(_access.Id == id ? _access : null);
+        public TransportReviewAccessInfo? CurrentAccess { get; set; }
+        public Action? OnLockForReviewSubmission { get; set; }
+        public int LockForReviewSubmissionCalls { get; private set; }
+        public int GetReviewAccessInfoCalls { get; private set; }
+
+        public Task<TransportReviewAccessInfo?> GetReviewAccessInfoAsync(Guid id, CancellationToken cancellationToken = default)
+        {
+            GetReviewAccessInfoCalls++;
+            return Task.FromResult<TransportReviewAccessInfo?>(CurrentAccess?.Id == id ? CurrentAccess : null);
+        }
+
+        public Task LockForReviewSubmissionAsync(Guid transportId, CancellationToken cancellationToken = default)
+        {
+            LockForReviewSubmissionCalls++;
+            OnLockForReviewSubmission?.Invoke();
+            return Task.CompletedTask;
+        }
 
         public Task<PagedResult<TransportMatchModel>> GetMatchesForNeedAsync(Guid needId, Guid? onlySubmitterUserId, Guid viewerUserId, int page = PaginationParams.DefaultPage, int pageSize = PaginationParams.DefaultPageSize, ETransportStatus? status = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<PagedResult<TransportMatchModel>> GetMatchesForOfferAsync(Guid offerId, Guid? onlySubmitterUserId, Guid viewerUserId, int page = PaginationParams.DefaultPage, int pageSize = PaginationParams.DefaultPageSize, ETransportStatus? status = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();

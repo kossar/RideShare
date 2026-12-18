@@ -42,43 +42,12 @@ public class ReviewService : IReviewService
         Guid reviewerUserId,
         CancellationToken cancellationToken = default)
     {
-        var access = await _unitOfWork.Transports.GetReviewAccessInfoAsync(request.TransportId, cancellationToken);
-        if (access == null)
+        var preCheck = await _unitOfWork.Transports.GetReviewAccessInfoAsync(request.TransportId, cancellationToken);
+        var preCheckUtcNow = _timeProvider.GetUtcNow().UtcDateTime;
+        var preValidation = ValidateReviewCreationAccess(preCheck, reviewerUserId, preCheckUtcNow);
+        if (preValidation != null)
         {
-            return ServiceResult.NotFound<ReviewModel>("Ride match not found.");
-        }
-
-        if (access.NeedUserId != reviewerUserId && access.OfferUserId != reviewerUserId)
-        {
-            return ServiceResult.Forbidden<ReviewModel>("You can only review rides you participated in.");
-        }
-
-        var isReviewerNeedOwner = access.NeedUserId == reviewerUserId;
-        var revieweeUserId = isReviewerNeedOwner ? access.OfferUserId : access.NeedUserId;
-        if (revieweeUserId == reviewerUserId)
-        {
-            return ServiceResult.BadRequest<ReviewModel>("You cannot review yourself.");
-        }
-
-        if (access.Status == ETransportStatus.NoShow)
-        {
-            return ServiceResult.Conflict<ReviewModel>("You cannot review a ride marked as no-show.");
-        }
-
-        if (access.Status != ETransportStatus.Accepted && access.Status != ETransportStatus.Completed)
-        {
-            return ServiceResult.Conflict<ReviewModel>("You can only review accepted or completed rides.");
-        }
-
-        var utcNow = _timeProvider.GetUtcNow().UtcDateTime;
-        if (access.StartAt > utcNow)
-        {
-            return ServiceResult.Conflict<ReviewModel>("You can only review a ride after its departure time has passed.");
-        }
-
-        if (utcNow > access.StartAt + ReviewSubmissionWindow)
-        {
-            return ServiceResult.Conflict<ReviewModel>("The 14-day window to submit a review for this ride has expired.");
+            return preValidation;
         }
 
         var sanitizedComment = _textSanitizer.SanitizeOrNull(request.Comment);
@@ -90,7 +59,22 @@ public class ReviewService : IReviewService
 
         var txResult = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
-            await _unitOfWork.Transports.LockForReviewSubmissionAsync(access.Id, ct);
+            await _unitOfWork.Transports.LockForReviewSubmissionAsync(request.TransportId, ct);
+
+            var access = await _unitOfWork.Transports.GetReviewAccessInfoAsync(request.TransportId, ct);
+            var utcNow = _timeProvider.GetUtcNow().UtcDateTime;
+            var lockedValidation = ValidateReviewCreationAccess(access, reviewerUserId, utcNow);
+            if (lockedValidation != null)
+            {
+                return (
+                    Failure: lockedValidation,
+                    ReviewId: Guid.Empty,
+                    CounterpartHadReviewed: false,
+                    Access: (TransportReviewAccessInfo?)null);
+            }
+
+            var isReviewerNeedOwner = access!.NeedUserId == reviewerUserId;
+            var revieweeUserId = isReviewerNeedOwner ? access.OfferUserId : access.NeedUserId;
 
             var (hasActiveReview, hasModeratedReview) = await _unitOfWork.Reviews.GetSubmissionBlockStateAsync(
                 reviewerUserId,
@@ -101,7 +85,8 @@ public class ReviewService : IReviewService
                 return (
                     Failure: ServiceResult.Conflict<ReviewModel>("You have already reviewed this ride."),
                     ReviewId: Guid.Empty,
-                    CounterpartHadReviewed: false);
+                    CounterpartHadReviewed: false,
+                    Access: (TransportReviewAccessInfo?)null);
             }
 
             if (hasModeratedReview)
@@ -110,7 +95,8 @@ public class ReviewService : IReviewService
                     Failure: ServiceResult.Conflict<ReviewModel>(
                         "Your review for this ride was removed by moderation and cannot be resubmitted."),
                     ReviewId: Guid.Empty,
-                    CounterpartHadReviewed: false);
+                    CounterpartHadReviewed: false,
+                    Access: (TransportReviewAccessInfo?)null);
             }
 
             var counterpartReview = await _unitOfWork.Reviews.GetCounterpartReviewForTransportAsync(
@@ -142,10 +128,15 @@ public class ReviewService : IReviewService
                 return (
                     Failure: ServiceResult.Conflict<ReviewModel>("You have already reviewed this ride."),
                     ReviewId: Guid.Empty,
-                    CounterpartHadReviewed: false);
+                    CounterpartHadReviewed: false,
+                    Access: (TransportReviewAccessInfo?)null);
             }
 
-            return (Failure: (ServiceResult<ReviewModel>?)null, ReviewId: entity.Id, CounterpartHadReviewed: counterpartReview != null);
+            return (
+                Failure: (ServiceResult<ReviewModel>?)null,
+                ReviewId: entity.Id,
+                CounterpartHadReviewed: counterpartReview != null,
+                Access: (TransportReviewAccessInfo?)access);
         }, cancellationToken);
 
         if (txResult.Failure != null)
@@ -153,19 +144,72 @@ public class ReviewService : IReviewService
             return txResult.Failure;
         }
 
-        var revieweeIsDeleted = isReviewerNeedOwner ? access.OfferUserIsDeleted : access.NeedUserIsDeleted;
+        var committedAccess = txResult.Access!;
+        var committedReviewerIsNeedOwner = committedAccess.NeedUserId == reviewerUserId;
+        var committedRevieweeUserId = committedReviewerIsNeedOwner
+            ? committedAccess.OfferUserId
+            : committedAccess.NeedUserId;
+        var revieweeIsDeleted = committedReviewerIsNeedOwner
+            ? committedAccess.OfferUserIsDeleted
+            : committedAccess.NeedUserIsDeleted;
         if (!txResult.CounterpartHadReviewed && !revieweeIsDeleted)
         {
-            var reviewerFullName = isReviewerNeedOwner ? access.NeedUserFullName : access.OfferUserFullName;
+            var reviewerFullName = committedReviewerIsNeedOwner
+                ? committedAccess.NeedUserFullName
+                : committedAccess.OfferUserFullName;
             await NotifyCounterpartReviewSubmittedSafelyAsync(
-                access,
-                revieweeUserId,
+                committedAccess,
+                committedRevieweeUserId,
                 reviewerFullName,
                 cancellationToken);
         }
 
         var dto = await _unitOfWork.Reviews.GetDtoByIdAsync(txResult.ReviewId, cancellationToken);
         return ServiceResult.Ok(dto!);
+    }
+
+    private static ServiceResult<ReviewModel>? ValidateReviewCreationAccess(
+        TransportReviewAccessInfo? access,
+        Guid reviewerUserId,
+        DateTime utcNow)
+    {
+        if (access == null)
+        {
+            return ServiceResult.NotFound<ReviewModel>("Ride match not found.");
+        }
+
+        if (access.NeedUserId != reviewerUserId && access.OfferUserId != reviewerUserId)
+        {
+            return ServiceResult.Forbidden<ReviewModel>("You can only review rides you participated in.");
+        }
+
+        var revieweeUserId = access.NeedUserId == reviewerUserId ? access.OfferUserId : access.NeedUserId;
+        if (revieweeUserId == reviewerUserId)
+        {
+            return ServiceResult.BadRequest<ReviewModel>("You cannot review yourself.");
+        }
+
+        if (access.Status == ETransportStatus.NoShow)
+        {
+            return ServiceResult.Conflict<ReviewModel>("You cannot review a ride marked as no-show.");
+        }
+
+        if (access.Status != ETransportStatus.Accepted && access.Status != ETransportStatus.Completed)
+        {
+            return ServiceResult.Conflict<ReviewModel>("You can only review accepted or completed rides.");
+        }
+
+        if (access.StartAt > utcNow)
+        {
+            return ServiceResult.Conflict<ReviewModel>("You can only review a ride after its departure time has passed.");
+        }
+
+        if (utcNow > access.StartAt + ReviewSubmissionWindow)
+        {
+            return ServiceResult.Conflict<ReviewModel>("The 14-day window to submit a review for this ride has expired.");
+        }
+
+        return null;
     }
 
     private Task NotifyCounterpartReviewSubmittedSafelyAsync(

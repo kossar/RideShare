@@ -13,6 +13,7 @@ using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Identity;
 using RideShare.Application.DTOs.Location;
 using RideShare.Application.DTOs.Moderation;
+using RideShare.Application.DTOs.Review;
 using RideShare.Application.DTOs.Transport;
 using RideShare.Application.DTOs.TransportNeed;
 using RideShare.Application.DTOs.TransportOffer;
@@ -4026,6 +4027,174 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
             var activeWaitlistCount = await verifyDb.OfferWaitlistEntries.AsNoTracking()
                 .CountAsync(w => w.TransportOfferId == fullOfferD.Id && !w.IsDeleted && w.NotifiedAt == null);
             activeWaitlistCount.Should().Be(0);
+        }
+    }
+
+    [Fact]
+    public async Task ReviewCreate_ConcurrentWithReportNoShowOrSoftDelete_NeverPersistsReviewOnNoShowOrDeletedMatch()
+    {
+        async Task<(HttpClient Driver, HttpClient Passenger, Guid DriverId, Guid PassengerId, Guid MatchId)> CreateDepartedAcceptedMatchAsync(string tag)
+        {
+            var driverEmail = $"conc_rev_ns_{tag}_drv_{Guid.NewGuid():N}@test.com";
+            var passengerEmail = $"conc_rev_ns_{tag}_pas_{Guid.NewGuid():N}@test.com";
+            var driver = await CreateAuthenticatedClientAsync(driverEmail);
+            var passenger = await CreateAuthenticatedClientAsync(passengerEmail);
+            var driverId = await GetUserIdByEmailAsync(driverEmail);
+            var passengerId = await GetUserIdByEmailAsync(passengerEmail);
+
+            var offer = await (await driver.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+            {
+                StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 5" },
+                DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Riia 5" },
+                Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Superb", Number = "526REV" },
+                AvailableSeatCount = 2,
+                Price = 12m,
+                AcceptedPaymentMethods = ["Cash"],
+                IsAd = true,
+                StartAt = DateTime.UtcNow.AddDays(2)
+            })).Content.ReadFromJsonAsync<TransportOfferModel>();
+
+            var match = await (await passenger.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer!.Id}", new RequestForOfferRequest
+            {
+                PersonCount = 1,
+                Price = 12m
+            })).Content.ReadFromJsonAsync<TransportMatchModel>();
+
+            (await driver.PostAsync($"api/v1/Transports/{match!.Id}/accept", null))
+                .StatusCode.Should().Be(HttpStatusCode.OK);
+
+            using (var prepScope = _factory.Services.CreateScope())
+            {
+                var prepDb = prepScope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var offerEntity = await prepDb.TransportOffer.SingleAsync(o => o.Id == offer.Id);
+                offerEntity.StartAt = DateTime.UtcNow.AddMinutes(-15);
+                await prepDb.SaveChangesAsync();
+            }
+
+            return (driver, passenger, driverId, passengerId, match.Id);
+        }
+
+        // Sub-case A: Deterministic TOCTOU race — ReportNoShow commits while ReviewService.CreateAsync waits on FOR UPDATE.
+        var (driverA, passengerA, driverAId, passengerAId, matchAId) = await CreateDepartedAcceptedMatchAsync("a");
+        if (IsPostgres())
+        {
+            using var scope1 = _factory.Services.CreateScope();
+            using var scope2 = _factory.Services.CreateScope();
+            var db1 = scope1.ServiceProvider.GetRequiredService<AppDbContext>();
+            var reviewService2 = scope2.ServiceProvider.GetRequiredService<IReviewService>();
+
+            await using var tx1 = await db1.Database.BeginTransactionAsync();
+            await db1.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT 1 FROM \"Transports\" WHERE \"Id\" = {matchAId} FOR UPDATE");
+
+            // Scope 2 passes the pre-lock GetReviewAccessInfoAsync check (reads Accepted),
+            // then blocks on LockForReviewSubmissionAsync (FOR UPDATE).
+            var reviewTask = Task.Run(() => reviewService2.CreateAsync(
+                new CreateReviewRequest { TransportId = matchAId, Rating = 5, Comment = "Should be rejected" },
+                driverAId));
+            await WaitForPostgresLockWaiterAsync(db1, reviewTask);
+
+            var tr1 = await db1.Transports.SingleAsync(t => t.Id == matchAId);
+            tr1.ReportNoShow(passengerAId, DateTime.UtcNow);
+            await db1.SaveChangesAsync();
+            await tx1.CommitAsync();
+
+            var reviewResult = await reviewTask;
+            reviewResult.Outcome.Should().Be(ServiceOutcome.Conflict);
+            reviewResult.ErrorMessage.Should().Be("You cannot review a ride marked as no-show.");
+        }
+        else
+        {
+            (await passengerA.PostAsJsonAsync(
+                $"api/v1/Transports/{matchAId}/no-show",
+                new ReportNoShowRequest { Reason = "Driver did not arrive" }))
+                .StatusCode.Should().Be(HttpStatusCode.OK);
+
+            var reviewResp = await driverA.PostAsJsonAsync("api/v1/Reviews", new CreateReviewRequest
+            {
+                TransportId = matchAId,
+                Rating = 5,
+                Comment = "Should be rejected"
+            });
+            reviewResp.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        }
+
+        using (var verifyScopeA = _factory.Services.CreateScope())
+        {
+            var verifyDbA = verifyScopeA.ServiceProvider.GetRequiredService<AppDbContext>();
+            var trA = await verifyDbA.Transports.AsNoTracking().SingleAsync(t => t.Id == matchAId);
+            trA.Status.Should().Be(ETransportStatus.NoShow);
+
+            var reviewCountA = await verifyDbA.Reviews.AsNoTracking()
+                .CountAsync(r => r.TransportId == matchAId && !r.IsDeleted);
+            reviewCountA.Should().Be(0);
+        }
+
+        // Sub-case B: Deterministic TOCTOU race — Transport is soft-deleted while ReviewService.CreateAsync waits on FOR UPDATE.
+        if (IsPostgres())
+        {
+            var (_, _, driverBId, _, matchBId) = await CreateDepartedAcceptedMatchAsync("b");
+            using var scope1 = _factory.Services.CreateScope();
+            using var scope2 = _factory.Services.CreateScope();
+            var db1 = scope1.ServiceProvider.GetRequiredService<AppDbContext>();
+            var reviewService2 = scope2.ServiceProvider.GetRequiredService<IReviewService>();
+
+            await using var tx1 = await db1.Database.BeginTransactionAsync();
+            await db1.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT 1 FROM \"Transports\" WHERE \"Id\" = {matchBId} FOR UPDATE");
+
+            var reviewTask = Task.Run(() => reviewService2.CreateAsync(
+                new CreateReviewRequest { TransportId = matchBId, Rating = 4, Comment = "Should be 404" },
+                driverBId));
+            await WaitForPostgresLockWaiterAsync(db1, reviewTask);
+
+            var tr1 = await db1.Transports.SingleAsync(t => t.Id == matchBId);
+            tr1.SoftDelete(DateTime.UtcNow);
+            await db1.SaveChangesAsync();
+            await tx1.CommitAsync();
+
+            var reviewResult = await reviewTask;
+            reviewResult.Outcome.Should().Be(ServiceOutcome.NotFound);
+            reviewResult.ErrorMessage.Should().Be("Ride match not found.");
+
+            using var verifyScopeB = _factory.Services.CreateScope();
+            var verifyDbB = verifyScopeB.ServiceProvider.GetRequiredService<AppDbContext>();
+            var reviewCountB = await verifyDbB.Reviews.AsNoTracking()
+                .CountAsync(r => r.TransportId == matchBId && !r.IsDeleted);
+            reviewCountB.Should().Be(0);
+        }
+
+        // Sub-case C: Live concurrent HTTP race between ReportNoShowAsync and ReviewService.CreateAsync.
+        if (IsPostgres())
+        {
+            var (driverC, passengerC, _, _, matchCId) = await CreateDepartedAcceptedMatchAsync("c");
+
+            var noShowTask = passengerC.PostAsJsonAsync(
+                $"api/v1/Transports/{matchCId}/no-show",
+                new ReportNoShowRequest { Reason = "Driver absent" });
+            var reviewTask = driverC.PostAsJsonAsync("api/v1/Reviews", new CreateReviewRequest
+            {
+                TransportId = matchCId,
+                Rating = 5,
+                Comment = "Concurrent race review"
+            });
+
+            var responses = await Task.WhenAll(noShowTask, reviewTask);
+            responses[0].StatusCode.Should().Be(HttpStatusCode.OK);
+            responses[1].StatusCode.Should().BeOneOf(HttpStatusCode.Created, HttpStatusCode.Conflict);
+
+            using var verifyScopeC = _factory.Services.CreateScope();
+            var verifyDbC = verifyScopeC.ServiceProvider.GetRequiredService<AppDbContext>();
+            var reviewCountC = await verifyDbC.Reviews.AsNoTracking()
+                .CountAsync(r => r.TransportId == matchCId && !r.IsDeleted);
+            if (responses[1].StatusCode == HttpStatusCode.Conflict)
+            {
+                reviewCountC.Should().Be(0);
+            }
+            else
+            {
+                reviewCountC.Should().Be(1);
+            }
         }
     }
 }
