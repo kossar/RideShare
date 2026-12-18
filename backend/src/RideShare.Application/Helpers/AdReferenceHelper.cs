@@ -151,6 +151,57 @@ public static class AdReferenceHelper
         return (true, start, dest);
     }
 
+    /// <summary>
+    /// Attempts to lock up to two requested saved locations in deterministic ascending ID order
+    /// without failing early when one is missing, deleted, or a snapshot (for example, when an ad
+    /// update echoes back an unchanged snapshot location ID while changing the other endpoint).
+    /// </summary>
+    public static async Task<(Location? StartLocation, Location? DestinationLocation)> TryLockActiveLocationsAsync(
+        IUnitOfWork unitOfWork,
+        Guid userId,
+        Guid? startLocationId,
+        Guid? destinationLocationId,
+        CancellationToken cancellationToken)
+    {
+        Location? start = null;
+        Location? dest = null;
+
+        if (startLocationId.HasValue && destinationLocationId.HasValue)
+        {
+            if (startLocationId.Value == destinationLocationId.Value)
+            {
+                var shared = await LockActiveLocationAsync(unitOfWork, startLocationId.Value, userId, cancellationToken);
+                return (shared, shared);
+            }
+
+            // Acquire row locks in deterministic ID order to avoid deadlocks.
+            if (startLocationId.Value.CompareTo(destinationLocationId.Value) < 0)
+            {
+                start = await LockActiveLocationAsync(unitOfWork, startLocationId.Value, userId, cancellationToken);
+                dest = await LockActiveLocationAsync(unitOfWork, destinationLocationId.Value, userId, cancellationToken);
+            }
+            else
+            {
+                dest = await LockActiveLocationAsync(unitOfWork, destinationLocationId.Value, userId, cancellationToken);
+                start = await LockActiveLocationAsync(unitOfWork, startLocationId.Value, userId, cancellationToken);
+            }
+
+            return (start, dest);
+        }
+
+        if (startLocationId.HasValue)
+        {
+            start = await LockActiveLocationAsync(unitOfWork, startLocationId.Value, userId, cancellationToken);
+        }
+
+        if (destinationLocationId.HasValue)
+        {
+            dest = await LockActiveLocationAsync(unitOfWork, destinationLocationId.Value, userId, cancellationToken);
+        }
+
+        return (start, dest);
+    }
+
     public static async Task<Vehicle?> LockActiveVehicleAsync(
         IUnitOfWork unitOfWork,
         Guid vehicleId,
@@ -172,24 +223,23 @@ public static class AdReferenceHelper
         return vehicle.IsDeleted || vehicle.IsSnapshot ? null : vehicle;
     }
 
-    public static async Task<(bool Found, bool Changed, Location? Location)> ResolveUpdatedLocationAsync(
+    public static (bool Found, bool Changed, Location? Location) ResolvePreLockedUpdatedLocation(
         IUnitOfWork unitOfWork,
         Guid userId,
         Location? existingLocation,
         Guid existingLocationId,
         Guid? requestedLocationId,
-        CreateUpdateLocationModel? requestedInlineLocation,
-        CancellationToken cancellationToken)
+        Location? preLockedLocation,
+        CreateUpdateLocationModel? requestedInlineLocation)
     {
         if (requestedLocationId.HasValue && requestedLocationId.Value != existingLocationId)
         {
-            var target = await LockActiveLocationAsync(unitOfWork, requestedLocationId.Value, userId, cancellationToken);
-            if (target == null)
+            if (preLockedLocation == null || preLockedLocation.Id != requestedLocationId.Value)
             {
                 return (false, false, null);
             }
 
-            return (true, EntityComparisonHelper.HasLocationChanged(existingLocation, target), target);
+            return (true, EntityComparisonHelper.HasLocationChanged(existingLocation, preLockedLocation), preLockedLocation);
         }
 
         if (requestedInlineLocation != null && EntityComparisonHelper.HasLocationChanged(existingLocation, requestedInlineLocation))
@@ -203,24 +253,23 @@ public static class AdReferenceHelper
         return (true, false, null);
     }
 
-    public static async Task<(bool Found, bool Changed, Vehicle? Vehicle)> ResolveUpdatedVehicleAsync(
+    public static (bool Found, bool Changed, Vehicle? Vehicle) ResolvePreLockedUpdatedVehicle(
         IUnitOfWork unitOfWork,
         Guid userId,
         Vehicle? existingVehicle,
         Guid existingVehicleId,
         Guid? requestedVehicleId,
-        CreateUpdateVehicleModel? requestedInlineVehicle,
-        CancellationToken cancellationToken)
+        Vehicle? preLockedVehicle,
+        CreateUpdateVehicleModel? requestedInlineVehicle)
     {
         if (requestedVehicleId.HasValue && requestedVehicleId.Value != existingVehicleId)
         {
-            var target = await LockActiveVehicleAsync(unitOfWork, requestedVehicleId.Value, userId, cancellationToken);
-            if (target == null)
+            if (preLockedVehicle == null || preLockedVehicle.Id != requestedVehicleId.Value)
             {
                 return (false, false, null);
             }
 
-            return (true, EntityComparisonHelper.HasVehicleChanged(existingVehicle, target), target);
+            return (true, EntityComparisonHelper.HasVehicleChanged(existingVehicle, preLockedVehicle), preLockedVehicle);
         }
 
         if (requestedInlineVehicle != null && EntityComparisonHelper.HasVehicleChanged(existingVehicle, requestedInlineVehicle, compareDefaultSeatCount: false))

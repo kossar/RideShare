@@ -408,6 +408,18 @@ public class TransportOfferService : ITransportOfferService
     {
         var updateState = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
+            // Lock referenced saved Location(s) (in deterministic ID order) and Vehicle BEFORE locking
+            // TransportOffer to match CopyOnWriteSnapshotHelper's Location/Vehicle -> TransportNeed -> TransportOffer order.
+            var (preLockedStartLocation, preLockedDestLocation) = await AdReferenceHelper.TryLockActiveLocationsAsync(
+                _unitOfWork,
+                userId,
+                model.StartLocationId,
+                model.DestinationLocationId,
+                ct);
+            var preLockedVehicle = model.VehicleId.HasValue
+                ? await AdReferenceHelper.LockActiveVehicleAsync(_unitOfWork, model.VehicleId.Value, userId, ct)
+                : null;
+
             var existing = await _unitOfWork.TransportOffers.GetByIdForUpdateAsync(id, userId, ct);
             if (existing == null)
             {
@@ -490,27 +502,27 @@ public class TransportOfferService : ITransportOfferService
                 return UpdateFailure(ServiceResult.BadRequest("Departure time must be in the future."));
             }
 
-            var startResult = await AdReferenceHelper.ResolveUpdatedLocationAsync(
+            var startResult = AdReferenceHelper.ResolvePreLockedUpdatedLocation(
                 _unitOfWork,
                 userId,
                 existing.StartLocation,
                 existing.StartLocationId,
                 model.StartLocationId,
-                model.StartLocation,
-                ct);
+                preLockedStartLocation,
+                model.StartLocation);
             if (!startResult.Found)
             {
                 return UpdateFailure(ServiceResult.NotFound("Referenced start location was not found."));
             }
 
-            var destResult = await AdReferenceHelper.ResolveUpdatedLocationAsync(
+            var destResult = AdReferenceHelper.ResolvePreLockedUpdatedLocation(
                 _unitOfWork,
                 userId,
                 existing.DestinationLocation,
                 existing.DestinationLocationId,
                 model.DestinationLocationId,
-                model.DestinationLocation,
-                ct);
+                preLockedDestLocation,
+                model.DestinationLocation);
             if (!destResult.Found)
             {
                 return UpdateFailure(ServiceResult.NotFound("Referenced destination location was not found."));
@@ -526,14 +538,14 @@ public class TransportOfferService : ITransportOfferService
                         ApiErrorCode.ValidationFailed));
             }
 
-            var vehicleResult = await AdReferenceHelper.ResolveUpdatedVehicleAsync(
+            var vehicleResult = AdReferenceHelper.ResolvePreLockedUpdatedVehicle(
                 _unitOfWork,
                 userId,
                 existing.Vehicle,
                 existing.VehicleId,
                 model.VehicleId,
-                model.Vehicle,
-                ct);
+                preLockedVehicle,
+                model.Vehicle);
             if (!vehicleResult.Found)
             {
                 return UpdateFailure(ServiceResult.NotFound("Referenced vehicle was not found."));
