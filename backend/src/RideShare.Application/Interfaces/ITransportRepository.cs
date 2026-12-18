@@ -473,10 +473,42 @@ public interface ITransportRepository
         DateTime utcNow,
         CancellationToken cancellationToken = default);
 
+    async Task<bool> HasHistoricalOrPastAcceptedMatchForOffersAsync(
+        IReadOnlyCollection<Guid> offerIds,
+        DateTime utcNow,
+        CancellationToken cancellationToken = default)
+    {
+        foreach (var offerId in offerIds)
+        {
+            if (await HasHistoricalOrPastAcceptedMatchForOfferAsync(offerId, utcNow, cancellationToken))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     Task<bool> HasHistoricalOrPastAcceptedMatchForNeedAsync(
         Guid needId,
         DateTime utcNow,
         CancellationToken cancellationToken = default);
+
+    async Task<bool> HasHistoricalOrPastAcceptedMatchForNeedsAsync(
+        IReadOnlyCollection<Guid> needIds,
+        DateTime utcNow,
+        CancellationToken cancellationToken = default)
+    {
+        foreach (var needId in needIds)
+        {
+            if (await HasHistoricalOrPastAcceptedMatchForNeedAsync(needId, utcNow, cancellationToken))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetCancellableMatchInfosForOfferAsync(
         Guid offerId,

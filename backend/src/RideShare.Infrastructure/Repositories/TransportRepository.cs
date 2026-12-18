@@ -437,7 +437,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                 t.Status,
                 t.TransportNeed!.UserId,
                 t.TransportOffer!.UserId,
-                t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt,
+                t.TransportOffer!.IsAd ? t.TransportOffer.StartAt : t.TransportNeed.StartAt,
                 t.TransportNeed.User == null || t.TransportNeed.User.IsDeleted,
                 t.TransportOffer.User == null || t.TransportOffer.User.IsDeleted,
                 t.TransportNeed.User != null ? (t.TransportNeed.User.FirstName + " " + t.TransportNeed.User.LastName).Trim() : null,
@@ -534,8 +534,8 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                         && t.TransportOffer != null
                         && !t.TransportOffer.IsDeleted
                         && (t.TransportNeed.UserId == userId || t.TransportOffer.UserId == userId)
-                        && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) >= windowStartUtc
-                        && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) <= windowEndUtc);
+                        && (t.TransportOffer.IsAd ? t.TransportOffer.StartAt : t.TransportNeed.StartAt) >= windowStartUtc
+                        && (t.TransportOffer.IsAd ? t.TransportOffer.StartAt : t.TransportNeed.StartAt) <= windowEndUtc);
 
         if (excludeOfferIdForDriver.HasValue)
         {
@@ -1015,14 +1015,14 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
 
             var reviewCutoff = now.AddDays(-14);
             return query
-                .Where(t => (t.TransportNeed!.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt) <= now
-                            && (t.TransportNeed!.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt) >= reviewCutoff
+                .Where(t => (t.TransportOffer!.IsAd ? t.TransportOffer.StartAt : t.TransportNeed!.StartAt) <= now
+                            && (t.TransportOffer!.IsAd ? t.TransportOffer.StartAt : t.TransportNeed!.StartAt) >= reviewCutoff
                             && !(t.Status == ETransportStatus.Accepted
                                  && !t.TransportNeed!.IsDeleted
                                  && !t.TransportOffer!.IsDeleted
-                                 && (t.TransportNeed!.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt) > activeCutoff)
+                                 && (t.TransportOffer!.IsAd ? t.TransportOffer.StartAt : t.TransportNeed!.StartAt) > activeCutoff)
                             && !t.Reviews!.Any(r => (!r.IsDeleted || r.IsModerated) && r.ReviewerId == userId))
-                .OrderByDescending(t => t.TransportNeed!.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt)
+                .OrderByDescending(t => t.TransportOffer!.IsAd ? t.TransportOffer.StartAt : t.TransportNeed!.StartAt)
                 .ThenBy(t => t.Id);
         }
 
@@ -1045,23 +1045,23 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
         return timeframe switch
         {
             ScheduleTimeframeFilter.Upcoming => query
-                .Where(t => (t.TransportNeed!.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt) > now
+                .Where(t => (t.TransportOffer!.IsAd ? t.TransportOffer.StartAt : t.TransportNeed!.StartAt) > now
                             || (t.Status == ETransportStatus.Accepted
                                 && !t.TransportNeed!.IsDeleted
                                 && !t.TransportOffer!.IsDeleted
-                                && (t.TransportNeed!.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt) > activeCutoff))
-                .OrderBy(t => t.TransportNeed!.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt)
+                                && (t.TransportOffer!.IsAd ? t.TransportOffer.StartAt : t.TransportNeed!.StartAt) > activeCutoff))
+                .OrderBy(t => t.TransportOffer!.IsAd ? t.TransportOffer.StartAt : t.TransportNeed!.StartAt)
                 .ThenBy(t => t.Id),
             ScheduleTimeframeFilter.Past => query
-                .Where(t => (t.TransportNeed!.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt) <= now
+                .Where(t => (t.TransportOffer!.IsAd ? t.TransportOffer.StartAt : t.TransportNeed!.StartAt) <= now
                             && !(t.Status == ETransportStatus.Accepted
                                  && !t.TransportNeed!.IsDeleted
                                  && !t.TransportOffer!.IsDeleted
-                                 && (t.TransportNeed!.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt) > activeCutoff))
-                .OrderByDescending(t => t.TransportNeed!.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt)
+                                 && (t.TransportOffer!.IsAd ? t.TransportOffer.StartAt : t.TransportNeed!.StartAt) > activeCutoff))
+                .OrderByDescending(t => t.TransportOffer!.IsAd ? t.TransportOffer.StartAt : t.TransportNeed!.StartAt)
                 .ThenBy(t => t.Id),
             _ => query
-                .OrderByDescending(t => t.TransportNeed!.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt)
+                .OrderByDescending(t => t.TransportOffer!.IsAd ? t.TransportOffer.StartAt : t.TransportNeed!.StartAt)
                 .ThenBy(t => t.Id)
         };
     }
@@ -1087,10 +1087,10 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                         && t.TransportNeed != null && !t.TransportNeed.IsDeleted
                         && t.TransportOffer != null && !t.TransportOffer.IsDeleted
                         && (t.TransportNeed.IsAd ? t.TransportNeed.UserId == userId : t.TransportOffer.UserId == userId)
-                        && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) > now);
+                        && (t.TransportOffer.IsAd ? t.TransportOffer.StartAt : t.TransportNeed.StartAt) > now);
 
         return ApplyScheduleRoleFilter(query, userId, role)
-            .OrderBy(t => t.TransportNeed!.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt)
+            .OrderBy(t => t.TransportOffer!.IsAd ? t.TransportOffer.StartAt : t.TransportNeed!.StartAt)
             .ThenBy(t => t.Id);
     }
 
@@ -1107,12 +1107,12 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                         && t.TransportOffer != null && !t.TransportOffer.IsDeleted
                         && (t.TransportNeed.UserId == userId || t.TransportOffer.UserId == userId)
                         && ((t.Status == ETransportStatus.Submitted
-                             && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) > now)
+                             && (t.TransportOffer.IsAd ? t.TransportOffer.StartAt : t.TransportNeed.StartAt) > now)
                             || (t.Status == ETransportStatus.Accepted
-                                && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) > activeCutoff)));
+                                && (t.TransportOffer.IsAd ? t.TransportOffer.StartAt : t.TransportNeed.StartAt) > activeCutoff)));
 
         return ApplyScheduleRoleFilter(query, userId, role)
-            .OrderBy(t => t.TransportNeed!.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt)
+            .OrderBy(t => t.TransportOffer!.IsAd ? t.TransportOffer.StartAt : t.TransportNeed!.StartAt)
             .ThenBy(t => t.Id);
     }
 
@@ -1150,7 +1150,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
         // instead; accepted rides on hidden/deleted ads stay in history so they never disappear.
         var query = ReadOnlyQueryable
             .Where(t => ((t.Status == ETransportStatus.Accepted
-                          && ((t.TransportNeed!.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt) <= activeCutoff
+                          && ((t.TransportOffer!.IsAd ? t.TransportOffer.StartAt : t.TransportNeed!.StartAt) <= activeCutoff
                               || t.TransportNeed!.IsDeleted
                               || t.TransportOffer!.IsDeleted))
                          || t.Status == ETransportStatus.Completed
@@ -1159,10 +1159,10 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                         && t.TransportNeed != null
                         && t.TransportOffer != null
                         && (t.TransportNeed.UserId == userId || t.TransportOffer.UserId == userId)
-                        && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) <= now);
+                        && (t.TransportOffer.IsAd ? t.TransportOffer.StartAt : t.TransportNeed.StartAt) <= now);
 
         return ApplyScheduleRoleFilter(query, userId, role)
-            .OrderByDescending(t => t.TransportNeed!.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt)
+            .OrderByDescending(t => t.TransportOffer!.IsAd ? t.TransportOffer.StartAt : t.TransportNeed!.StartAt)
             .ThenBy(t => t.Id);
     }
 
@@ -1223,9 +1223,9 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                     ? (t.TransportNeed.DestinationLocation != null ? t.TransportNeed.DestinationLocation.Address : string.Empty)
                     : (t.TransportOffer!.DestinationLocation != null ? t.TransportOffer.DestinationLocation.Address : string.Empty))
                 : string.Empty,
-            StartAt = t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt,
+            StartAt = t.TransportOffer!.IsAd ? t.TransportOffer.StartAt : t.TransportNeed.StartAt,
             DecisionCutoffAtUtc = t.Status == ETransportStatus.Submitted
-                ? (DateTime?)(t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt).AddSeconds(-decisionCutoffSeconds)
+                ? (DateTime?)(t.TransportOffer!.IsAd ? t.TransportOffer.StartAt : t.TransportNeed.StartAt).AddSeconds(-decisionCutoffSeconds)
                 : null,
             Price = t.TransportNeed.IsAd ? t.TransportOffer!.Price : t.TransportNeed.Price,
             AcceptedPaymentMethods = PaymentMethodHelper.ToMethodNames(
@@ -1270,18 +1270,18 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                         && !t.TransportNeed.IsDeleted
                         && !t.TransportOffer!.IsDeleted
                         && (t.TransportNeed.IsAd ? t.TransportNeed.UserId == userId : t.TransportOffer.UserId == userId)
-                        && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) > utcNow,
+                        && (t.TransportOffer.IsAd ? t.TransportOffer.StartAt : t.TransportNeed.StartAt) > utcNow,
             HasReviewed = includeReviewFlags && t.Reviews!.Any(r => !r.IsDeleted && r.ReviewerId == userId),
             CanReview = includeReviewFlags
                         && (t.Status == ETransportStatus.Accepted || t.Status == ETransportStatus.Completed)
-                        && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt) <= utcNow
-                        && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt) >= reviewCutoff
+                        && (t.TransportOffer!.IsAd ? t.TransportOffer.StartAt : t.TransportNeed.StartAt) <= utcNow
+                        && (t.TransportOffer!.IsAd ? t.TransportOffer.StartAt : t.TransportNeed.StartAt) >= reviewCutoff
                         && !t.Reviews!.Any(r => (!r.IsDeleted || r.IsModerated) && r.ReviewerId == userId),
             CanComplete = t.Status == ETransportStatus.Accepted
-                          && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt) <= utcNow,
+                          && (t.TransportOffer!.IsAd ? t.TransportOffer.StartAt : t.TransportNeed.StartAt) <= utcNow,
             CanReportNoShow = t.Status == ETransportStatus.Accepted
-                              && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt) <= utcNow
-                              && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt) >= noShowCutoff,
+                              && (t.TransportOffer!.IsAd ? t.TransportOffer.StartAt : t.TransportNeed.StartAt) <= utcNow
+                              && (t.TransportOffer!.IsAd ? t.TransportOffer.StartAt : t.TransportNeed.StartAt) >= noShowCutoff,
             CanDisputeNoShow = t.Status == ETransportStatus.NoShow
                                && t.NoShowReportedByUserId != null
                                && t.NoShowReportedByUserId != userId
@@ -1301,13 +1301,13 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             CanConfirmAttendance = t.Status == ETransportStatus.Accepted
                                    && !t.TransportNeed.IsDeleted
                                    && !t.TransportOffer!.IsDeleted
-                                   && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) <= confirmLatestStartAt
-                                   && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) >= checkInEarliestStartAt,
+                                   && (t.TransportOffer.IsAd ? t.TransportOffer.StartAt : t.TransportNeed.StartAt) <= confirmLatestStartAt
+                                   && (t.TransportOffer.IsAd ? t.TransportOffer.StartAt : t.TransportNeed.StartAt) >= checkInEarliestStartAt,
             CanCheckIn = t.Status == ETransportStatus.Accepted
                          && !t.TransportNeed.IsDeleted
                          && !t.TransportOffer!.IsDeleted
-                         && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) <= checkInLatestStartAt
-                         && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) >= checkInEarliestStartAt,
+                         && (t.TransportOffer.IsAd ? t.TransportOffer.StartAt : t.TransportNeed.StartAt) <= checkInLatestStartAt
+                         && (t.TransportOffer.IsAd ? t.TransportOffer.StartAt : t.TransportNeed.StartAt) >= checkInEarliestStartAt,
             DriverCheckIn = new RideCheckInModel
             {
                 Status = t.DriverCheckInStatus.ToString(),
@@ -1326,15 +1326,15 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                                    && t.TransportOffer.User != null
                                    && !t.TransportOffer.User.IsDeleted
                                    && t.TransportOffer.UserId == userId
-                                   && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) <= liveLocLatestStartAt
-                                   && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) >= liveLocEarliestStartAt,
+                                   && (t.TransportOffer.IsAd ? t.TransportOffer.StartAt : t.TransportNeed.StartAt) <= liveLocLatestStartAt
+                                   && (t.TransportOffer.IsAd ? t.TransportOffer.StartAt : t.TransportNeed.StartAt) >= liveLocEarliestStartAt,
             LiveLocation = t.Status == ETransportStatus.Accepted
                            && !t.TransportNeed.IsDeleted
                            && !t.TransportOffer!.IsDeleted
                            && t.TransportOffer.User != null
                            && !t.TransportOffer.User.IsDeleted
-                           && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) <= liveLocLatestStartAt
-                           && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) >= liveLocEarliestStartAt
+                           && (t.TransportOffer.IsAd ? t.TransportOffer.StartAt : t.TransportNeed.StartAt) <= liveLocLatestStartAt
+                           && (t.TransportOffer.IsAd ? t.TransportOffer.StartAt : t.TransportNeed.StartAt) >= liveLocEarliestStartAt
                            && t.TransportOffer.LiveLatitude != null
                            && t.TransportOffer.LiveLongitude != null
                            && t.TransportOffer.LiveLocationUpdatedAtUtc != null
@@ -1416,8 +1416,8 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             .Where(t => t.Status == ETransportStatus.Accepted
                         && t.TransportNeed != null
                         && t.TransportOffer != null
-                        && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) <= cutoffUtc)
-            .OrderBy(t => t.TransportNeed!.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt)
+                        && (t.TransportOffer.IsAd ? t.TransportOffer.StartAt : t.TransportNeed.StartAt) <= cutoffUtc)
+            .OrderBy(t => t.TransportOffer!.IsAd ? t.TransportOffer.StartAt : t.TransportNeed!.StartAt)
             .ThenBy(t => t.Id)
             .Take(batchSize);
 
@@ -1454,7 +1454,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             t.TransportNeed.IsAd
                 ? (t.TransportNeed.DestinationLocation != null ? t.TransportNeed.DestinationLocation.City : string.Empty)
                 : (t.TransportOffer.DestinationLocation != null ? t.TransportOffer.DestinationLocation.City : string.Empty),
-            t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt,
+            t.TransportOffer.IsAd ? t.TransportOffer.StartAt : t.TransportNeed.StartAt,
             t.TransportNeedId,
             t.TransportOfferId));
     }
@@ -1696,8 +1696,8 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             .Where(t => t.Status == ETransportStatus.Submitted
                         && t.TransportNeed != null && !t.TransportNeed.IsDeleted
                         && t.TransportOffer != null && !t.TransportOffer.IsDeleted
-                        && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) <= normalizedCutoffUtc)
-            .OrderBy(t => t.TransportNeed!.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt)
+                        && (t.TransportOffer.IsAd ? t.TransportOffer.StartAt : t.TransportNeed.StartAt) <= normalizedCutoffUtc)
+            .OrderBy(t => t.TransportOffer!.IsAd ? t.TransportOffer.StartAt : t.TransportNeed!.StartAt)
             .ThenBy(t => t.Id)
             .Take(batchSize)
             .Select(t => new OverdueSubmittedMatchInfo(
@@ -1714,7 +1714,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                 t.TransportNeed.IsAd
                     ? (t.TransportNeed.DestinationLocation != null ? t.TransportNeed.DestinationLocation.City : string.Empty)
                     : (t.TransportOffer.DestinationLocation != null ? t.TransportOffer.DestinationLocation.City : string.Empty),
-                t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt,
+                t.TransportOffer.IsAd ? t.TransportOffer.StartAt : t.TransportNeed.StartAt,
                 t.TransportNeedId,
                 t.TransportOfferId))
             .ToListAsync(cancellationToken);
@@ -1765,7 +1765,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                         && (t.TransportNeed.UserId == userId || t.TransportOffer.UserId == userId)
                         && (t.Status == ETransportStatus.Completed
                             || (t.Status == ETransportStatus.Accepted
-                                && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) <= now)))
+                                && (t.TransportOffer.IsAd ? t.TransportOffer.StartAt : t.TransportNeed.StartAt) <= now)))
             .CountAsync(cancellationToken);
     }
 
@@ -1868,7 +1868,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                         && t.TransportNeed.DestinationLocation != null
                         && t.TransportOffer.StartLocation != null
                         && t.TransportOffer.DestinationLocation != null)
-            .OrderByDescending(t => t.TransportNeed!.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt)
+            .OrderByDescending(t => t.TransportOffer!.IsAd ? t.TransportOffer.StartAt : t.TransportNeed!.StartAt)
             .ThenByDescending(t => t.CreatedAt)
             .Take(maxPerSource)
             .Select(t => new
@@ -1895,7 +1895,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                 NeedPrice = t.TransportNeed.Price,
                 NeedSeats = t.TransportNeed.PersonCount,
                 NeedCreatedAt = t.TransportNeed.CreatedAt,
-                StartAt = t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt
+                StartAt = t.TransportOffer.IsAd ? t.TransportOffer.StartAt : t.TransportNeed.StartAt
             })
             .ToListAsync(cancellationToken);
 
@@ -2177,7 +2177,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                         && t.TransportNeed != null && !t.TransportNeed.IsDeleted
                         && t.TransportOffer != null && !t.TransportOffer.IsDeleted
                         && (t.TransportNeed.UserId == userId || t.TransportOffer.UserId == userId)
-                        && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) > utcNow)
+                        && (t.TransportOffer.IsAd ? t.TransportOffer.StartAt : t.TransportNeed.StartAt) > utcNow)
             .CountAsync(cancellationToken);
     }
 
@@ -2227,7 +2227,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
         return await ProjectActiveMatchCascadeInfo(
                 ActiveMatchesReadOnlyQuery().Where(t =>
                     (t.TransportNeed!.UserId == userId || t.TransportOffer!.UserId == userId)
-                    && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt) > utcNow))
+                    && (t.TransportOffer!.IsAd ? t.TransportOffer.StartAt : t.TransportNeed.StartAt) > utcNow))
             .ToListAsync(cancellationToken);
     }
 
@@ -2251,6 +2251,20 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             .AnyAsync(t => t.TransportOfferId == offerId, cancellationToken);
     }
 
+    public Task<bool> HasHistoricalOrPastAcceptedMatchForOffersAsync(
+        IReadOnlyCollection<Guid> offerIds,
+        DateTime utcNow,
+        CancellationToken cancellationToken = default)
+    {
+        if (offerIds.Count == 0)
+        {
+            return Task.FromResult(false);
+        }
+
+        return HistoricalOrPastAcceptedMatchesQuery(utcNow)
+            .AnyAsync(t => offerIds.Contains(t.TransportOfferId), cancellationToken);
+    }
+
     public Task<bool> HasHistoricalOrPastAcceptedMatchForNeedAsync(
         Guid needId,
         DateTime utcNow,
@@ -2258,6 +2272,20 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
     {
         return HistoricalOrPastAcceptedMatchesQuery(utcNow)
             .AnyAsync(t => t.TransportNeedId == needId, cancellationToken);
+    }
+
+    public Task<bool> HasHistoricalOrPastAcceptedMatchForNeedsAsync(
+        IReadOnlyCollection<Guid> needIds,
+        DateTime utcNow,
+        CancellationToken cancellationToken = default)
+    {
+        if (needIds.Count == 0)
+        {
+            return Task.FromResult(false);
+        }
+
+        return HistoricalOrPastAcceptedMatchesQuery(utcNow)
+            .AnyAsync(t => needIds.Contains(t.TransportNeedId), cancellationToken);
     }
 
     public async Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetCancellableMatchInfosForOfferAsync(
@@ -2494,7 +2522,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                 && t.TransportOffer != null && !t.TransportOffer.IsDeleted
                 && ((t.TransportNeed.UserId == userAId && t.TransportOffer.UserId == userBId)
                     || (t.TransportNeed.UserId == userBId && t.TransportOffer.UserId == userAId))
-                && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) > utcNow,
+                && (t.TransportOffer.IsAd ? t.TransportOffer.StartAt : t.TransportNeed.StartAt) > utcNow,
                 cancellationToken);
     }
 
@@ -2511,7 +2539,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
         return ActiveMatchesReadOnlyQuery()
             .Where(t => t.Status == ETransportStatus.Submitted
                         || (t.Status == ETransportStatus.Accepted
-                            && (t.TransportNeed!.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt) > utcNow));
+                            && (t.TransportOffer!.IsAd ? t.TransportOffer.StartAt : t.TransportNeed!.StartAt) > utcNow));
     }
 
     private IQueryable<Transport> HistoricalOrPastAcceptedMatchesQuery(DateTime utcNow)
@@ -2522,7 +2550,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                         && (t.Status == ETransportStatus.Completed
                             || t.Status == ETransportStatus.NoShow
                             || (t.Status == ETransportStatus.Accepted
-                                && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) <= utcNow)));
+                                && (t.TransportOffer.IsAd ? t.TransportOffer.StartAt : t.TransportNeed.StartAt) <= utcNow)));
     }
 
     private static IQueryable<ActiveMatchCascadeInfo> ProjectActiveMatchCascadeInfo(IQueryable<Transport> query)
@@ -2549,7 +2577,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                 t.TransportOffer.User != null ? (t.TransportOffer.User.FirstName + " " + t.TransportOffer.User.LastName).Trim() : string.Empty,
                 t.TransportOffer.User == null || t.TransportOffer.User.IsDeleted),
             t.Status,
-            t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt));
+            t.TransportOffer.IsAd ? t.TransportOffer.StartAt : t.TransportNeed.StartAt));
     }
 
     private static IQueryable<TransportMatchModel> ProjectMatches(
@@ -2583,7 +2611,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             DecisionCutoffAtUtc = t.Status == ETransportStatus.Submitted
                                   && t.TransportNeed != null
                                   && t.TransportOffer != null
-                ? (DateTime?)(t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt).AddSeconds(-decisionCutoffSeconds)
+                ? (DateTime?)(t.TransportOffer.IsAd ? t.TransportOffer.StartAt : t.TransportNeed.StartAt).AddSeconds(-decisionCutoffSeconds)
                 : null,
             PersonCount = t.TransportNeed != null ? t.TransportNeed.PersonCount : 0,
             AvailableSeatCount = t.TransportOffer != null ? t.TransportOffer.AvailableSeatCount : 0,
@@ -2677,7 +2705,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                     || (t.Status == ETransportStatus.Accepted
                         && t.TransportNeed != null
                         && t.TransportOffer != null
-                        && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) > utcNow)
+                        && (t.TransportOffer.IsAd ? t.TransportOffer.StartAt : t.TransportNeed.StartAt) > utcNow)
                 )
                 && (
                     t.UserId == viewerUserId
@@ -2687,7 +2715,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             CanComplete = t.Status == ETransportStatus.Accepted
                 && t.TransportNeed != null
                 && t.TransportOffer != null
-                && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) <= utcNow
+                && (t.TransportOffer.IsAd ? t.TransportOffer.StartAt : t.TransportNeed.StartAt) <= utcNow
                 && (
                     t.UserId == viewerUserId
                     || t.TransportNeed.UserId == viewerUserId
@@ -2696,8 +2724,8 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             CanReportNoShow = t.Status == ETransportStatus.Accepted
                 && t.TransportNeed != null
                 && t.TransportOffer != null
-                && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) <= utcNow
-                && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) >= noShowCutoff
+                && (t.TransportOffer.IsAd ? t.TransportOffer.StartAt : t.TransportNeed.StartAt) <= utcNow
+                && (t.TransportOffer.IsAd ? t.TransportOffer.StartAt : t.TransportNeed.StartAt) >= noShowCutoff
                 && (
                     t.UserId == viewerUserId
                     || t.TransportNeed.UserId == viewerUserId
@@ -2731,8 +2759,8 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                 && t.TransportNeed != null
                 && t.TransportOffer != null
                 && t.TransportNeed.UserId != t.TransportOffer.UserId
-                && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) <= utcNow
-                && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) >= reviewCutoff
+                && (t.TransportOffer.IsAd ? t.TransportOffer.StartAt : t.TransportNeed.StartAt) <= utcNow
+                && (t.TransportOffer.IsAd ? t.TransportOffer.StartAt : t.TransportNeed.StartAt) >= reviewCutoff
                 && (
                     t.UserId == viewerUserId
                     || t.TransportNeed.UserId == viewerUserId
@@ -2745,8 +2773,8 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                 && !t.TransportNeed.IsDeleted
                 && t.TransportOffer != null
                 && !t.TransportOffer.IsDeleted
-                && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) <= confirmLatestStartAt
-                && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) >= checkInEarliestStartAt
+                && (t.TransportOffer.IsAd ? t.TransportOffer.StartAt : t.TransportNeed.StartAt) <= confirmLatestStartAt
+                && (t.TransportOffer.IsAd ? t.TransportOffer.StartAt : t.TransportNeed.StartAt) >= checkInEarliestStartAt
                 && (
                     t.UserId == viewerUserId
                     || t.TransportNeed.UserId == viewerUserId
@@ -2757,8 +2785,8 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                 && !t.TransportNeed.IsDeleted
                 && t.TransportOffer != null
                 && !t.TransportOffer.IsDeleted
-                && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) <= checkInLatestStartAt
-                && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) >= checkInEarliestStartAt
+                && (t.TransportOffer.IsAd ? t.TransportOffer.StartAt : t.TransportNeed.StartAt) <= checkInLatestStartAt
+                && (t.TransportOffer.IsAd ? t.TransportOffer.StartAt : t.TransportNeed.StartAt) >= checkInEarliestStartAt
                 && (
                     t.UserId == viewerUserId
                     || t.TransportNeed.UserId == viewerUserId
@@ -2783,8 +2811,8 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                            && !t.TransportOffer.IsDeleted
                            && t.TransportOffer.User != null
                            && !t.TransportOffer.User.IsDeleted
-                           && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) <= liveLocLatestStartAt
-                           && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) >= liveLocEarliestStartAt
+                           && (t.TransportOffer.IsAd ? t.TransportOffer.StartAt : t.TransportNeed.StartAt) <= liveLocLatestStartAt
+                           && (t.TransportOffer.IsAd ? t.TransportOffer.StartAt : t.TransportNeed.StartAt) >= liveLocEarliestStartAt
                            && (
                                t.UserId == viewerUserId
                                || t.TransportNeed.UserId == viewerUserId
@@ -3152,7 +3180,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                 DestinationCity = t.TransportNeed.IsAd
                     ? (t.TransportNeed.DestinationLocation != null ? t.TransportNeed.DestinationLocation.City : string.Empty)
                     : (t.TransportOffer!.DestinationLocation != null ? t.TransportOffer.DestinationLocation.City : string.Empty),
-                StartAt = t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt,
+                StartAt = t.TransportOffer!.IsAd ? t.TransportOffer.StartAt : t.TransportNeed.StartAt,
                 CounterpartUserId = t.TransportNeed.UserId == userId
                     ? t.TransportOffer!.UserId
                     : t.TransportNeed.UserId,
@@ -3285,7 +3313,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                 DestinationLongitude = t.TransportNeed.IsAd
                     ? (t.TransportNeed.DestinationLocation != null && t.TransportNeed.DestinationLocation.Coordinates != null ? (double?)t.TransportNeed.DestinationLocation.Coordinates.Longitude : null)
                     : (t.TransportOffer.DestinationLocation != null && t.TransportOffer.DestinationLocation.Coordinates != null ? (double?)t.TransportOffer.DestinationLocation.Coordinates.Longitude : null),
-                StartAtUtc = t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt,
+                StartAtUtc = t.TransportOffer.IsAd ? t.TransportOffer.StartAt : t.TransportNeed.StartAt,
                 PassengerFullName = t.TransportNeed.User != null
                     ? (t.TransportNeed.User.FirstName + " " + t.TransportNeed.User.LastName).Trim()
                     : string.Empty,
@@ -3352,7 +3380,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                 t.Status,
                 t.TransportNeed!.UserId,
                 t.TransportOffer!.UserId,
-                t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt))
+                t.TransportOffer.IsAd ? t.TransportOffer.StartAt : t.TransportNeed.StartAt))
             .FirstOrDefaultAsync(cancellationToken);
     }
 
@@ -3382,8 +3410,8 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             .Where(t => t.Status == ETransportStatus.Accepted
                         && t.TransportNeed != null && !t.TransportNeed.IsDeleted
                         && t.TransportOffer != null && !t.TransportOffer.IsDeleted
-                        && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) > minUtc
-                        && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) <= maxUtc);
+                        && (t.TransportOffer.IsAd ? t.TransportOffer.StartAt : t.TransportNeed.StartAt) > minUtc
+                        && (t.TransportOffer.IsAd ? t.TransportOffer.StartAt : t.TransportNeed.StartAt) <= maxUtc);
 
         if (afterStartAtUtc.HasValue)
         {
@@ -3392,26 +3420,26 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             {
                 var cursorTransportId = afterTransportId.Value;
                 query = query.Where(t =>
-                    (t.TransportNeed!.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt) > cursorStartAtUtc
-                    || ((t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt) == cursorStartAtUtc
+                    (t.TransportOffer!.IsAd ? t.TransportOffer.StartAt : t.TransportNeed!.StartAt) > cursorStartAtUtc
+                    || ((t.TransportOffer!.IsAd ? t.TransportOffer.StartAt : t.TransportNeed!.StartAt) == cursorStartAtUtc
                         && t.Id.CompareTo(cursorTransportId) > 0));
             }
             else
             {
                 query = query.Where(t =>
-                    (t.TransportNeed!.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt) > cursorStartAtUtc);
+                    (t.TransportOffer!.IsAd ? t.TransportOffer.StartAt : t.TransportNeed!.StartAt) > cursorStartAtUtc);
             }
         }
 
         return await query
-            .OrderBy(t => t.TransportNeed!.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt)
+            .OrderBy(t => t.TransportOffer!.IsAd ? t.TransportOffer.StartAt : t.TransportNeed!.StartAt)
             .ThenBy(t => t.Id)
             .Take(batchSize)
             .Select(t => new DueDepartureReminderCandidate(
                 t.Id,
                 t.TransportNeed!.IsAd ? t.TransportNeedId : t.TransportOfferId,
                 t.TransportNeed.IsAd,
-                t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt,
+                t.TransportOffer!.IsAd ? t.TransportOffer.StartAt : t.TransportNeed.StartAt,
                 t.TransportNeed.IsAd
                     ? (t.TransportNeed.StartLocation != null ? t.TransportNeed.StartLocation.City : string.Empty)
                     : (t.TransportOffer!.StartLocation != null ? t.TransportOffer.StartLocation.City : string.Empty),
@@ -3464,8 +3492,8 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                         && t.TransportNeed != null && !t.TransportNeed.IsDeleted
                         && t.TransportOffer != null && !t.TransportOffer.IsDeleted
                         && t.UserId != (t.TransportNeed.IsAd ? t.TransportNeed.UserId : t.TransportOffer.UserId)
-                        && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) > minUtc
-                        && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) <= maxUtc);
+                        && (t.TransportOffer.IsAd ? t.TransportOffer.StartAt : t.TransportNeed.StartAt) > minUtc
+                        && (t.TransportOffer.IsAd ? t.TransportOffer.StartAt : t.TransportNeed.StartAt) <= maxUtc);
 
         if (afterStartAtUtc.HasValue)
         {
@@ -3474,26 +3502,26 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             {
                 var cursorTransportId = afterTransportId.Value;
                 query = query.Where(t =>
-                    (t.TransportNeed!.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt) > cursorStartAtUtc
-                    || ((t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt) == cursorStartAtUtc
+                    (t.TransportOffer!.IsAd ? t.TransportOffer.StartAt : t.TransportNeed!.StartAt) > cursorStartAtUtc
+                    || ((t.TransportOffer!.IsAd ? t.TransportOffer.StartAt : t.TransportNeed!.StartAt) == cursorStartAtUtc
                         && t.Id.CompareTo(cursorTransportId) > 0));
             }
             else
             {
                 query = query.Where(t =>
-                    (t.TransportNeed!.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt) > cursorStartAtUtc);
+                    (t.TransportOffer!.IsAd ? t.TransportOffer.StartAt : t.TransportNeed!.StartAt) > cursorStartAtUtc);
             }
         }
 
         return await query
-            .OrderBy(t => t.TransportNeed!.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt)
+            .OrderBy(t => t.TransportOffer!.IsAd ? t.TransportOffer.StartAt : t.TransportNeed!.StartAt)
             .ThenBy(t => t.Id)
             .Take(batchSize)
             .Select(t => new PendingMatchTriageCandidate(
                 t.Id,
                 t.TransportNeed!.IsAd ? t.TransportNeedId : t.TransportOfferId,
                 t.TransportNeed.IsAd,
-                t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt,
+                t.TransportOffer!.IsAd ? t.TransportOffer.StartAt : t.TransportNeed.StartAt,
                 t.TransportNeed.IsAd
                     ? (t.TransportNeed.StartLocation != null ? t.TransportNeed.StartLocation.City : string.Empty)
                     : (t.TransportOffer!.StartLocation != null ? t.TransportOffer.StartLocation.City : string.Empty),
@@ -3534,7 +3562,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             .Select(t => new AcceptedOfferMatchInfo(
                 t.Id,
                 t.TransportNeed!.UserId,
-                t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt))
+                t.TransportOffer!.IsAd ? t.TransportOffer.StartAt : t.TransportNeed.StartAt))
             .ToListAsync(cancellationToken);
     }
 

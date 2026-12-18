@@ -988,7 +988,9 @@ public class TransportOfferService : ITransportOfferService
                 ct);
             if (offers.Count == 0)
             {
-                return (Found: false, Cascade: MatchCascadeResult.Empty);
+                return (
+                    Result: ServiceResult.NotFound("No future occurrences found for this schedule."),
+                    Cascade: MatchCascadeResult.Empty);
             }
 
             foreach (var offer in offers.OrderBy(o => o.Id))
@@ -1001,10 +1003,20 @@ public class TransportOfferService : ITransportOfferService
                 .ToList();
             if (activeOffers.Count == 0)
             {
-                return (Found: false, Cascade: MatchCascadeResult.Empty);
+                return (
+                    Result: ServiceResult.NotFound("No future occurrences found for this schedule."),
+                    Cascade: MatchCascadeResult.Empty);
             }
 
             var offerIds = activeOffers.Select(o => o.Id).ToArray();
+            if (await _unitOfWork.Transports.HasHistoricalOrPastAcceptedMatchForOffersAsync(offerIds, utcNow, ct))
+            {
+                return (
+                    Result: ServiceResult.Conflict(
+                        "Cannot delete a ride schedule that has completed, no-show, or past accepted matches."),
+                    Cascade: MatchCascadeResult.Empty);
+            }
+
             var activeMatches = await _unitOfWork.Transports.GetActiveMatchInfosForOffersAsync(offerIds, ct);
             var cascade = await _matchLifecycleService.CancelMatchesForDeletedAdAsync(
                 activeMatches,
@@ -1026,16 +1038,16 @@ public class TransportOfferService : ITransportOfferService
             await _unitOfWork.OfferWaitlists.SoftDeleteByOfferIdsAsync(offerIds, utcNow, ct);
             _unitOfWork.TransportOffers.RemoveRange(activeOffers);
             await _unitOfWork.SaveChangesAsync(ct);
-            return (Found: true, Cascade: cascade);
+            return (Result: ServiceResult.Ok(), Cascade: cascade);
         }, cancellationToken);
 
-        if (!cascadeState.Found)
+        if (!cascadeState.Result.IsSuccess)
         {
-            return ServiceResult.NotFound("No future occurrences found for this schedule.");
+            return cascadeState.Result;
         }
 
         await _matchLifecycleService.DispatchCancellationNotificationsAsync(cascadeState.Cascade, CancellationToken.None);
-        return ServiceResult.Ok();
+        return cascadeState.Result;
     }
 
     public async Task<ServiceResult<LiveLocationModel>> UpdateLiveLocationAsync(

@@ -2044,6 +2044,331 @@ public class TransportMatchingTests : IClassFixture<RideShareWebApplicationFacto
         acceptedMatch.PriorCompletedRidesWithViewer.Should().Be(1);
     }
 
+    [Fact]
+    public async Task OfferForNeed_WithExistingOfferId_EnforcesDepartureAlignmentAndDriverScheduleConflictUsingOfferStartAt()
+    {
+        using var driverClient = CreateClient();
+        using var passenger1Client = CreateClient();
+        using var passenger2Client = CreateClient();
+        using var passenger3Client = CreateClient();
+
+        var driverToken = await RegisterAsync(driverClient, $"d-align-{Guid.NewGuid():N}@rideshare.ee", "+372 5250 0001", "Mati", "Juht");
+        var p1Token = await RegisterAsync(passenger1Client, $"p1-align-{Guid.NewGuid():N}@rideshare.ee", "+372 5250 0002", "Kati", "Kask");
+        var p2Token = await RegisterAsync(passenger2Client, $"p2-align-{Guid.NewGuid():N}@rideshare.ee", "+372 5250 0003", "Liis", "Lepp");
+        var p3Token = await RegisterAsync(passenger3Client, $"p3-align-{Guid.NewGuid():N}@rideshare.ee", "+372 5250 0004", "Mari", "Mets");
+
+        driverClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverToken);
+        passenger1Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", p1Token);
+        passenger2Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", p2Token);
+        passenger3Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", p3Token);
+
+        var baseStart = DateTime.UtcNow.AddDays(4);
+
+        // Driver publishes Offer 1 at baseStart (3 seats) and Offer 2 at baseStart - 1h (overlaps Offer 1 within 2h conflict window)
+        var offer1Resp = await driverClient.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Color = "Blue", DefaultSeatCount = 4, Number = "521AA1" },
+            AvailableSeatCount = 3,
+            Price = 15m,
+            AcceptedPaymentMethods = ["Cash"],
+            IsAd = true,
+            StartAt = baseStart
+        });
+        offer1Resp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var offer1 = (await offer1Resp.Content.ReadFromJsonAsync<TransportOfferModel>())!;
+
+        var offer2Resp = await driverClient.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 2" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Pärnu", Address = "Rüütli 1" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Superb", Color = "Grey", DefaultSeatCount = 4, Number = "521AA2" },
+            AvailableSeatCount = 2,
+            Price = 14m,
+            AcceptedPaymentMethods = ["Cash"],
+            IsAd = true,
+            StartAt = baseStart.AddHours(-1)
+        });
+        offer2Resp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var offer2 = (await offer2Resp.Content.ReadFromJsonAsync<TransportOfferModel>())!;
+
+        // Need far from Offer 1 (+4h) must be rejected when linking ExistingOfferId
+        var farNeedResp = await passenger1Client.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1" },
+            PersonCount = 1,
+            Price = 15m,
+            IsAd = true,
+            StartAt = baseStart.AddHours(4)
+        });
+        farNeedResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var farNeed = (await farNeedResp.Content.ReadFromJsonAsync<TransportNeedModel>())!;
+
+        var misalignedLinkResp = await driverClient.PostAsJsonAsync(
+            $"api/v1/Transports/offer-for-need/{farNeed.Id}",
+            new OfferForNeedRequest { ExistingOfferId = offer1.Id });
+        misalignedLinkResp.StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        // Need 1 at baseStart + 1h30m (within 2h of Offer 1, but 2h30m away from Offer 2!)
+        var need1Resp = await passenger1Client.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1" },
+            PersonCount = 1,
+            Price = 15m,
+            IsAd = true,
+            StartAt = baseStart.AddHours(1).AddMinutes(30)
+        });
+        need1Resp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var need1 = (await need1Resp.Content.ReadFromJsonAsync<TransportNeedModel>())!;
+
+        var link1Resp = await driverClient.PostAsJsonAsync(
+            $"api/v1/Transports/offer-for-need/{need1.Id}",
+            new OfferForNeedRequest { ExistingOfferId = offer1.Id });
+        link1Resp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var linkedMatch1 = (await link1Resp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+
+        (await passenger1Client.PostAsync($"api/v1/Transports/{linkedMatch1.Id}/accept", null))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Passenger 2 requests a seat on Offer 2 (baseStart - 1h): driver accepting MUST fail with ScheduleConflict
+        // because Offer 1 (baseStart) overlaps Offer 2 (baseStart - 1h), even though Need 1 is at baseStart + 1h30m.
+        var reqOffer2Resp = await passenger2Client.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offer2.Id}",
+            new RequestForOfferRequest { PersonCount = 1, Price = 14m });
+        reqOffer2Resp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var offer2Match = (await reqOffer2Resp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+
+        var conflictAcceptResp = await driverClient.PostAsync($"api/v1/Transports/{offer2Match.Id}/accept", null);
+        conflictAcceptResp.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        var conflictProblem = await conflictAcceptResp.Content.ReadFromJsonAsync<ProblemDetails>();
+        conflictProblem!.Extensions["code"]?.ToString().Should().Be(ApiErrorCodes.ScheduleConflict);
+
+        // Multi-passenger acceptance on the SAME Offer 1 must still succeed (excludeOfferIdForDriver preserved)
+        var reqOffer1P3Resp = await passenger3Client.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offer1.Id}",
+            new RequestForOfferRequest { PersonCount = 1, Price = 15m });
+        reqOffer1P3Resp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var offer1P3Match = (await reqOffer1P3Resp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+
+        (await driverClient.PostAsync($"api/v1/Transports/{offer1P3Match.Id}/accept", null))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Reverse direction: driver has accepted match on Offer 3 (T2), then links Offer 4 (T2 + 1h) to Need 4 (T2 + 2h30m).
+        // Passenger accepting Need 4 MUST fail with ScheduleConflict because driver conflict is checked at Offer 4 StartAt (T2 + 1h).
+        var secondBaseStart = DateTime.UtcNow.AddDays(6);
+        var offer3Resp = await driverClient.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 3" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Narva", Address = "Peetri 1" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "VW", Model = "Passat", Color = "Silver", DefaultSeatCount = 4, Number = "521AA3" },
+            AvailableSeatCount = 2,
+            Price = 16m,
+            AcceptedPaymentMethods = ["Cash"],
+            IsAd = true,
+            StartAt = secondBaseStart
+        });
+        offer3Resp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var offer3 = (await offer3Resp.Content.ReadFromJsonAsync<TransportOfferModel>())!;
+
+        var offer4Resp = await driverClient.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 4" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 4" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "VW", Model = "Golf", Color = "White", DefaultSeatCount = 4, Number = "521AA4" },
+            AvailableSeatCount = 2,
+            Price = 15m,
+            AcceptedPaymentMethods = ["Cash"],
+            IsAd = true,
+            StartAt = secondBaseStart.AddHours(1)
+        });
+        offer4Resp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var offer4 = (await offer4Resp.Content.ReadFromJsonAsync<TransportOfferModel>())!;
+
+        var reqOffer3Resp = await passenger2Client.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offer3.Id}",
+            new RequestForOfferRequest { PersonCount = 1, Price = 16m });
+        reqOffer3Resp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var offer3Match = (await reqOffer3Resp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        (await driverClient.PostAsync($"api/v1/Transports/{offer3Match.Id}/accept", null))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var need4Resp = await passenger3Client.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 4" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 4" },
+            PersonCount = 1,
+            Price = 15m,
+            IsAd = true,
+            StartAt = secondBaseStart.AddHours(2).AddMinutes(30)
+        });
+        need4Resp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var need4 = (await need4Resp.Content.ReadFromJsonAsync<TransportNeedModel>())!;
+
+        var link4Resp = await driverClient.PostAsJsonAsync(
+            $"api/v1/Transports/offer-for-need/{need4.Id}",
+            new OfferForNeedRequest { ExistingOfferId = offer4.Id });
+        link4Resp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var linkedMatch4 = (await link4Resp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+
+        var reverseConflictResp = await passenger3Client.PostAsync($"api/v1/Transports/{linkedMatch4.Id}/accept", null);
+        reverseConflictResp.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        var reverseConflictProblem = await reverseConflictResp.Content.ReadFromJsonAsync<ProblemDetails>();
+        reverseConflictProblem!.Extensions["code"]?.ToString().Should().Be(ApiErrorCodes.ScheduleConflict);
+    }
+
+    [Fact]
+    public async Task DualAdMatch_WhenOfferAndNeedStartAtDiffer_EnforcesLifecycleAndScheduleDeleteGuards()
+    {
+        using var driverClient = CreateClient();
+        using var passengerClient = CreateClient();
+
+        var driverToken = await RegisterAsync(driverClient, $"d-life-{Guid.NewGuid():N}@rideshare.ee", "+372 5251 0001", "Mati", "Juht");
+        var passengerToken = await RegisterAsync(passengerClient, $"p-life-{Guid.NewGuid():N}@rideshare.ee", "+372 5251 0002", "Kati", "Kask");
+
+        driverClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverToken);
+        passengerClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", passengerToken);
+
+        // Scenario A: Offer.StartAt already passed while Need.StartAt is still in the future
+        var startA = DateTime.UtcNow.AddDays(3);
+        var offerAResp = await driverClient.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Audi", Model = "A4", Color = "Black", DefaultSeatCount = 4, Number = "521BB1" },
+            AvailableSeatCount = 2,
+            Price = 15m,
+            AcceptedPaymentMethods = ["Cash"],
+            IsAd = true,
+            StartAt = startA
+        });
+        offerAResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var offerA = (await offerAResp.Content.ReadFromJsonAsync<TransportOfferModel>())!;
+
+        var needAResp = await passengerClient.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1" },
+            PersonCount = 1,
+            Price = 15m,
+            IsAd = true,
+            StartAt = startA.AddHours(1)
+        });
+        needAResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var needA = (await needAResp.Content.ReadFromJsonAsync<TransportNeedModel>())!;
+
+        var linkAResp = await driverClient.PostAsJsonAsync(
+            $"api/v1/Transports/offer-for-need/{needA.Id}",
+            new OfferForNeedRequest { ExistingOfferId = offerA.Id });
+        linkAResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var matchA = (await linkAResp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+
+        (await passengerClient.PostAsync($"api/v1/Transports/{matchA.Id}/accept", null))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Move OfferA.StartAt into the past (-30m) while keeping NeedA.StartAt in the future (+30m)
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var dbOfferA = await db.TransportOffer.SingleAsync(o => o.Id == offerA.Id);
+            var dbNeedA = await db.TransportNeed.SingleAsync(n => n.Id == needA.Id);
+            dbOfferA.StartAt = DateTime.UtcNow.AddMinutes(-30);
+            dbNeedA.StartAt = DateTime.UtcNow.AddMinutes(30);
+            await db.SaveChangesAsync();
+        }
+
+        // Cannot cancel accepted match or delete need once Offer.StartAt has passed
+        (await passengerClient.PostAsJsonAsync(
+            $"api/v1/Transports/{matchA.Id}/cancel",
+            new CancelTransportRequest { Reason = "Trying to cancel after offer departed" }))
+            .StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await passengerClient.DeleteAsync($"api/v1/TransportNeeds/{needA.Id}"))
+            .StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        // Can complete once Offer.StartAt has passed
+        (await driverClient.PostAsync($"api/v1/Transports/{matchA.Id}/complete", null))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Scenario B: Need.StartAt already passed while Offer.StartAt is still in the future (on a recurring offer schedule)
+        var startB = DateTime.UtcNow.AddDays(5);
+        var offerBResp = await driverClient.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 2" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 2" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Audi", Model = "A6", Color = "Black", DefaultSeatCount = 4, Number = "521BB2" },
+            AvailableSeatCount = 2,
+            Price = 15m,
+            AcceptedPaymentMethods = ["Cash"],
+            IsAd = true,
+            StartAt = startB.AddHours(1),
+            RecurrenceDates = [startB.AddDays(7).AddHours(1)]
+        });
+        offerBResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var offerB = (await offerBResp.Content.ReadFromJsonAsync<TransportOfferModel>())!;
+        offerB.ScheduleId.Should().NotBeNull();
+
+        var needBResp = await passengerClient.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 2" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 2" },
+            PersonCount = 1,
+            Price = 15m,
+            IsAd = true,
+            StartAt = startB
+        });
+        needBResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var needB = (await needBResp.Content.ReadFromJsonAsync<TransportNeedModel>())!;
+
+        var linkBResp = await driverClient.PostAsJsonAsync(
+            $"api/v1/Transports/offer-for-need/{needB.Id}",
+            new OfferForNeedRequest { ExistingOfferId = offerB.Id });
+        linkBResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var matchB = (await linkBResp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+
+        (await passengerClient.PostAsync($"api/v1/Transports/{matchB.Id}/accept", null))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Move NeedB.StartAt into the past (-30m) while keeping OfferB.StartAt in the future (+30m)
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var dbOfferB = await db.TransportOffer.SingleAsync(o => o.Id == offerB.Id);
+            var dbNeedB = await db.TransportNeed.SingleAsync(n => n.Id == needB.Id);
+            dbOfferB.StartAt = DateTime.UtcNow.AddMinutes(30);
+            dbNeedB.StartAt = DateTime.UtcNow.AddMinutes(-30);
+            await db.SaveChangesAsync();
+        }
+
+        // Cannot complete or report no-show while OfferB.StartAt is still in the future
+        (await driverClient.PostAsync($"api/v1/Transports/{matchB.Id}/complete", null))
+            .StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await driverClient.PostAsJsonAsync(
+            $"api/v1/Transports/{matchB.Id}/no-show",
+            new ReportNoShowRequest { Reason = "Premature no-show" }))
+            .StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        // Even if a future schedule occurrence has a historical Completed match in DB, DeleteScheduleAsync must reject with 409 Conflict
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var dbMatchB = await db.Transports.SingleAsync(t => t.Id == matchB.Id);
+            dbMatchB.Complete();
+            await db.SaveChangesAsync();
+        }
+
+        var deleteScheduleResp = await driverClient.DeleteAsync($"api/v1/TransportOffers/schedule/{offerB.ScheduleId}");
+        deleteScheduleResp.StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var persistedOfferB = await db.TransportOffer.IgnoreQueryFilters().SingleAsync(o => o.Id == offerB.Id);
+            persistedOfferB.IsDeleted.Should().BeFalse();
+        }
+    }
+
     private sealed class MutableTimeProvider : TimeProvider
     {
         private DateTimeOffset _utcNow = DateTimeOffset.UtcNow;

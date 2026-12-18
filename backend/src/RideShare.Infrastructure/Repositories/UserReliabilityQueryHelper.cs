@@ -97,7 +97,7 @@ internal static class UserReliabilityQueryHelper
                         && userIds.Contains(t.TransportOffer.UserId)
                         && (t.Status == ETransportStatus.Completed || t.Status == ETransportStatus.Accepted)
                         && (t.Status == ETransportStatus.Completed
-                            || (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) <= utcNow))
+                            || (t.TransportOffer.IsAd ? t.TransportOffer.StartAt : t.TransportNeed.StartAt) <= utcNow))
             .GroupBy(t => t.TransportOffer!.UserId)
             .Select(g => new UserCountRow(g.Key, g.Count()));
 
@@ -113,7 +113,7 @@ internal static class UserReliabilityQueryHelper
                         && userIds.Contains(t.TransportNeed.UserId)
                         && (t.Status == ETransportStatus.Completed || t.Status == ETransportStatus.Accepted)
                         && (t.Status == ETransportStatus.Completed
-                            || (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) <= utcNow))
+                            || (t.TransportOffer.IsAd ? t.TransportOffer.StartAt : t.TransportNeed.StartAt) <= utcNow))
             .GroupBy(t => t.TransportNeed!.UserId)
             .Select(g => new PassengerCompletedCountRow(
                 g.Key,

@@ -118,10 +118,21 @@ public class RideLifecycleService : IRideLifecycleService
 
                 var utcNow = _timeProvider.GetUtcNow().UtcDateTime;
                 if (RideMatchHelper.ResolveStartAt(transport) <= utcNow
+                    || (transport.TransportNeed!.IsAd && transport.TransportNeed.StartAt <= utcNow)
                     || (transport.TransportOffer!.IsAd && transport.TransportOffer.StartAt <= utcNow))
                 {
                     return ServiceResult.Conflict<TransportMatchModel>(
                         "Cannot accept a match after the scheduled departure time.");
+                }
+
+                if (transport.TransportNeed.IsAd
+                    && transport.TransportOffer.IsAd
+                    && !RideMatchHelper.AreLinkedDepartureTimesCompatible(
+                        transport.TransportOffer.StartAt,
+                        transport.TransportNeed.StartAt))
+                {
+                    return ServiceResult.Conflict<TransportMatchModel>(
+                        $"Cannot accept this linked offer because its departure time is not within {(int)RideMatchHelper.LinkedOfferDepartureCompatibilityWindow.TotalHours} hours of the ride need departure time.");
                 }
 
                 if (transport.UserId == transport.TransportOffer.UserId)
