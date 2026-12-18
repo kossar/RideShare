@@ -236,8 +236,8 @@ public class RideScheduleQueryService : IRideScheduleQueryService
         {
             OriginCity = originCity,
             DestinationCity = destinationCity,
-            FromDate = new ApiDateInput(new DateTimeOffset(utcStart.AddHours(-12), TimeSpan.Zero), isDateOnly: false),
-            ToDate = new ApiDateInput(new DateTimeOffset(utcStart.AddHours(12), TimeSpan.Zero), isDateOnly: false),
+            FromDate = ApiDateInput.FromExactUtc(utcStart.AddHours(-12)),
+            ToDate = ApiDateInput.FromExactUtc(utcStart.AddHours(12)),
             MinSeats = minSeats,
             SortBy = "startAtAsc"
         };

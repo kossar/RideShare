@@ -129,7 +129,7 @@ public class AdFilterParamsValidator : AbstractValidator<AdFilterParams>
     internal static bool IsValidDateRange(ApiDateInput fromDate, ApiDateInput toDate)
     {
         var fromUtc = fromDate.UtcDateTime;
-        var (toBound, isExclusive) = ApiDateInput.GetToDateBound(toDate.Value, toDate.IsDateOnly);
+        var (toBound, isExclusive) = ApiDateInput.GetToDateBound(toDate);
         return isExclusive ? fromUtc < toBound : fromUtc <= toBound;
     }
 

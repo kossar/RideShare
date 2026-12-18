@@ -1627,9 +1627,15 @@ export interface components {
             adType: "Any" | "Need" | "Offer";
             originCity?: string | null;
             destinationCity?: string | null;
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description ISO-8601 date-time with explicit UTC offset (e.g. '2026-12-20T00:00:00Z', '2026-12-20T00:00:00+00:00', or '2026-12-20T00:00:00+02:00') or UTC date-only 'yyyy-MM-dd'. When used as an upper bound (toDate), both 'yyyy-MM-dd' and midnight timestamps ('T00:00:00' at any UTC offset, including 'Z' / '+00:00') represent an inclusive whole 24-hour calendar day; non-midnight timestamps are treated as exact inclusive instants.
+             */
             fromDate?: string | null;
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description ISO-8601 date-time with explicit UTC offset (e.g. '2026-12-20T00:00:00Z', '2026-12-20T00:00:00+00:00', or '2026-12-20T00:00:00+02:00') or UTC date-only 'yyyy-MM-dd'. When used as an upper bound (toDate), both 'yyyy-MM-dd' and midnight timestamps ('T00:00:00' at any UTC offset, including 'Z' / '+00:00') represent an inclusive whole 24-hour calendar day; non-midnight timestamps are treated as exact inclusive instants.
+             */
             toDate?: string | null;
             /** Format: double */
             maxPrice?: number | null;
@@ -1675,9 +1681,15 @@ export interface components {
             adType: "Any" | "Need" | "Offer";
             originCity?: string | null;
             destinationCity?: string | null;
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description ISO-8601 date-time with explicit UTC offset (e.g. '2026-12-20T00:00:00Z', '2026-12-20T00:00:00+00:00', or '2026-12-20T00:00:00+02:00') or UTC date-only 'yyyy-MM-dd'. When used as an upper bound (toDate), both 'yyyy-MM-dd' and midnight timestamps ('T00:00:00' at any UTC offset, including 'Z' / '+00:00') represent an inclusive whole 24-hour calendar day; non-midnight timestamps are treated as exact inclusive instants.
+             */
             fromDate?: string | null;
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description ISO-8601 date-time with explicit UTC offset (e.g. '2026-12-20T00:00:00Z', '2026-12-20T00:00:00+00:00', or '2026-12-20T00:00:00+02:00') or UTC date-only 'yyyy-MM-dd'. When used as an upper bound (toDate), both 'yyyy-MM-dd' and midnight timestamps ('T00:00:00' at any UTC offset, including 'Z' / '+00:00') represent an inclusive whole 24-hour calendar day; non-midnight timestamps are treated as exact inclusive instants.
+             */
             toDate?: string | null;
             /** Format: double */
             maxPrice?: number | null;
@@ -5893,7 +5905,9 @@ export interface operations {
                 pageSize?: number;
                 originCity?: string;
                 destinationCity?: string;
+                /** @description ISO-8601 date-time with explicit UTC offset (e.g. '2026-12-20T00:00:00Z', '2026-12-20T00:00:00+00:00', or '2026-12-20T00:00:00+02:00') or UTC date-only 'yyyy-MM-dd'. When used as an upper bound (toDate), both 'yyyy-MM-dd' and midnight timestamps ('T00:00:00' at any UTC offset, including 'Z' / '+00:00') represent an inclusive whole 24-hour calendar day; non-midnight timestamps are treated as exact inclusive instants. */
                 fromDate?: string;
+                /** @description ISO-8601 date-time with explicit UTC offset (e.g. '2026-12-20T00:00:00Z', '2026-12-20T00:00:00+00:00', or '2026-12-20T00:00:00+02:00') or UTC date-only 'yyyy-MM-dd'. When used as an upper bound (toDate), both 'yyyy-MM-dd' and midnight timestamps ('T00:00:00' at any UTC offset, including 'Z' / '+00:00') represent an inclusive whole 24-hour calendar day; non-midnight timestamps are treated as exact inclusive instants. */
                 toDate?: string;
                 maxPrice?: number;
                 minSeats?: number;
@@ -6361,7 +6375,9 @@ export interface operations {
                 pageSize?: number;
                 originCity?: string;
                 destinationCity?: string;
+                /** @description ISO-8601 date-time with explicit UTC offset (e.g. '2026-12-20T00:00:00Z', '2026-12-20T00:00:00+00:00', or '2026-12-20T00:00:00+02:00') or UTC date-only 'yyyy-MM-dd'. When used as an upper bound (toDate), both 'yyyy-MM-dd' and midnight timestamps ('T00:00:00' at any UTC offset, including 'Z' / '+00:00') represent an inclusive whole 24-hour calendar day; non-midnight timestamps are treated as exact inclusive instants. */
                 fromDate?: string;
+                /** @description ISO-8601 date-time with explicit UTC offset (e.g. '2026-12-20T00:00:00Z', '2026-12-20T00:00:00+00:00', or '2026-12-20T00:00:00+02:00') or UTC date-only 'yyyy-MM-dd'. When used as an upper bound (toDate), both 'yyyy-MM-dd' and midnight timestamps ('T00:00:00' at any UTC offset, including 'Z' / '+00:00') represent an inclusive whole 24-hour calendar day; non-midnight timestamps are treated as exact inclusive instants. */
                 toDate?: string;
                 maxPrice?: number;
                 minSeats?: number;

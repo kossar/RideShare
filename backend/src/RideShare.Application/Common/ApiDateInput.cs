@@ -13,17 +13,36 @@ public readonly partial record struct ApiDateInput
     private const string InvalidFormatMessage =
         "Date/time value must be either 'yyyy-MM-dd' or an ISO-8601 timestamp with an explicit UTC offset (e.g. 'Z' or '+02:00').";
 
+    private readonly bool? _isWholeDayOverride;
+
     public ApiDateInput(DateTimeOffset value, bool isDateOnly = false, bool isUnspecified = false)
+        : this(value, isDateOnly, isUnspecified, isWholeDayOverride: null)
+    {
+    }
+
+    private ApiDateInput(DateTimeOffset value, bool isDateOnly, bool isUnspecified, bool? isWholeDayOverride)
     {
         Value = value;
         IsDateOnly = isDateOnly;
         IsUnspecified = isUnspecified;
+        _isWholeDayOverride = isWholeDayOverride;
     }
 
     public DateTimeOffset Value { get; }
     public bool IsDateOnly { get; }
     public bool IsUnspecified { get; }
+    public bool IsWholeDay => _isWholeDayOverride ?? IsWholeDayToDate(Value, IsDateOnly);
     public DateTime UtcDateTime => Value.UtcDateTime;
+
+    public static ApiDateInput FromExactUtc(DateTime utcDateTime) =>
+        FromResolvedUtc(utcDateTime, isWholeDay: false);
+
+    public static ApiDateInput FromResolvedUtc(DateTime utcDateTime, bool isWholeDay) =>
+        new(
+            new DateTimeOffset(DateTime.SpecifyKind(utcDateTime, DateTimeKind.Utc), TimeSpan.Zero),
+            isDateOnly: isWholeDay,
+            isUnspecified: false,
+            isWholeDayOverride: isWholeDay);
 
     public static implicit operator ApiDateInput(DateTimeOffset value) => new(value, isDateOnly: false);
 
@@ -78,12 +97,18 @@ public readonly partial record struct ApiDateInput
     }
 
     public static bool IsWholeDayToDate(DateTimeOffset toDate, bool isDateOnly) =>
-        isDateOnly || (toDate.Offset != TimeSpan.Zero && toDate.TimeOfDay == TimeSpan.Zero);
+        isDateOnly || toDate.TimeOfDay == TimeSpan.Zero;
 
-    public static (DateTime EndBoundary, bool IsExclusive) GetToDateBound(DateTimeOffset toDate, bool isDateOnly = false)
+    public static (DateTime EndBoundary, bool IsExclusive) GetToDateBound(ApiDateInput toDate) =>
+        GetToDateBoundFromUtc(toDate.UtcDateTime, toDate.IsWholeDay);
+
+    public static (DateTime EndBoundary, bool IsExclusive) GetToDateBound(DateTimeOffset toDate, bool isDateOnly = false) =>
+        GetToDateBoundFromUtc(toDate.UtcDateTime, IsWholeDayToDate(toDate, isDateOnly));
+
+    public static (DateTime EndBoundary, bool IsExclusive) GetToDateBoundFromUtc(DateTime toDateUtc, bool isWholeDay)
     {
-        var utc = toDate.UtcDateTime;
-        if (IsWholeDayToDate(toDate, isDateOnly))
+        var utc = DateTime.SpecifyKind(toDateUtc, DateTimeKind.Utc);
+        if (isWholeDay)
         {
             if (utc.Date >= DateTime.MaxValue.Date)
             {

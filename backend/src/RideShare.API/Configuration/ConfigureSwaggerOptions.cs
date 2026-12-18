@@ -77,16 +77,23 @@ public partial class ConfigureSwaggerOptions : IConfigureOptions<SwaggerGenOptio
         options.OperationFilter<ProblemDetailsResponseFilter>();
         options.OperationFilter<BearerSecurityOperationFilter>();
         options.DocumentFilter<SignalREventSchemasDocumentFilter>();
+        const string apiDateInputDescription =
+            "ISO-8601 date-time with explicit UTC offset (e.g. '2026-12-20T00:00:00Z', '2026-12-20T00:00:00+00:00', or '2026-12-20T00:00:00+02:00') " +
+            "or UTC date-only 'yyyy-MM-dd'. When used as an upper bound (toDate), both 'yyyy-MM-dd' and midnight timestamps " +
+            "('T00:00:00' at any UTC offset, including 'Z' / '+00:00') represent an inclusive whole 24-hour calendar day; " +
+            "non-midnight timestamps are treated as exact inclusive instants.";
         options.MapType<RideShare.Application.Common.ApiDateInput>(() => new OpenApiSchema
         {
             Type = "string",
-            Format = "date-time"
+            Format = "date-time",
+            Description = apiDateInputDescription
         });
         options.MapType<RideShare.Application.Common.ApiDateInput?>(() => new OpenApiSchema
         {
             Type = "string",
             Format = "date-time",
-            Nullable = true
+            Nullable = true,
+            Description = apiDateInputDescription
         });
 
         options.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
