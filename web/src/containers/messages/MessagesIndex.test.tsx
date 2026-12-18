@@ -31,6 +31,9 @@ const mockRealtime = vi.hoisted(() => {
     emitNotification: (n: NotificationModel) => {
       for (const l of notifListeners) l(n);
     },
+    emitReconnected: () => {
+      for (const l of reconnectListeners) l();
+    },
     reset: () => {
       statusListeners.clear();
       reconnectListeners.clear();
@@ -350,5 +353,120 @@ describe("MessagesIndex", () => {
 
     expect(await screen.findByText("Mari Mets")).toBeInTheDocument();
     expect(getConvsSpy).toHaveBeenCalledWith(expect.any(String), 2, 20, expect.any(AbortSignal));
+  });
+
+  it("clears loading skeletons when a silent ChatMessageReceived refresh aborts an in-flight initial load", async () => {
+    let firstAborted = false;
+    let callCount = 0;
+
+    vi.spyOn(TransportService, "getConversations").mockImplementation(
+      (_token, _page, _pageSize, signal) => {
+        callCount += 1;
+        if (callCount === 1) {
+          return new Promise((resolve) => {
+            signal?.addEventListener(
+              "abort",
+              () => {
+                firstAborted = true;
+                resolve({ ok: false, statusCode: 0, aborted: true });
+              },
+              { once: true }
+            );
+          });
+        }
+        return Promise.resolve({
+          ok: true,
+          statusCode: 200,
+          data: {
+            items: [sampleConv1],
+            page: 1,
+            pageSize: 20,
+            totalCount: 1,
+            totalPages: 1,
+            hasMore: false,
+            totalUnreadCount: 2,
+          },
+        });
+      }
+    );
+    vi.spyOn(TransportService, "getMessages").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { items: [], hasMore: false },
+    });
+
+    const { container } = renderInbox();
+
+    // Initial load is in flight: skeletons are shown and refresh button is disabled
+    expect(container.querySelectorAll(".MuiSkeleton-root").length).toBeGreaterThan(0);
+    const refreshButton = screen.getByRole("button", { name: /Värskenda/i });
+    expect(refreshButton).toBeDisabled();
+
+    // SignalR notification fires while initial load is still pending
+    act(() => {
+      mockRealtime.emitNotification({
+        id: "n-chat-race",
+        type: "ChatMessageReceived",
+        title: "Uus sõnum",
+        body: "Tere",
+        linkUrl: "/transportoffers/offer-1?openChat=tr-1",
+        relatedTransportId: "tr-1",
+        isRead: false,
+        readAt: null,
+        createdAt: "2026-12-10T11:05:00Z",
+      });
+    });
+
+    expect(firstAborted).toBe(true);
+    expect(await screen.findByText("Kalle Kivi")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(container.querySelectorAll(".MuiSkeleton-root")).toHaveLength(0);
+      expect(refreshButton).toBeEnabled();
+    });
+  });
+
+  it("clears loading skeletons and shows error state when an onReconnected silent refresh supersedes initial load and fails", async () => {
+    let firstAborted = false;
+    let callCount = 0;
+
+    vi.spyOn(TransportService, "getConversations").mockImplementation(
+      (_token, _page, _pageSize, signal) => {
+        callCount += 1;
+        if (callCount === 1) {
+          return new Promise((resolve) => {
+            signal?.addEventListener(
+              "abort",
+              () => {
+                firstAborted = true;
+                resolve({ ok: false, statusCode: 0, aborted: true });
+              },
+              { once: true }
+            );
+          });
+        }
+        return Promise.resolve({
+          ok: false,
+          statusCode: 500,
+          messages: ["Ühenduse viga"],
+        });
+      }
+    );
+
+    const { container } = renderInbox();
+
+    expect(container.querySelectorAll(".MuiSkeleton-root").length).toBeGreaterThan(0);
+    const refreshButton = screen.getByRole("button", { name: /Värskenda/i });
+    expect(refreshButton).toBeDisabled();
+
+    act(() => {
+      mockRealtime.emitReconnected();
+    });
+
+    expect(firstAborted).toBe(true);
+    expect(await screen.findByText("Ühenduse viga")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(container.querySelectorAll(".MuiSkeleton-root")).toHaveLength(0);
+      expect(refreshButton).toBeEnabled();
+    });
   });
 });
