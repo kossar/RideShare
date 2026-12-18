@@ -1,9 +1,14 @@
+using System.ComponentModel.DataAnnotations;
 using System.Reflection;
 using System.Text.RegularExpressions;
 using FluentAssertions;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Abstractions;
 using Microsoft.AspNetCore.Mvc.ApiExplorer;
+using Microsoft.AspNetCore.Mvc.Controllers;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.OpenApi.Models;
 using RideShare.API.Configuration;
 using RideShare.Application.DTOs.Ad;
@@ -153,6 +158,98 @@ public class SwaggerSchemaAndSecurityTests
         plainOp.Responses.Should().NotContainKey("409");
     }
 
+    [Fact]
+    public void RequiredRequestBodyOperationFilter_SetsRequiredOnlyForMandatoryBodyAndFormParameters()
+    {
+        var filter = new RequiredRequestBodyOperationFilter();
+
+        var mandatoryBodyOp = ApplyBodyFilter(
+            filter,
+            typeof(RequestBodySampleController),
+            nameof(RequestBodySampleController.MandatoryBody),
+            BindingSource.Body);
+        mandatoryBodyOp.RequestBody!.Required.Should().BeTrue();
+
+        var mandatoryFormFileOp = ApplyBodyFilter(
+            filter,
+            typeof(RequestBodySampleController),
+            nameof(RequestBodySampleController.MandatoryFormFile),
+            BindingSource.FormFile);
+        mandatoryFormFileOp.RequestBody!.Required.Should().BeTrue();
+
+        var emptyBodyAllowedOp = ApplyBodyFilter(
+            filter,
+            typeof(RequestBodySampleController),
+            nameof(RequestBodySampleController.EmptyBodyAllowed),
+            BindingSource.Body);
+        emptyBodyAllowedOp.RequestBody!.Required.Should().BeFalse();
+
+        var nullableBodyOp = ApplyBodyFilter(
+            filter,
+            typeof(RequestBodySampleController),
+            nameof(RequestBodySampleController.NullableBody),
+            BindingSource.Body);
+        nullableBodyOp.RequestBody!.Required.Should().BeFalse();
+
+        var nullableFormFileOp = ApplyBodyFilter(
+            filter,
+            typeof(RequestBodySampleController),
+            nameof(RequestBodySampleController.NullableFormFile),
+            BindingSource.FormFile);
+        nullableFormFileOp.RequestBody!.Required.Should().BeFalse();
+    }
+
+    private static OpenApiOperation ApplyBodyFilter(
+        RequiredRequestBodyOperationFilter filter,
+        Type controllerType,
+        string methodName,
+        BindingSource bindingSource)
+    {
+        var methodInfo = controllerType.GetMethod(methodName, BindingFlags.Public | BindingFlags.Static)!;
+        var paramInfo = methodInfo.GetParameters()[0];
+        var fromBody = paramInfo.GetCustomAttribute<FromBodyAttribute>();
+
+        var apiDescription = new ApiDescription
+        {
+            ActionDescriptor = new ActionDescriptor
+            {
+                EndpointMetadata = new List<object>()
+            }
+        };
+        apiDescription.ParameterDescriptions.Add(new ApiParameterDescription
+        {
+            Name = paramInfo.Name!,
+            Source = bindingSource,
+            Type = paramInfo.ParameterType,
+            ParameterDescriptor = new ControllerParameterDescriptor
+            {
+                Name = paramInfo.Name!,
+                ParameterType = paramInfo.ParameterType,
+                ParameterInfo = paramInfo,
+                BindingInfo = fromBody is not null
+                    ? new BindingInfo
+                    {
+                        BindingSource = bindingSource,
+                        EmptyBodyBehavior = fromBody.EmptyBodyBehavior
+                    }
+                    : new BindingInfo { BindingSource = bindingSource }
+            }
+        });
+
+        var context = new OperationFilterContext(
+            apiDescription,
+            new SchemaGenerator(new SchemaGeneratorOptions(), new JsonSerializerDataContractResolver(new System.Text.Json.JsonSerializerOptions())),
+            new SchemaRepository(),
+            methodInfo);
+
+        var operation = new OpenApiOperation
+        {
+            RequestBody = new OpenApiRequestBody()
+        };
+        filter.Apply(operation, context);
+        return operation;
+    }
+
     private static OpenApiOperation ApplyFilter(IOperationFilter filter, Type controllerType, string methodName)
     {
         var methodInfo = controllerType.GetMethod(methodName, BindingFlags.Public | BindingFlags.Static)!;
@@ -210,5 +307,18 @@ public class SwaggerSchemaAndSecurityTests
         public static void ValidateOnly() { }
 
         public static void PlainAction() { }
+    }
+
+    private sealed class RequestBodySampleController
+    {
+        public static void MandatoryBody([FromBody] Login dto) { }
+
+        public static void MandatoryFormFile([Required] IFormFile file) { }
+
+        public static void EmptyBodyAllowed([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] LogoutRequest? dto = null) { }
+
+        public static void NullableBody([FromBody] LogoutRequest? dto = null) { }
+
+        public static void NullableFormFile(IFormFile? file = null) { }
     }
 }

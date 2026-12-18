@@ -768,6 +768,89 @@ public class OpenApiExportTests : IClassFixture<RideShareWebApplicationFactory>
         checkedValidatedQueryTypes.Should().Contain(typeof(UnregisterDeviceByTokenQuery));
     }
 
+    [Fact]
+    public void OpenApiDocument_MandatoryRequestBodies_EmitRequiredTrue_WhileEmptyBodyAllowedEndpointsOmitIt()
+    {
+        var swaggerProvider = _factory.Services.GetRequiredService<ISwaggerProvider>();
+        var document = swaggerProvider.GetSwagger("v1");
+        var json = OpenApiExportHelper.SerializeV3(document);
+
+        using var parsed = JsonDocument.Parse(json);
+        var paths = parsed.RootElement.GetProperty("paths");
+
+        var optionalBodyOperations = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "POST /api/v1/Account/Logout",
+            "POST /api/v1/Transports/{id}/cancel",
+            "POST /api/v1/Transports/{id}/no-show",
+            "POST /api/v1/TransportOffers/{id}/waitlist",
+            "DELETE /api/v1/TransportOffers/{id}",
+            "DELETE /api/v1/TransportOffers/schedule/{scheduleId}",
+            "DELETE /api/v1/TransportNeeds/{id}",
+            "DELETE /api/v1/TransportNeeds/schedule/{scheduleId}"
+        };
+
+        var expectedMandatoryBodyOperations = new[]
+        {
+            "POST /api/v1/Account/Login",
+            "POST /api/v1/Account/Register",
+            "POST /api/v1/Account/Refresh",
+            "PUT /api/v1/Account/Profile",
+            "POST /api/v1/Account/ChangePassword",
+            "POST /api/v1/Account/Avatar",
+            "POST /api/v1/TransportOffers",
+            "POST /api/v1/TransportNeeds",
+            "POST /api/v1/Transports/offer-for-need/{needId}",
+            "POST /api/v1/Transports/request-for-offer/{offerId}",
+            "POST /api/v1/Reviews",
+            "POST /api/v1/Reports",
+            "POST /api/v1/Transports/{id}/messages"
+        };
+
+        var httpMethods = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "get", "put", "post", "delete", "options", "head", "patch", "trace"
+        };
+
+        var observedOptional = new HashSet<string>(StringComparer.Ordinal);
+        var observedMandatory = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var pathProp in paths.EnumerateObject())
+        {
+            foreach (var methodProp in pathProp.Value.EnumerateObject())
+            {
+                if (!httpMethods.Contains(methodProp.Name))
+                {
+                    continue;
+                }
+
+                if (!methodProp.Value.TryGetProperty("requestBody", out var requestBody))
+                {
+                    continue;
+                }
+
+                var operationKey = $"{methodProp.Name.ToUpperInvariant()} {pathProp.Name}";
+                var isRequired = requestBody.TryGetProperty("required", out var reqProp) && reqProp.GetBoolean();
+
+                if (optionalBodyOperations.Contains(operationKey))
+                {
+                    isRequired.Should().BeFalse(
+                        $"{operationKey} allows empty bodies and must keep requestBody.required false/omitted");
+                    observedOptional.Add(operationKey);
+                }
+                else
+                {
+                    isRequired.Should().BeTrue(
+                        $"{operationKey} has a mandatory request body and must emit requestBody.required: true");
+                    observedMandatory.Add(operationKey);
+                }
+            }
+        }
+
+        observedOptional.Should().BeEquivalentTo(optionalBodyOperations);
+        observedMandatory.Should().Contain(expectedMandatoryBodyOperations);
+    }
+
     private static void AssertQueryParamRequired(
         JsonElement paths,
         string path,
