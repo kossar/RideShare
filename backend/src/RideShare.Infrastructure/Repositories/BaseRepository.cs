@@ -1,6 +1,7 @@
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using RideShare.Domain.Common;
+using RideShare.Domain.Entities;
 using RideShare.Infrastructure.Persistence;
 
 namespace RideShare.Infrastructure.Repositories;
@@ -84,7 +85,7 @@ public abstract class BaseRepository<TEntity> where TEntity : DomainEntity
             var currentEntry = DbContext.Entry(current);
             if (currentEntry.State != EntityState.Detached)
             {
-                await currentEntry.ReloadAsync(cancellationToken);
+                await ReloadTrackedEntityAsync(current, cancellationToken);
                 reference.IsLoaded = true;
                 return;
             }
@@ -97,11 +98,71 @@ public abstract class BaseRepository<TEntity> where TEntity : DomainEntity
             var freshEntry = DbContext.Entry(fresh);
             if (freshEntry.State != EntityState.Detached)
             {
-                await freshEntry.ReloadAsync(cancellationToken);
+                await ReloadTrackedEntityAsync(fresh, cancellationToken);
             }
         }
 
         reference.CurrentValue = fresh;
         reference.IsLoaded = true;
+    }
+
+    /// <summary>
+    /// Reloads a tracked entity's scalar properties and refreshes table-split owned navigations
+    /// (such as <see cref="Location.Coordinates"/>), which EF Core's <c>EntityEntry.ReloadAsync</c> omits.
+    /// </summary>
+    protected async Task ReloadTrackedEntityAsync<TTarget>(
+        TTarget entity,
+        CancellationToken cancellationToken)
+        where TTarget : DomainEntity
+    {
+        var entry = DbContext.Entry(entity);
+        await entry.ReloadAsync(cancellationToken);
+
+        if (entry.State == EntityState.Detached)
+        {
+            return;
+        }
+
+        if (entity is Location location)
+        {
+            await ReloadLocationCoordinatesAsync(location, cancellationToken);
+        }
+    }
+
+    private async Task ReloadLocationCoordinatesAsync(
+        Location location,
+        CancellationToken cancellationToken)
+    {
+        var dbCoordinates = await DbContext.Set<Location>()
+            .AsNoTracking()
+            .Where(l => l.Id == location.Id)
+            .Select(l => l.Coordinates)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        var locationEntry = DbContext.Entry(location);
+        var coordsReference = locationEntry.Reference(l => l.Coordinates);
+        var existingOwnedEntry = coordsReference.TargetEntry;
+
+        if (existingOwnedEntry != null && existingOwnedEntry.State != EntityState.Detached)
+        {
+            existingOwnedEntry.State = EntityState.Detached;
+        }
+
+        coordsReference.CurrentValue = dbCoordinates;
+        coordsReference.IsLoaded = true;
+
+        if (dbCoordinates != null)
+        {
+            DbContext.ChangeTracker.DetectChanges();
+            var ownedEntry = coordsReference.TargetEntry;
+            if (ownedEntry != null)
+            {
+                ownedEntry.CurrentValues.SetValues(dbCoordinates);
+                ownedEntry.OriginalValues.SetValues(dbCoordinates);
+                ownedEntry.State = EntityState.Unchanged;
+            }
+        }
+
+        locationEntry.State = EntityState.Unchanged;
     }
 }

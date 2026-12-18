@@ -104,7 +104,7 @@ public class LocationRepository : BaseRepository<Location>, ILocationRepository
             $"SELECT 1 FROM \"Location\" WHERE \"Id\" = {location.Id} FOR UPDATE",
             cancellationToken);
 
-        await DbContext.Entry(location).ReloadAsync(cancellationToken);
+        await ReloadTrackedEntityAsync(location, cancellationToken);
     }
 
     public async Task<bool> IsReferencedByAdOrBookingAsync(Guid entityId, CancellationToken cancellationToken = default)
