@@ -445,4 +445,41 @@ describe("OpenAPI generated contract types", () => {
     expect(needQuery.departureWindows).toEqual(["Morning", "Evening"]);
     expect(needQuery.utcOffsetMinutes).toBe(120);
   });
+
+  it("types mandatory query parameters as required on suggestions and device unregister endpoints", () => {
+    type RequiredKeys<T> = {
+      [K in keyof T]-?: Record<string, never> extends Pick<T, K> ? never : K;
+    }[keyof T];
+    type AssertExact<Actual, Expected> = [Actual] extends [Expected]
+      ? [Expected] extends [Actual]
+        ? true
+        : never
+      : never;
+
+    type SuggestionsQuery =
+      ApiPaths["/api/v1/Transports/suggestions"]["get"]["parameters"]["query"];
+    type UnregisterDeviceQuery = ApiPaths["/api/v1/Devices"]["delete"]["parameters"]["query"];
+
+    const suggestionsRequiredCheck: AssertExact<
+      RequiredKeys<SuggestionsQuery>,
+      "adType" | "adId"
+    > = true;
+    const unregisterRequiredCheck: AssertExact<
+      RequiredKeys<UnregisterDeviceQuery>,
+      "pushToken"
+    > = true;
+
+    const suggestionsQuery: SuggestionsQuery = {
+      adType: "Need",
+      adId: "00000000-0000-0000-0000-000000000001",
+    };
+    const unregisterQuery: UnregisterDeviceQuery = {
+      pushToken: "fcm-token-123",
+    };
+
+    expect(suggestionsRequiredCheck).toBe(true);
+    expect(unregisterRequiredCheck).toBe(true);
+    expect(suggestionsQuery.adType).toBe("Need");
+    expect(unregisterQuery.pushToken).toBe("fcm-token-123");
+  });
 });
