@@ -99,6 +99,9 @@ const TransportNeedCreateEdit = () => {
 
   const handleSetStartLocation = useCallback(
     (location: LocationDraft, onlyIfEmpty?: boolean): void => {
+      if (!onlyIfEmpty) {
+        setOutboundCreated(null);
+      }
       setTransportNeed((curr) =>
         onlyIfEmpty && (curr.startLocation.city.trim() || curr.startLocation.address.trim())
           ? curr
@@ -110,6 +113,9 @@ const TransportNeedCreateEdit = () => {
 
   const handleSetDestLocation = useCallback(
     (location: LocationDraft, onlyIfEmpty?: boolean): void => {
+      if (!onlyIfEmpty) {
+        setOutboundCreated(null);
+      }
       setTransportNeed((curr) =>
         onlyIfEmpty &&
         (curr.destinationLocation.city.trim() || curr.destinationLocation.address.trim())
@@ -121,6 +127,7 @@ const TransportNeedCreateEdit = () => {
   );
 
   const handleSwapLocations = useCallback((): void => {
+    setOutboundCreated(null);
     setTransportNeed((curr) => ({
       ...curr,
       startLocation: curr.destinationLocation,
@@ -169,6 +176,7 @@ const TransportNeedCreateEdit = () => {
   );
 
   const editTransportNeed = useCallback((newTransportNeed: TransportNeedDraft): void => {
+    setOutboundCreated(null);
     setTransportNeed(newTransportNeed);
   }, []);
 
@@ -229,7 +237,9 @@ const TransportNeedCreateEdit = () => {
 
       return;
     } else {
-      setOutboundCreated(null);
+      if (step === 0 && activeStep === steps.length) {
+        setOutboundCreated(null);
+      }
       setActiveStep(step);
     }
   };
@@ -249,7 +259,10 @@ const TransportNeedCreateEdit = () => {
               selectSavedStartLocation(locationId);
             }}
             saveToProfile={saveStartLocationToProfile}
-            onSaveToProfileChange={setSaveStartLocationToProfile}
+            onSaveToProfileChange={(checked) => {
+              setOutboundCreated(null);
+              setSaveStartLocationToProfile(checked);
+            }}
           />
         );
       case 1:
@@ -266,7 +279,10 @@ const TransportNeedCreateEdit = () => {
               selectSavedDestLocation(locationId);
             }}
             saveToProfile={saveDestLocationToProfile}
-            onSaveToProfileChange={setSaveDestLocationToProfile}
+            onSaveToProfileChange={(checked) => {
+              setOutboundCreated(null);
+              setSaveDestLocationToProfile(checked);
+            }}
           />
         );
       case 2:
@@ -295,9 +311,15 @@ const TransportNeedCreateEdit = () => {
             />
             <RecurrenceDatePicker
               dates={recurrenceDates}
-              onChange={setRecurrenceDates}
+              onChange={(nextDates) => {
+                setOutboundCreated(null);
+                setRecurrenceDates(nextDates);
+              }}
               scheduleName={scheduleName}
-              onScheduleNameChange={setScheduleName}
+              onScheduleNameChange={(nextName) => {
+                setOutboundCreated(null);
+                setScheduleName(nextName);
+              }}
             />
           </>
         );

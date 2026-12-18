@@ -119,6 +119,9 @@ const TransportOfferCreateEdit = () => {
 
   const handleSetStartLocation = useCallback(
     (location: LocationDraft, onlyIfEmpty?: boolean): void => {
+      if (!onlyIfEmpty) {
+        setOutboundCreated(null);
+      }
       setTransportOffer((curr) =>
         onlyIfEmpty && (curr.startLocation.city.trim() || curr.startLocation.address.trim())
           ? curr
@@ -130,6 +133,9 @@ const TransportOfferCreateEdit = () => {
 
   const handleSetDestLocation = useCallback(
     (location: LocationDraft, onlyIfEmpty?: boolean): void => {
+      if (!onlyIfEmpty) {
+        setOutboundCreated(null);
+      }
       setTransportOffer((curr) =>
         onlyIfEmpty &&
         (curr.destinationLocation.city.trim() || curr.destinationLocation.address.trim())
@@ -141,6 +147,7 @@ const TransportOfferCreateEdit = () => {
   );
 
   const handleSwapLocations = useCallback((): void => {
+    setOutboundCreated(null);
     setTransportOffer((curr) => ({
       ...curr,
       startLocation: curr.destinationLocation,
@@ -240,6 +247,7 @@ const TransportOfferCreateEdit = () => {
 
   const editVehicle = useCallback((vehicle: VehicleDraft): void => {
     userEditedVehicleRef.current = true;
+    setOutboundCreated(null);
     setSelectedVehicleId("");
     setTransportOffer((prev) => ({
       ...prev,
@@ -257,6 +265,7 @@ const TransportOfferCreateEdit = () => {
   const selectSavedVehicle = useCallback(
     (vehicleId: string): void => {
       userEditedVehicleRef.current = true;
+      setOutboundCreated(null);
       setSelectedVehicleId(vehicleId);
       setSaveVehicleToProfile(false);
       const found = savedVehicles.find((v) => v.id === vehicleId);
@@ -283,6 +292,7 @@ const TransportOfferCreateEdit = () => {
   );
 
   const editTransportOffer = useCallback((newTransportOffer: TransportOfferDraft): void => {
+    setOutboundCreated(null);
     setTransportOffer((prev) => {
       if (newTransportOffer.availableSeatCount !== prev.availableSeatCount) {
         userEditedSeatsRef.current = true;
@@ -358,7 +368,9 @@ const TransportOfferCreateEdit = () => {
 
       return;
     } else {
-      setOutboundCreated(null);
+      if (step === 0 && activeStep === steps.length) {
+        setOutboundCreated(null);
+      }
       setActiveStep(step);
     }
   };
@@ -378,7 +390,10 @@ const TransportOfferCreateEdit = () => {
               selectSavedStartLocation(locationId);
             }}
             saveToProfile={saveStartLocationToProfile}
-            onSaveToProfileChange={setSaveStartLocationToProfile}
+            onSaveToProfileChange={(checked) => {
+              setOutboundCreated(null);
+              setSaveStartLocationToProfile(checked);
+            }}
           />
         );
       case 1:
@@ -395,7 +410,10 @@ const TransportOfferCreateEdit = () => {
               selectSavedDestLocation(locationId);
             }}
             saveToProfile={saveDestLocationToProfile}
-            onSaveToProfileChange={setSaveDestLocationToProfile}
+            onSaveToProfileChange={(checked) => {
+              setOutboundCreated(null);
+              setSaveDestLocationToProfile(checked);
+            }}
           />
         );
       case 2:
@@ -408,7 +426,10 @@ const TransportOfferCreateEdit = () => {
             selectedVehicleId={selectedVehicleId}
             onSelectSavedVehicle={selectSavedVehicle}
             saveToProfile={saveVehicleToProfile}
-            onSaveToProfileChange={setSaveVehicleToProfile}
+            onSaveToProfileChange={(checked) => {
+              setOutboundCreated(null);
+              setSaveVehicleToProfile(checked);
+            }}
           />
         );
       case 3:
@@ -423,6 +444,7 @@ const TransportOfferCreateEdit = () => {
               stops={transportOffer.stopLocations}
               errors={stopLocationsErrors}
               onChange={(nextStops) => {
+                setOutboundCreated(null);
                 setStopLocationsErrors([]);
                 setTransportOffer((prev) => ({ ...prev, stopLocations: nextStops }));
               }}
@@ -445,9 +467,15 @@ const TransportOfferCreateEdit = () => {
             />
             <RecurrenceDatePicker
               dates={recurrenceDates}
-              onChange={setRecurrenceDates}
+              onChange={(nextDates) => {
+                setOutboundCreated(null);
+                setRecurrenceDates(nextDates);
+              }}
               scheduleName={scheduleName}
-              onScheduleNameChange={setScheduleName}
+              onScheduleNameChange={(nextName) => {
+                setOutboundCreated(null);
+                setScheduleName(nextName);
+              }}
             />
           </>
         );
