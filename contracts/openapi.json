@@ -9004,6 +9004,25 @@
           "instance": {
             "type": "string",
             "nullable": true
+          },
+          "code": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.ApiErrorCodes"
+              }
+            ],
+            "description": "Machine-readable API error code.",
+            "nullable": true
+          },
+          "traceId": {
+            "type": "string",
+            "description": "Distributed trace identifier for diagnostics.",
+            "nullable": true
+          },
+          "correlationId": {
+            "type": "string",
+            "description": "Request correlation identifier for diagnostics.",
+            "nullable": true
           }
         },
         "additionalProperties": { }
@@ -9040,6 +9059,25 @@
                 "type": "string"
               }
             }
+          },
+          "code": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.ApiErrorCodes"
+              }
+            ],
+            "description": "Machine-readable API error code.",
+            "nullable": true
+          },
+          "traceId": {
+            "type": "string",
+            "description": "Distributed trace identifier for diagnostics.",
+            "nullable": true
+          },
+          "correlationId": {
+            "type": "string",
+            "description": "Request correlation identifier for diagnostics.",
+            "nullable": true
           }
         },
         "additionalProperties": { }
@@ -9794,6 +9832,38 @@
           }
         },
         "additionalProperties": false
+      },
+      "RideShare.Application.DTOs.Common.ApiErrorCodes": {
+        "enum": [
+          "account_locked",
+          "already_accepted",
+          "already_cancelled",
+          "already_completed",
+          "already_declined",
+          "already_no_show",
+          "bad_request",
+          "conflict",
+          "email_verification_required",
+          "forbidden",
+          "idempotency_key_in_progress",
+          "idempotency_key_payload_mismatch",
+          "internal_error",
+          "invalid_credentials",
+          "invalid_idempotency_key",
+          "invalid_refresh_token",
+          "method_not_allowed",
+          "no_show_cooldown",
+          "not_found",
+          "payload_too_large",
+          "rate_limit_exceeded",
+          "route_body_id_mismatch",
+          "schedule_conflict",
+          "unauthorized",
+          "unsupported_media_type",
+          "validation_failed"
+        ],
+        "type": "string",
+        "description": "Machine-readable error codes returned in RFC 7807 ProblemDetails responses."
       },
       "RideShare.Application.DTOs.Common.Message": {
         "required": [

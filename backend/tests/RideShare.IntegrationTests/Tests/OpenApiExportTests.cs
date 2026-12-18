@@ -13,6 +13,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using RideShare.API.Services;
 using RideShare.Application.Common;
+using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Device;
 using RideShare.Application.DTOs.Transport;
 using RideShare.IntegrationTests.Factories;
@@ -637,6 +638,79 @@ public class OpenApiExportTests : IClassFixture<RideShareWebApplicationFactory>
             AssertStringEnum(schemas, travelerSchema, "chattiness", ["Quiet", "Moderate", "Chatty"]);
             AssertStringEnum(schemas, travelerSchema, "musicPreference", ["NoMusic", "DriversChoice", "OpenToRequests"]);
         }
+    }
+
+    [Fact]
+    public void OpenApiDocument_DocumentsProblemDetailsExtensions_AndAllApiErrorCodes()
+    {
+        var swaggerProvider = _factory.Services.GetRequiredService<ISwaggerProvider>();
+        var document = swaggerProvider.GetSwagger("v1");
+        var json = OpenApiExportHelper.SerializeV3(document);
+
+        using var parsed = JsonDocument.Parse(json);
+        var schemas = parsed.RootElement.GetProperty("components").GetProperty("schemas");
+
+        const string apiErrorCodesSchemaName = "RideShare.Application.DTOs.Common.ApiErrorCodes";
+        schemas.TryGetProperty(apiErrorCodesSchemaName, out var apiErrorCodesSchema).Should().BeTrue(
+            "ApiErrorCodes enum schema must be registered in components.schemas");
+        apiErrorCodesSchema.GetProperty("type").GetString().Should().Be("string");
+
+        var expectedErrorCodes = typeof(ApiErrorCodes)
+            .GetFields(BindingFlags.Public | BindingFlags.Static | BindingFlags.FlattenHierarchy)
+            .Where(f => f.IsLiteral && !f.IsInitOnly && f.FieldType == typeof(string))
+            .Select(f => (string)f.GetRawConstantValue()!)
+            .ToArray();
+        expectedErrorCodes.Should().NotBeEmpty();
+
+        var actualErrorCodes = apiErrorCodesSchema.GetProperty("enum")
+            .EnumerateArray()
+            .Select(e => e.GetString())
+            .ToArray();
+        actualErrorCodes.Should().BeEquivalentTo(expectedErrorCodes);
+        actualErrorCodes.Should().Contain([
+            ApiErrorCodes.EmailVerificationRequired,
+            ApiErrorCodes.NoShowCooldown,
+            ApiErrorCodes.ScheduleConflict,
+            ApiErrorCodes.InvalidCredentials,
+            ApiErrorCodes.InvalidRefreshToken,
+            ApiErrorCodes.AccountLocked,
+            ApiErrorCodes.RateLimitExceeded,
+            ApiErrorCodes.IdempotencyKeyInProgress
+        ]);
+
+        foreach (var problemSchemaName in new[]
+        {
+            "Microsoft.AspNetCore.Mvc.ProblemDetails",
+            "Microsoft.AspNetCore.Mvc.ValidationProblemDetails"
+        })
+        {
+            schemas.TryGetProperty(problemSchemaName, out var problemSchema).Should().BeTrue();
+            var props = problemSchema.GetProperty("properties");
+
+            // Standard RFC 7807 fields remain intact
+            props.TryGetProperty("type", out _).Should().BeTrue();
+            props.TryGetProperty("title", out _).Should().BeTrue();
+            props.TryGetProperty("status", out _).Should().BeTrue();
+            props.TryGetProperty("detail", out _).Should().BeTrue();
+            props.TryGetProperty("instance", out _).Should().BeTrue();
+
+            // Runtime extensions documented as nullable & optional
+            AssertSchemaPropertyRef(schemas, problemSchemaName, "code", apiErrorCodesSchemaName);
+            AssertNullable(schemas, problemSchemaName, "code", expectedNullable: true);
+
+            props.GetProperty("traceId").GetProperty("type").GetString().Should().Be("string");
+            AssertNullable(schemas, problemSchemaName, "traceId", expectedNullable: true);
+
+            props.GetProperty("correlationId").GetProperty("type").GetString().Should().Be("string");
+            AssertNullable(schemas, problemSchemaName, "correlationId", expectedNullable: true);
+
+            AssertRequiredExcludes(schemas, problemSchemaName, "code", "traceId", "correlationId");
+        }
+
+        schemas.GetProperty("Microsoft.AspNetCore.Mvc.ValidationProblemDetails")
+            .GetProperty("properties")
+            .TryGetProperty("errors", out _)
+            .Should().BeTrue();
     }
 
     [Fact]
