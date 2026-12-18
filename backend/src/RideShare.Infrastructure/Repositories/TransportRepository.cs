@@ -663,7 +663,8 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             .Where(t => t.TransportOfferId == offerId
                         && (t.Status == ETransportStatus.Submitted || t.Status == ETransportStatus.Accepted)
                         && t.TransportNeed != null
-                        && !t.TransportNeed.IsAd)
+                        && t.TransportOffer != null
+                        && t.TransportOffer.IsAd)
             .ToListAsync(cancellationToken);
 
         if (activeTransports.Count == 0)
@@ -2881,16 +2882,16 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
         Guid viewerUserId,
         CancellationToken cancellationToken)
     {
-        var matchedOfferItems = items
-            .Where(i => i.TargetAdType == "Offer" && i.Status != "Open")
+        var matchedItems = items
+            .Where(i => i.Status != "Open")
             .ToList();
-        if (matchedOfferItems.Count == 0)
+        if (matchedItems.Count == 0)
         {
             return;
         }
 
-        var transportIds = matchedOfferItems.Select(i => i.Id).Distinct().ToList();
-        var unlockByTransportId = matchedOfferItems.ToDictionary(
+        var transportIds = matchedItems.Select(i => i.Id).Distinct().ToList();
+        var unlockByTransportId = matchedItems.ToDictionary(
             i => i.Id,
             i => i.Status is "Accepted" or "Completed" or "NoShow");
 
@@ -2900,7 +2901,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             unlockByTransportId,
             cancellationToken);
 
-        foreach (var item in matchedOfferItems)
+        foreach (var item in matchedItems)
         {
             if (metadata.TryGetValue(item.Id, out var seg))
             {
@@ -2967,8 +2968,8 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
         var transportRows = await ReadOnlyQueryable
             .Where(t => transportIds.Contains(t.Id)
                         && t.TransportNeed != null
-                        && !t.TransportNeed.IsAd
-                        && t.TransportOffer != null)
+                        && t.TransportOffer != null
+                        && t.TransportOffer.IsAd)
             .Select(t => new
             {
                 t.Id,

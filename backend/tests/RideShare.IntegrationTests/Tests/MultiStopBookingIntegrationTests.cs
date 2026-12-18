@@ -10,6 +10,7 @@ using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Identity;
 using RideShare.Application.DTOs.Location;
 using RideShare.Application.DTOs.Transport;
+using RideShare.Application.DTOs.TransportNeed;
 using RideShare.Application.DTOs.TransportOffer;
 using RideShare.Application.DTOs.Vehicle;
 using RideShare.Domain.Enums;
@@ -1425,5 +1426,292 @@ public class MultiStopBookingIntegrationTests : IClassFixture<RideShareWebApplic
         stopsById[poltsamaaId].IsDeleted.Should().BeTrue();
         stopsById[poltsamaaId].DeletedAt.Should().NotBeNull();
         stopsById[poltsamaaId].Coordinates.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task LinkedOfferStopMatch_PopulatesSegmentMetadataAcrossEndpoints_AndRefreshesEstimatedPickupOnOfferUpdate()
+    {
+        var driverClient = CreateClient();
+        var driverJwt = await RegisterAsync(driverClient, "Driver", $"ms-linked-drv-{Guid.NewGuid():N}@test.ee");
+        driverClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverJwt);
+
+        var passengerClient = CreateClient();
+        var passengerJwt = await RegisterAsync(passengerClient, "Passenger", $"ms-linked-pass-{Guid.NewGuid():N}@test.ee");
+        passengerClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", passengerJwt);
+
+        var adHocDriverClient = CreateClient();
+        var adHocDriverJwt = await RegisterAsync(adHocDriverClient, "AdHoc", $"ms-linked-adhoc-{Guid.NewGuid():N}@test.ee");
+        adHocDriverClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", adHocDriverJwt);
+
+        var departure = DateTime.UtcNow.AddDays(36);
+
+        // Offer: Tallinn -> Paide (+50m, 6€) -> Põltsamaa (+80m, 11€) -> Tartu (16€)
+        var offerResp = await driverClient.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                City = "Tallinn",
+                Address = "Viru 10",
+                Latitude = 59.4370,
+                Longitude = 24.7536
+            },
+            DestinationLocation = new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                City = "Tartu",
+                Address = "Raekoja plats 10",
+                Latitude = 58.3780,
+                Longitude = 26.7290
+            },
+            StopLocations =
+            [
+                new StopLocationModel
+                {
+                    OrderIndex = 0,
+                    City = "Paide",
+                    Address = "Keskväljak 12",
+                    Latitude = 58.8856,
+                    Longitude = 25.5572,
+                    EstimatedOffsetMinutes = 50,
+                    PriceFromStart = 6m
+                },
+                new StopLocationModel
+                {
+                    OrderIndex = 1,
+                    City = "Põltsamaa",
+                    Address = "Kesk 2",
+                    Latitude = 58.6525,
+                    Longitude = 25.9706,
+                    EstimatedOffsetMinutes = 80,
+                    PriceFromStart = 11m
+                }
+            ],
+            Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "522LNK" },
+            AvailableSeatCount = 3,
+            Price = 16m,
+            AcceptedPaymentMethods = ["Cash"],
+            IsAd = true,
+            InstantBookEnabled = false,
+            StartAt = departure
+        });
+        offerResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var offer = (await offerResp.Content.ReadFromJsonAsync<TransportOfferModel>())!;
+        var paideStop = offer.StopLocations![0];
+        var poltsamaaStop = offer.StopLocations[1];
+        var paideId = paideStop.Id!.Value;
+        var poltsamaaId = poltsamaaStop.Id!.Value;
+
+        // Passenger creates a ride need: Paide -> Põltsamaa
+        var needResp = await passengerClient.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            StartLocation = new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                City = "Paide",
+                Address = "Bussijaam 1",
+                Latitude = 58.8856,
+                Longitude = 25.5572
+            },
+            DestinationLocation = new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                City = "Põltsamaa",
+                Address = "Lossi 1",
+                Latitude = 58.6525,
+                Longitude = 25.9706
+            },
+            PersonCount = 1,
+            Price = 5m,
+            IsAd = true,
+            StartAt = departure.AddMinutes(50)
+        });
+        needResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var need = (await needResp.Content.ReadFromJsonAsync<TransportNeedModel>())!;
+
+        // Driver links existing offer on segment Paide -> Põltsamaa
+        var linkResp = await driverClient.PostAsJsonAsync($"api/v1/Transports/offer-for-need/{need.Id}", new OfferForNeedRequest
+        {
+            ExistingOfferId = offer.Id,
+            PickupStopId = paideId,
+            DropoffStopId = poltsamaaId
+        });
+        linkResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var linkedMatch = (await linkResp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+
+        // Control: second driver submits an ad-hoc offer (TransportOffer.IsAd == false) on the same need
+        var adHocResp = await adHocDriverClient.PostAsJsonAsync($"api/v1/Transports/offer-for-need/{need.Id}", new OfferForNeedRequest
+        {
+            Vehicle = new CreateUpdateVehicleModel { Make = "Honda", Model = "Civic", Number = "522ADH" },
+            AvailableSeatCount = 2,
+            Price = 5m
+        });
+        adHocResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var adHocMatch = (await adHocResp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+
+        var initialExpectedPickup = departure.AddMinutes(50);
+
+        // 1. Creation response & GET /api/v1/Transports/{id} (driver sees addresses; passenger sees redacted addresses while Submitted)
+        linkedMatch.MatchedPickupStop.Should().NotBeNull();
+        linkedMatch.MatchedPickupStop!.StopId.Should().Be(paideId);
+        linkedMatch.MatchedPickupStop.City.Should().Be("Paide");
+        linkedMatch.MatchedPickupStop.Address.Should().Be("Keskväljak 12");
+        linkedMatch.MatchedDropoffStop.Should().NotBeNull();
+        linkedMatch.MatchedDropoffStop!.StopId.Should().Be(poltsamaaId);
+        linkedMatch.MatchedDropoffStop.City.Should().Be("Põltsamaa");
+        linkedMatch.MatchedDropoffStop.Address.Should().Be("Kesk 2");
+        linkedMatch.EstimatedPickupAt.Should().BeCloseTo(initialExpectedPickup, TimeSpan.FromSeconds(2));
+        linkedMatch.SegmentPrice.Should().Be(5m);
+        linkedMatch.LegRemainingSeatCount.Should().Be(3);
+
+        var passengerById = await passengerClient.GetFromJsonAsync<TransportMatchModel>($"api/v1/Transports/{linkedMatch.Id}");
+        passengerById!.MatchedPickupStop!.StopId.Should().Be(paideId);
+        passengerById.MatchedPickupStop.City.Should().Be("Paide");
+        passengerById.MatchedPickupStop.Address.Should().BeNull();
+        passengerById.MatchedDropoffStop!.StopId.Should().Be(poltsamaaId);
+        passengerById.MatchedDropoffStop.City.Should().Be("Põltsamaa");
+        passengerById.MatchedDropoffStop.Address.Should().BeNull();
+        passengerById.EstimatedPickupAt.Should().BeCloseTo(initialExpectedPickup, TimeSpan.FromSeconds(2));
+        passengerById.SegmentPrice.Should().Be(5m);
+        passengerById.LegRemainingSeatCount.Should().Be(3);
+
+        // 2. GET /api/v1/Transports/for-need/{needId}
+        var forNeed = await passengerClient.GetFromJsonAsync<PagedResult<TransportMatchModel>>(
+            $"api/v1/Transports/for-need/{need.Id}");
+        var linkedInForNeed = forNeed!.Items.Should().ContainSingle(m => m.Id == linkedMatch.Id).Subject;
+        linkedInForNeed.MatchedPickupStop!.StopId.Should().Be(paideId);
+        linkedInForNeed.MatchedDropoffStop!.StopId.Should().Be(poltsamaaId);
+        linkedInForNeed.EstimatedPickupAt.Should().BeCloseTo(initialExpectedPickup, TimeSpan.FromSeconds(2));
+        linkedInForNeed.SegmentPrice.Should().Be(5m);
+        linkedInForNeed.LegRemainingSeatCount.Should().Be(3);
+
+        var adHocInForNeed = forNeed.Items.Should().ContainSingle(m => m.Id == adHocMatch.Id).Subject;
+        adHocInForNeed.MatchedPickupStop.Should().BeNull();
+        adHocInForNeed.MatchedDropoffStop.Should().BeNull();
+        adHocInForNeed.EstimatedPickupAt.Should().BeNull();
+        adHocInForNeed.SegmentPrice.Should().BeNull();
+        adHocInForNeed.LegRemainingSeatCount.Should().BeNull();
+
+        // 3. GET /api/v1/Transports/for-offer/{offerId}
+        var forOffer = await driverClient.GetFromJsonAsync<PagedResult<TransportMatchModel>>(
+            $"api/v1/Transports/for-offer/{offer.Id}");
+        var linkedInForOffer = forOffer!.Items.Should().ContainSingle(m => m.Id == linkedMatch.Id).Subject;
+        linkedInForOffer.MatchedPickupStop!.StopId.Should().Be(paideId);
+        linkedInForOffer.MatchedPickupStop.Address.Should().Be("Keskväljak 12");
+        linkedInForOffer.MatchedDropoffStop!.StopId.Should().Be(poltsamaaId);
+        linkedInForOffer.MatchedDropoffStop.Address.Should().Be("Kesk 2");
+        linkedInForOffer.EstimatedPickupAt.Should().BeCloseTo(initialExpectedPickup, TimeSpan.FromSeconds(2));
+        linkedInForOffer.SegmentPrice.Should().Be(5m);
+        linkedInForOffer.LegRemainingSeatCount.Should().Be(3);
+
+        // 4. GET /api/v1/Transports/schedule (both driver and passenger)
+        var driverSchedule = await driverClient.GetFromJsonAsync<PagedResult<ScheduleItemModel>>(
+            "api/v1/Transports/schedule");
+        var driverSchedItem = driverSchedule!.Items.Should().ContainSingle(i => i.Id == linkedMatch.Id).Subject;
+        driverSchedItem.TargetAdType.Should().Be("Need");
+        driverSchedItem.MatchedPickupStop!.StopId.Should().Be(paideId);
+        driverSchedItem.MatchedPickupStop.Address.Should().Be("Keskväljak 12");
+        driverSchedItem.MatchedDropoffStop!.StopId.Should().Be(poltsamaaId);
+        driverSchedItem.MatchedDropoffStop.Address.Should().Be("Kesk 2");
+        driverSchedItem.EstimatedPickupAt.Should().BeCloseTo(initialExpectedPickup, TimeSpan.FromSeconds(2));
+        driverSchedItem.SegmentPrice.Should().Be(5m);
+        driverSchedItem.LegRemainingSeatCount.Should().Be(3);
+
+        var passengerSchedule = await passengerClient.GetFromJsonAsync<PagedResult<ScheduleItemModel>>(
+            "api/v1/Transports/schedule");
+        var passengerSchedItem = passengerSchedule!.Items.Should().ContainSingle(i => i.Id == linkedMatch.Id).Subject;
+        passengerSchedItem.TargetAdType.Should().Be("Need");
+        passengerSchedItem.MatchedPickupStop!.StopId.Should().Be(paideId);
+        passengerSchedItem.MatchedPickupStop.Address.Should().BeNull();
+        passengerSchedItem.MatchedDropoffStop!.StopId.Should().Be(poltsamaaId);
+        passengerSchedItem.MatchedDropoffStop.Address.Should().BeNull();
+        passengerSchedItem.EstimatedPickupAt.Should().BeCloseTo(initialExpectedPickup, TimeSpan.FromSeconds(2));
+        passengerSchedItem.SegmentPrice.Should().Be(5m);
+        passengerSchedItem.LegRemainingSeatCount.Should().Be(3);
+
+        var adHocSchedItem = passengerSchedule.Items.Should().ContainSingle(i => i.Id == adHocMatch.Id).Subject;
+        adHocSchedItem.MatchedPickupStop.Should().BeNull();
+        adHocSchedItem.MatchedDropoffStop.Should().BeNull();
+        adHocSchedItem.EstimatedPickupAt.Should().BeNull();
+        adHocSchedItem.SegmentPrice.Should().BeNull();
+        adHocSchedItem.LegRemainingSeatCount.Should().BeNull();
+
+        // 5. Passenger accepts linked-offer match -> LegRemainingSeatCount decrements to 2 & addresses unlock
+        var acceptResp = await passengerClient.PostAsync($"api/v1/Transports/{linkedMatch.Id}/accept", null);
+        acceptResp.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var acceptedById = await passengerClient.GetFromJsonAsync<TransportMatchModel>($"api/v1/Transports/{linkedMatch.Id}");
+        acceptedById!.LegRemainingSeatCount.Should().Be(2);
+        acceptedById.MatchedPickupStop!.Address.Should().Be("Keskväljak 12");
+        acceptedById.MatchedDropoffStop!.Address.Should().Be("Kesk 2");
+
+        // 6. Driver reschedules offer StartAt (+60m) and updates Paide stop offset (50m -> 65m)
+        var rescheduledDeparture = departure.AddHours(1);
+        var updatedExpectedPickup = rescheduledDeparture.AddMinutes(65);
+        var updateResp = await driverClient.PutAsJsonAsync($"api/v1/TransportOffers/{offer.Id}", new UpdateTransportOfferRequest
+        {
+            Id = offer.Id,
+            StartLocationId = offer.StartLocationId,
+            DestinationLocationId = offer.DestinationLocationId,
+            VehicleId = offer.VehicleId,
+            StopLocations =
+            [
+                new StopLocationModel
+                {
+                    Id = paideId,
+                    OrderIndex = 0,
+                    City = paideStop.City,
+                    Address = paideStop.Address,
+                    Latitude = paideStop.Latitude,
+                    Longitude = paideStop.Longitude,
+                    EstimatedOffsetMinutes = 65,
+                    PriceFromStart = 6m
+                },
+                new StopLocationModel
+                {
+                    Id = poltsamaaId,
+                    OrderIndex = 1,
+                    City = poltsamaaStop.City,
+                    Address = poltsamaaStop.Address,
+                    Latitude = poltsamaaStop.Latitude,
+                    Longitude = poltsamaaStop.Longitude,
+                    EstimatedOffsetMinutes = 95,
+                    PriceFromStart = 11m
+                }
+            ],
+            AvailableSeatCount = 3,
+            Price = 16m,
+            AcceptedPaymentMethods = ["Cash"],
+            StartAt = rescheduledDeparture
+        });
+        updateResp.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        // 7. Verify refreshed EstimatedPickupAt across GET {id}, for-need, for-offer, and schedule
+        var refreshedById = await passengerClient.GetFromJsonAsync<TransportMatchModel>($"api/v1/Transports/{linkedMatch.Id}");
+        refreshedById!.EstimatedPickupAt.Should().BeCloseTo(updatedExpectedPickup, TimeSpan.FromSeconds(2));
+        refreshedById.LegRemainingSeatCount.Should().Be(2);
+
+        var refreshedForNeed = await passengerClient.GetFromJsonAsync<PagedResult<TransportMatchModel>>(
+            $"api/v1/Transports/for-need/{need.Id}");
+        refreshedForNeed!.Items.Should().ContainSingle(m => m.Id == linkedMatch.Id).Subject
+            .EstimatedPickupAt.Should().BeCloseTo(updatedExpectedPickup, TimeSpan.FromSeconds(2));
+
+        var refreshedForOffer = await driverClient.GetFromJsonAsync<PagedResult<TransportMatchModel>>(
+            $"api/v1/Transports/for-offer/{offer.Id}");
+        refreshedForOffer!.Items.Should().ContainSingle(m => m.Id == linkedMatch.Id).Subject
+            .EstimatedPickupAt.Should().BeCloseTo(updatedExpectedPickup, TimeSpan.FromSeconds(2));
+
+        var refreshedPassengerSchedule = await passengerClient.GetFromJsonAsync<PagedResult<ScheduleItemModel>>(
+            "api/v1/Transports/schedule");
+        var refreshedPassengerSchedItem = refreshedPassengerSchedule!.Items.Should().ContainSingle(i => i.Id == linkedMatch.Id).Subject;
+        refreshedPassengerSchedItem.EstimatedPickupAt.Should().BeCloseTo(updatedExpectedPickup, TimeSpan.FromSeconds(2));
+        refreshedPassengerSchedItem.MatchedPickupStop!.Address.Should().Be("Keskväljak 12");
+        refreshedPassengerSchedItem.MatchedDropoffStop!.Address.Should().Be("Kesk 2");
+        refreshedPassengerSchedItem.LegRemainingSeatCount.Should().Be(2);
+
+        var refreshedDriverSchedule = await driverClient.GetFromJsonAsync<PagedResult<ScheduleItemModel>>(
+            "api/v1/Transports/schedule");
+        refreshedDriverSchedule!.Items.Should().ContainSingle(i => i.Id == linkedMatch.Id).Subject
+            .EstimatedPickupAt.Should().BeCloseTo(updatedExpectedPickup, TimeSpan.FromSeconds(2));
     }
 }
