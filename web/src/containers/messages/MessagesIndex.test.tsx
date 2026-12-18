@@ -15,9 +15,9 @@ import type {
 import { TransportService } from "../../services/TransportService";
 import MessagesIndex from "./MessagesIndex";
 
-function makeJwt(sub: string): string {
+function makeJwt(sub: string, jti = "1"): string {
   const encode = (obj: object) => btoa(JSON.stringify(obj));
-  return `${encode({ alg: "HS256", typ: "JWT" })}.${encode({ sub })}.sig`;
+  return `${encode({ alg: "HS256", typ: "JWT" })}.${encode({ sub, jti })}.sig`;
 }
 
 const mockRealtime = vi.hoisted(() => {
@@ -468,5 +468,178 @@ describe("MessagesIndex", () => {
       expect(container.querySelectorAll(".MuiSkeleton-root")).toHaveLength(0);
       expect(refreshButton).toBeEnabled();
     });
+  });
+
+  it("preserves RideChatPanel draft and loaded conversation pages across silent auth.token rotation for the same user", async () => {
+    const user = userEvent.setup();
+    const tokenV1 = makeJwt("me-1", "v1");
+    const tokenV2 = makeJwt("me-1", "v2");
+
+    const getConvsSpy = vi
+      .spyOn(TransportService, "getConversations")
+      .mockResolvedValueOnce({
+        ok: true,
+        statusCode: 200,
+        data: {
+          items: [sampleConv1],
+          page: 1,
+          pageSize: 20,
+          totalCount: 2,
+          totalPages: 2,
+          hasMore: true,
+          totalUnreadCount: 2,
+        },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        statusCode: 200,
+        data: {
+          items: [sampleConv2],
+          page: 2,
+          pageSize: 20,
+          totalCount: 2,
+          totalPages: 2,
+          hasMore: false,
+          totalUnreadCount: 2,
+        },
+      });
+    const getMsgsSpy = vi.spyOn(TransportService, "getMessages").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        items: [
+          {
+            id: "m-1",
+            transportId: "tr-1",
+            senderId: "driver-1",
+            senderName: "Kalle Kivi",
+            content: "Kohtume Balti jaamas",
+            createdAt: "2026-12-10T10:00:00Z",
+            readAt: null,
+            isOwnMessage: false,
+          },
+        ],
+        hasMore: false,
+      },
+    });
+    const sendMsgSpy = vi.spyOn(TransportService, "sendMessage").mockResolvedValue({
+      ok: true,
+      statusCode: 201,
+      data: {
+        id: "m-2",
+        transportId: "tr-1",
+        senderId: "me-1",
+        senderName: "Minu Nimi",
+        content: "Kohtume 5 min pärast",
+        createdAt: "2026-12-10T11:00:00Z",
+        readAt: null,
+        isOwnMessage: true,
+      },
+    });
+
+    const renderWithToken = (token: string) => (
+      <MemoryRouter initialEntries={["/messages?transportId=tr-1"]}>
+        <AppContextProvider
+          value={{
+            auth: { token, firstname: "Minu", lastname: "Nimi" },
+            setState: vi.fn(),
+          }}
+        >
+          <Routes>
+            <Route path="/messages" element={<MessagesIndex />} />
+          </Routes>
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    const { rerender, container } = render(renderWithToken(tokenV1));
+
+    expect(await screen.findByText("Vestlus: Kalle Kivi")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Laadi veel/i }));
+    expect(await screen.findByText("Mari Mets")).toBeInTheDocument();
+
+    const draftInput = screen.getByPlaceholderText(/Kirjuta sõnum/i);
+    await user.type(draftInput, "Kohtume 5 min pärast");
+    expect(draftInput).toHaveValue("Kohtume 5 min pärast");
+
+    expect(getConvsSpy).toHaveBeenCalledTimes(2);
+    expect(getMsgsSpy).toHaveBeenCalledTimes(1);
+
+    // Simulate silent JWT rotation for the same user
+    rerender(renderWithToken(tokenV2));
+
+    expect(container.querySelectorAll(".MuiSkeleton-root")).toHaveLength(0);
+    expect(getConvsSpy).toHaveBeenCalledTimes(2);
+    expect(getMsgsSpy).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("Kalle Kivi")).toBeInTheDocument();
+    expect(screen.getByText("Mari Mets")).toBeInTheDocument();
+    expect(screen.getByPlaceholderText(/Kirjuta sõnum/i)).toHaveValue("Kohtume 5 min pärast");
+
+    // Sending the preserved draft uses the newly rotated token
+    await user.click(screen.getByRole("button", { name: /^Saada$/i }));
+    await waitFor(() => {
+      expect(sendMsgSpy).toHaveBeenCalledWith("tr-1", { content: "Kohtume 5 min pärast" }, tokenV2);
+    });
+  });
+
+  it("reloads conversations when auth.token switches to a different user", async () => {
+    const tokenUser1 = makeJwt("me-1", "v1");
+    const tokenUser2 = makeJwt("me-2", "v1");
+
+    const getConvsSpy = vi
+      .spyOn(TransportService, "getConversations")
+      .mockResolvedValueOnce({
+        ok: true,
+        statusCode: 200,
+        data: {
+          items: [sampleConv1],
+          page: 1,
+          pageSize: 20,
+          totalCount: 1,
+          totalPages: 1,
+          hasMore: false,
+          totalUnreadCount: 0,
+        },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        statusCode: 200,
+        data: {
+          items: [sampleConv2],
+          page: 1,
+          pageSize: 20,
+          totalCount: 1,
+          totalPages: 1,
+          hasMore: false,
+          totalUnreadCount: 0,
+        },
+      });
+    vi.spyOn(TransportService, "getMessages").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { items: [], hasMore: false },
+    });
+
+    const renderWithToken = (token: string) => (
+      <MemoryRouter initialEntries={["/messages"]}>
+        <AppContextProvider
+          value={{
+            auth: { token, firstname: "Minu", lastname: "Nimi" },
+            setState: vi.fn(),
+          }}
+        >
+          <Routes>
+            <Route path="/messages" element={<MessagesIndex />} />
+          </Routes>
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    const { rerender } = render(renderWithToken(tokenUser1));
+    expect(await screen.findByText("Kalle Kivi")).toBeInTheDocument();
+
+    rerender(renderWithToken(tokenUser2));
+    expect(await screen.findByText("Mari Mets")).toBeInTheDocument();
+    expect(getConvsSpy).toHaveBeenCalledWith(tokenUser2, 1, 20, expect.any(AbortSignal));
   });
 });

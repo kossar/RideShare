@@ -8,6 +8,11 @@ import { TransportService } from "../../services/TransportService";
 import AdDetail from "./AdDetail";
 import MyAds from "./MyAds";
 
+function makeJwt(sub: string, jti = "1"): string {
+  const encode = (obj: object) => btoa(JSON.stringify(obj));
+  return `${encode({ alg: "HS256", typ: "JWT" })}.${encode({ sub, jti })}.sig`;
+}
+
 vi.mock("../../services/RealtimeService", () => ({
   RealtimeService: {
     getStatus: () => "connected" as const,
@@ -823,5 +828,227 @@ describe("MyAds history & reschedule flow", () => {
         { reason: "Graafik muutus" }
       );
     });
+  });
+
+  it("preserves loaded Load More pages across silent auth.token rotation for the same user", async () => {
+    const user = userEvent.setup();
+    const tokenV1 = makeJwt("user-1", "v1");
+    const tokenV2 = makeJwt("user-1", "v2");
+    const futureBase = Date.now() + 86_400_000;
+
+    const makeAd = (id: string, originCity: string, isTransportNeed: boolean, offset: number) => ({
+      id,
+      startLocationCity: originCity,
+      destinationLocationCity: "Tartu",
+      personSeatCount: isTransportNeed ? 1 : 3,
+      remainingSeatCount: isTransportNeed ? undefined : 2,
+      price: 12,
+      isTransportNeed,
+      startAt: new Date(futureBase + offset * 60_000).toISOString(),
+      createdAt: new Date(futureBase - offset * 60_000).toISOString(),
+      userCanView: true,
+      posterEmailConfirmed: true,
+      posterReviewCount: 0,
+      driverCompletedRidesCount: 0,
+      passengerCompletedRidesCount: 0,
+      acceptedCancellationCount: 0,
+      lateCancellationCount: 0,
+      instantBookEnabled: false,
+      instantBookVerifiedOnly: false,
+      pendingRequestCount: 0,
+      unreadMessageCount: 0,
+    });
+
+    const getPagedSpy = vi.spyOn(BaseService, "getPaged").mockImplementation(async (endpoint) => {
+      if (endpoint.includes("TransportNeeds/mine") && endpoint.includes("page=1")) {
+        return {
+          ok: true,
+          statusCode: 200,
+          data: {
+            items: [makeAd("need-1", "NeedPage1", true, 1)],
+            page: 1,
+            pageSize: 50,
+            totalCount: 3,
+            totalPages: 3,
+          },
+        };
+      }
+      if (endpoint.includes("TransportNeeds/mine") && endpoint.includes("page=2")) {
+        return {
+          ok: true,
+          statusCode: 200,
+          data: {
+            items: [makeAd("need-2", "NeedPage2", true, 2)],
+            page: 2,
+            pageSize: 50,
+            totalCount: 3,
+            totalPages: 3,
+          },
+        };
+      }
+      if (endpoint.includes("TransportNeeds/mine") && endpoint.includes("page=3")) {
+        return {
+          ok: true,
+          statusCode: 200,
+          data: {
+            items: [makeAd("need-3", "NeedPage3", true, 3)],
+            page: 3,
+            pageSize: 50,
+            totalCount: 3,
+            totalPages: 3,
+          },
+        };
+      }
+      if (endpoint.includes("TransportOffers/mine") && endpoint.includes("page=1")) {
+        return {
+          ok: true,
+          statusCode: 200,
+          data: {
+            items: [makeAd("offer-1", "OfferPage1", false, 4)],
+            page: 1,
+            pageSize: 50,
+            totalCount: 2,
+            totalPages: 2,
+          },
+        };
+      }
+      if (endpoint.includes("TransportOffers/mine") && endpoint.includes("page=2")) {
+        return {
+          ok: true,
+          statusCode: 200,
+          data: {
+            items: [makeAd("offer-2", "OfferPage2", false, 5)],
+            page: 2,
+            pageSize: 50,
+            totalCount: 2,
+            totalPages: 2,
+          },
+        };
+      }
+      return {
+        ok: true,
+        statusCode: 200,
+        data: { items: [], page: 1, pageSize: 50, totalCount: 0, totalPages: 0 },
+      };
+    });
+
+    const renderWithToken = (token: string) => (
+      <MemoryRouter initialEntries={["/my-ads"]}>
+        <AppContextProvider
+          value={{
+            auth: { token, firstname: "Jaan", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <MyAds />
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    const { rerender, container } = render(renderWithToken(tokenV1));
+
+    expect(await screen.findByText(/NeedPage1 → Tartu/)).toBeInTheDocument();
+    expect(screen.getByText(/OfferPage1 → Tartu/)).toBeInTheDocument();
+
+    // Load page 2 of needs and offers
+    await user.click(screen.getByRole("button", { name: /Laadi veel/i }));
+    expect(await screen.findByText(/NeedPage2 → Tartu/)).toBeInTheDocument();
+    expect(screen.getByText(/OfferPage2 → Tartu/)).toBeInTheDocument();
+
+    const callsBeforeRotation = getPagedSpy.mock.calls.length;
+
+    // Simulate silent JWT rotation for the same user
+    rerender(renderWithToken(tokenV2));
+
+    expect(container.querySelectorAll(".MuiSkeleton-root")).toHaveLength(0);
+    expect(getPagedSpy).toHaveBeenCalledTimes(callsBeforeRotation);
+    expect(screen.getByText(/NeedPage1 → Tartu/)).toBeInTheDocument();
+    expect(screen.getByText(/NeedPage2 → Tartu/)).toBeInTheDocument();
+    expect(screen.getByText(/OfferPage1 → Tartu/)).toBeInTheDocument();
+    expect(screen.getByText(/OfferPage2 → Tartu/)).toBeInTheDocument();
+
+    // Subsequent Load More uses the newly rotated token
+    await user.click(screen.getByRole("button", { name: /Laadi veel/i }));
+    expect(await screen.findByText(/NeedPage3 → Tartu/)).toBeInTheDocument();
+    expect(getPagedSpy).toHaveBeenCalledWith(
+      expect.stringContaining("TransportNeeds/mine?page=3&pageSize=50&status=active"),
+      tokenV2,
+      expect.any(AbortSignal)
+    );
+  });
+
+  it("reloads ads from page 1 when auth.token switches to a different user", async () => {
+    const tokenUser1 = makeJwt("user-1", "v1");
+    const tokenUser2 = makeJwt("user-2", "v1");
+    const futureDate = new Date(Date.now() + 86_400_000).toISOString();
+
+    const getPagedSpy = vi
+      .spyOn(BaseService, "getPaged")
+      .mockImplementation(async (endpoint, token) => {
+        if (endpoint.includes("TransportNeeds/mine")) {
+          return {
+            ok: true,
+            statusCode: 200,
+            data: {
+              items: [
+                {
+                  id: token === tokenUser1 ? "need-u1" : "need-u2",
+                  startLocationCity: token === tokenUser1 ? "Tallinn" : "Narva",
+                  destinationLocationCity: "Tartu",
+                  personSeatCount: 1,
+                  price: 10,
+                  isTransportNeed: true,
+                  startAt: futureDate,
+                  createdAt: futureDate,
+                  userCanView: true,
+                  posterEmailConfirmed: true,
+                  posterReviewCount: 0,
+                  driverCompletedRidesCount: 0,
+                  passengerCompletedRidesCount: 0,
+                  acceptedCancellationCount: 0,
+                  lateCancellationCount: 0,
+                  instantBookEnabled: false,
+                  instantBookVerifiedOnly: false,
+                  pendingRequestCount: 0,
+                  unreadMessageCount: 0,
+                },
+              ],
+              page: 1,
+              pageSize: 50,
+              totalCount: 1,
+              totalPages: 1,
+            },
+          };
+        }
+        return {
+          ok: true,
+          statusCode: 200,
+          data: { items: [], page: 1, pageSize: 50, totalCount: 0, totalPages: 0 },
+        };
+      });
+
+    const renderWithToken = (token: string) => (
+      <MemoryRouter initialEntries={["/my-ads"]}>
+        <AppContextProvider
+          value={{
+            auth: { token, firstname: "Jaan", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <MyAds />
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    const { rerender } = render(renderWithToken(tokenUser1));
+    expect(await screen.findByText(/Tallinn → Tartu/)).toBeInTheDocument();
+
+    rerender(renderWithToken(tokenUser2));
+    expect(await screen.findByText(/Narva → Tartu/)).toBeInTheDocument();
+    expect(getPagedSpy).toHaveBeenCalledWith(
+      expect.stringContaining("TransportNeeds/mine?page=1&pageSize=50&status=active"),
+      tokenUser2,
+      expect.any(AbortSignal)
+    );
   });
 });
