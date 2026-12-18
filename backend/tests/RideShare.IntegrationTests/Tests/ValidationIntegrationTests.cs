@@ -52,8 +52,8 @@ public class ValidationIntegrationTests : IClassFixture<RideShareWebApplicationF
 
         var problem = await resp.GetResultAsync<ValidationProblemDetails>();
         Assert.Equal(400, problem.Status);
-        Assert.True(problem.Errors.ContainsKey("Country"));
-        Assert.True(problem.Errors.ContainsKey("Description"));
+        Assert.True(problem.Errors.ContainsKey("country"));
+        Assert.True(problem.Errors.ContainsKey("description"));
     }
 
     [Fact]
@@ -84,8 +84,8 @@ public class ValidationIntegrationTests : IClassFixture<RideShareWebApplicationF
 
         Assert.Equal(HttpStatusCode.BadRequest, resp.StatusCode);
         var problem = await resp.GetResultAsync<ValidationProblemDetails>();
-        Assert.True(problem.Errors.ContainsKey("PersonCount"));
-        Assert.True(problem.Errors.ContainsKey("Price"));
+        Assert.True(problem.Errors.ContainsKey("personCount"));
+        Assert.True(problem.Errors.ContainsKey("price"));
     }
 
     [Fact]
@@ -107,7 +107,7 @@ public class ValidationIntegrationTests : IClassFixture<RideShareWebApplicationF
         Assert.Equal("application/problem+json", loginOverlongResp.Content.Headers.ContentType?.MediaType);
         var loginProblem = await loginOverlongResp.GetResultAsync<ValidationProblemDetails>();
         Assert.Equal(400, loginProblem.Status);
-        Assert.True(loginProblem.Errors.ContainsKey("Password"));
+        Assert.True(loginProblem.Errors.ContainsKey("password"));
 
         // Register with >128 character password and confirmation
         var registerOverlongResp = await client.PostAsJsonAsync("api/v1/Account/Register", new Register
@@ -122,8 +122,8 @@ public class ValidationIntegrationTests : IClassFixture<RideShareWebApplicationF
         Assert.Equal("application/problem+json", registerOverlongResp.Content.Headers.ContentType?.MediaType);
         var registerProblem = await registerOverlongResp.GetResultAsync<ValidationProblemDetails>();
         Assert.Equal(400, registerProblem.Status);
-        Assert.True(registerProblem.Errors.ContainsKey("Password"));
-        Assert.True(registerProblem.Errors.ContainsKey("PasswordConfirmation"));
+        Assert.True(registerProblem.Errors.ContainsKey("password"));
+        Assert.True(registerProblem.Errors.ContainsKey("passwordConfirmation"));
 
         // ChangePassword with >128 character passwords
         var loginResp = await client.PostAsJsonAsync("api/v1/Account/Login", new Login
@@ -145,9 +145,9 @@ public class ValidationIntegrationTests : IClassFixture<RideShareWebApplicationF
         Assert.Equal("application/problem+json", changeOverlongResp.Content.Headers.ContentType?.MediaType);
         var changeProblem = await changeOverlongResp.GetResultAsync<ValidationProblemDetails>();
         Assert.Equal(400, changeProblem.Status);
-        Assert.True(changeProblem.Errors.ContainsKey("CurrentPassword"));
-        Assert.True(changeProblem.Errors.ContainsKey("NewPassword"));
-        Assert.True(changeProblem.Errors.ContainsKey("ConfirmNewPassword"));
+        Assert.True(changeProblem.Errors.ContainsKey("currentPassword"));
+        Assert.True(changeProblem.Errors.ContainsKey("newPassword"));
+        Assert.True(changeProblem.Errors.ContainsKey("confirmNewPassword"));
     }
 
     [Fact]
@@ -354,5 +354,104 @@ public class ValidationIntegrationTests : IClassFixture<RideShareWebApplicationF
         var badCoordsSearchResp = await client.GetAsync("api/v1/TransportNeeds?originLat=59.437&originLng=24.7536&destLat=59.437&destLng=24.7536");
         Assert.Equal(HttpStatusCode.BadRequest, badCoordsSearchResp.StatusCode);
         Assert.Equal("application/problem+json", badCoordsSearchResp.Content.Headers.ContentType?.MediaType);
+    }
+
+    [Fact]
+    public async Task BodyValidationErrors_UseCamelCaseKeysForTopLevelNestedArrayAndObjectLevelRules()
+    {
+        using var factory = _factory.WithWebHostBuilder(b =>
+            b.UseSetting("test_database_name", Guid.NewGuid().ToString()));
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        // 1. Register: top-level body fields use camelCase keys
+        var registerResp = await client.PostAsJsonAsync("api/v1/Account/Register", new Register
+        {
+            Email = "not-an-email",
+            FirstName = "",
+            LastName = "Tamm",
+            Password = "short",
+            PasswordConfirmation = "mismatch"
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, registerResp.StatusCode);
+        Assert.Equal("application/problem+json", registerResp.Content.Headers.ContentType?.MediaType);
+        var registerProblem = await registerResp.GetResultAsync<ValidationProblemDetails>();
+        Assert.True(registerProblem.Errors.ContainsKey("email"));
+        Assert.True(registerProblem.Errors.ContainsKey("firstName"));
+        Assert.True(registerProblem.Errors.ContainsKey("passwordConfirmation"));
+        Assert.False(registerProblem.Errors.ContainsKey("Email"));
+        Assert.False(registerProblem.Errors.ContainsKey("FirstName"));
+        Assert.False(registerProblem.Errors.ContainsKey("PasswordConfirmation"));
+
+        var loginResp = await client.PostAsJsonAsync("api/v1/Account/Login", new Login
+        {
+            Email = "test@user2.ee",
+            Password = "Test123"
+        });
+        loginResp.EnsureSuccessStatusCode();
+        var jwt = await loginResp.GetResultAsync<JwtResponse>();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", jwt.Token);
+
+        // 2. CreateUpdateTransportOfferModel: nested, array-indexed, and object-level rules
+        var offerResp = await client.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "", Address = "" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1" },
+            StopLocations =
+            [
+                new StopLocationModel { OrderIndex = -1, City = "", EstimatedOffsetMinutes = -5 }
+            ],
+            Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "" },
+            AvailableSeatCount = 0,
+            Price = 10m,
+            AcceptedPaymentMethods = [],
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(2)
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, offerResp.StatusCode);
+        Assert.Equal("application/problem+json", offerResp.Content.Headers.ContentType?.MediaType);
+        var offerProblem = await offerResp.GetResultAsync<ValidationProblemDetails>();
+        Assert.True(offerProblem.Errors.ContainsKey("availableSeatCount"));
+        Assert.True(offerProblem.Errors.ContainsKey("acceptedPaymentMethods"));
+        Assert.True(offerProblem.Errors.ContainsKey("startLocation.city"));
+        Assert.True(offerProblem.Errors.ContainsKey("startLocation.address"));
+        Assert.True(offerProblem.Errors.ContainsKey("stopLocations[0].city"));
+        Assert.True(offerProblem.Errors.ContainsKey("stopLocations[0].orderIndex"));
+        Assert.True(offerProblem.Errors.ContainsKey("stopLocations[0].estimatedOffsetMinutes"));
+        Assert.True(offerProblem.Errors.ContainsKey("vehicle.number"));
+        Assert.False(offerProblem.Errors.ContainsKey("AvailableSeatCount"));
+        Assert.False(offerProblem.Errors.ContainsKey("StartLocation.City"));
+        Assert.False(offerProblem.Errors.ContainsKey("StopLocations[0].City"));
+        Assert.False(offerProblem.Errors.ContainsKey("Vehicle.Number"));
+
+        // 3. OfferForNeedRequest: top-level, nested vehicle, and object-level ("") rules
+        var needId = Guid.NewGuid();
+        var offerForNeedNestedResp = await client.PostAsJsonAsync(
+            $"api/v1/Transports/offer-for-need/{needId}",
+            new
+            {
+                vehicle = new { make = "Skoda", model = "Octavia", number = "" },
+                availableSeatCount = 0,
+                price = -1m
+            });
+        Assert.Equal(HttpStatusCode.BadRequest, offerForNeedNestedResp.StatusCode);
+        var offerForNeedNestedProblem = await offerForNeedNestedResp.GetResultAsync<ValidationProblemDetails>();
+        Assert.True(offerForNeedNestedProblem.Errors.ContainsKey("vehicle.number"));
+        Assert.True(offerForNeedNestedProblem.Errors.ContainsKey("availableSeatCount"));
+        Assert.True(offerForNeedNestedProblem.Errors.ContainsKey("price"));
+        Assert.False(offerForNeedNestedProblem.Errors.ContainsKey("Vehicle.Number"));
+        Assert.False(offerForNeedNestedProblem.Errors.ContainsKey("AvailableSeatCount"));
+
+        var sameStopId = Guid.NewGuid();
+        var offerForNeedObjectRuleResp = await client.PostAsJsonAsync(
+            $"api/v1/Transports/offer-for-need/{needId}",
+            new
+            {
+                existingOfferId = Guid.NewGuid(),
+                pickupStopId = sameStopId,
+                dropoffStopId = sameStopId
+            });
+        Assert.Equal(HttpStatusCode.BadRequest, offerForNeedObjectRuleResp.StatusCode);
+        var offerForNeedObjectRuleProblem = await offerForNeedObjectRuleResp.GetResultAsync<ValidationProblemDetails>();
+        Assert.True(offerForNeedObjectRuleProblem.Errors.ContainsKey(""));
     }
 }

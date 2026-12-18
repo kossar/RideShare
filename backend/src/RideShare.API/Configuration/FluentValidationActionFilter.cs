@@ -1,3 +1,4 @@
+using System.Text.Json;
 using FluentValidation;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
@@ -34,7 +35,7 @@ public class FluentValidationActionFilter : IAsyncActionFilter
             if (!validationResult.IsValid)
             {
                 var errors = validationResult.Errors
-                    .GroupBy(e => e.PropertyName)
+                    .GroupBy(e => NormalizePropertyName(e.PropertyName))
                     .ToDictionary(
                         g => g.Key,
                         g => g.Select(e => e.ErrorMessage).Distinct().ToArray());
@@ -55,5 +56,44 @@ public class FluentValidationActionFilter : IAsyncActionFilter
         }
 
         await next();
+    }
+
+    internal static string NormalizePropertyName(string? propertyName)
+    {
+        if (string.IsNullOrEmpty(propertyName))
+        {
+            return string.Empty;
+        }
+
+        var segments = propertyName.Split('.');
+        for (var i = 0; i < segments.Length; i++)
+        {
+            segments[i] = NormalizeSegment(segments[i]);
+        }
+
+        return string.Join('.', segments);
+    }
+
+    private static string NormalizeSegment(string segment)
+    {
+        if (string.IsNullOrEmpty(segment))
+        {
+            return segment;
+        }
+
+        var bracketIndex = segment.IndexOf('[');
+        if (bracketIndex < 0)
+        {
+            return JsonNamingPolicy.CamelCase.ConvertName(segment);
+        }
+
+        if (bracketIndex == 0)
+        {
+            return segment;
+        }
+
+        var namePart = segment[..bracketIndex];
+        var suffix = segment[bracketIndex..];
+        return JsonNamingPolicy.CamelCase.ConvertName(namePart) + suffix;
     }
 }

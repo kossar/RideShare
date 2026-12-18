@@ -109,7 +109,7 @@ public class ProblemDetailsContractTests : IClassFixture<RideShareWebApplication
             Address = "Viru 1"
         });
         var fluentProblem = await AssertValidationProblemDetailsAsync(fluentResp, ApiErrorCodes.ValidationFailed);
-        fluentProblem.Errors.Should().ContainKey("Country");
+        fluentProblem.Errors.Should().ContainKey("country");
 
         // 2. Malformed JSON (ModelStateInvalidFilter / ProblemDetailsFactory) -> 400 ValidationProblemDetails
         using var malformedContent = new StringContent("{bad-json", Encoding.UTF8, "application/json");

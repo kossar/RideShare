@@ -86,7 +86,7 @@ public class OfferPaymentMethodsIntegrationTests : IClassFixture<RideShareWebApp
         missingMethodResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         missingMethodResp.Content.Headers.ContentType?.MediaType.Should().Be("application/problem+json");
         var missingProblem = await missingMethodResp.Content.ReadFromJsonAsync<ValidationProblemDetails>();
-        missingProblem!.Errors.Should().ContainKey("AcceptedPaymentMethods");
+        missingProblem!.Errors.Should().ContainKey("acceptedPaymentMethods");
 
         // Paid offer with instructions > 300 chars -> 400 ValidationProblemDetails
         var tooLongResp = await driverClient.PostAsJsonAsync(
@@ -94,7 +94,7 @@ public class OfferPaymentMethodsIntegrationTests : IClassFixture<RideShareWebApp
             BuildOffer("Tallinn", "Tartu", 15m, ["BankTransfer"], new string('a', 301)));
         tooLongResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         var tooLongProblem = await tooLongResp.Content.ReadFromJsonAsync<ValidationProblemDetails>();
-        tooLongProblem!.Errors.Should().ContainKey("PaymentInstructions");
+        tooLongProblem!.Errors.Should().ContainKey("paymentInstructions");
 
         // Free offer (Price == 0) with empty payment methods -> 201 Created
         var freeResp = await driverClient.PostAsJsonAsync(
