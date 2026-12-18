@@ -3844,16 +3844,20 @@
           {
             "name": "fromDate",
             "in": "query",
+            "description": "ISO-8601 date-time with explicit UTC offset (e.g. '2026-12-20T00:00:00Z', '2026-12-20T00:00:00+00:00', or '2026-12-20T00:00:00+02:00') or UTC date-only 'yyyy-MM-dd'. When used as an upper bound (toDate), both 'yyyy-MM-dd' and midnight timestamps ('T00:00:00' at any UTC offset, including 'Z' / '+00:00') represent an inclusive whole 24-hour calendar day; non-midnight timestamps are treated as exact inclusive instants.",
             "schema": {
               "type": "string",
+              "description": "ISO-8601 date-time with explicit UTC offset (e.g. '2026-12-20T00:00:00Z', '2026-12-20T00:00:00+00:00', or '2026-12-20T00:00:00+02:00') or UTC date-only 'yyyy-MM-dd'. When used as an upper bound (toDate), both 'yyyy-MM-dd' and midnight timestamps ('T00:00:00' at any UTC offset, including 'Z' / '+00:00') represent an inclusive whole 24-hour calendar day; non-midnight timestamps are treated as exact inclusive instants.",
               "format": "date-time"
             }
           },
           {
             "name": "toDate",
             "in": "query",
+            "description": "ISO-8601 date-time with explicit UTC offset (e.g. '2026-12-20T00:00:00Z', '2026-12-20T00:00:00+00:00', or '2026-12-20T00:00:00+02:00') or UTC date-only 'yyyy-MM-dd'. When used as an upper bound (toDate), both 'yyyy-MM-dd' and midnight timestamps ('T00:00:00' at any UTC offset, including 'Z' / '+00:00') represent an inclusive whole 24-hour calendar day; non-midnight timestamps are treated as exact inclusive instants.",
             "schema": {
               "type": "string",
+              "description": "ISO-8601 date-time with explicit UTC offset (e.g. '2026-12-20T00:00:00Z', '2026-12-20T00:00:00+00:00', or '2026-12-20T00:00:00+02:00') or UTC date-only 'yyyy-MM-dd'. When used as an upper bound (toDate), both 'yyyy-MM-dd' and midnight timestamps ('T00:00:00' at any UTC offset, including 'Z' / '+00:00') represent an inclusive whole 24-hour calendar day; non-midnight timestamps are treated as exact inclusive instants.",
               "format": "date-time"
             }
           },
@@ -4718,16 +4722,20 @@
           {
             "name": "fromDate",
             "in": "query",
+            "description": "ISO-8601 date-time with explicit UTC offset (e.g. '2026-12-20T00:00:00Z', '2026-12-20T00:00:00+00:00', or '2026-12-20T00:00:00+02:00') or UTC date-only 'yyyy-MM-dd'. When used as an upper bound (toDate), both 'yyyy-MM-dd' and midnight timestamps ('T00:00:00' at any UTC offset, including 'Z' / '+00:00') represent an inclusive whole 24-hour calendar day; non-midnight timestamps are treated as exact inclusive instants.",
             "schema": {
               "type": "string",
+              "description": "ISO-8601 date-time with explicit UTC offset (e.g. '2026-12-20T00:00:00Z', '2026-12-20T00:00:00+00:00', or '2026-12-20T00:00:00+02:00') or UTC date-only 'yyyy-MM-dd'. When used as an upper bound (toDate), both 'yyyy-MM-dd' and midnight timestamps ('T00:00:00' at any UTC offset, including 'Z' / '+00:00') represent an inclusive whole 24-hour calendar day; non-midnight timestamps are treated as exact inclusive instants.",
               "format": "date-time"
             }
           },
           {
             "name": "toDate",
             "in": "query",
+            "description": "ISO-8601 date-time with explicit UTC offset (e.g. '2026-12-20T00:00:00Z', '2026-12-20T00:00:00+00:00', or '2026-12-20T00:00:00+02:00') or UTC date-only 'yyyy-MM-dd'. When used as an upper bound (toDate), both 'yyyy-MM-dd' and midnight timestamps ('T00:00:00' at any UTC offset, including 'Z' / '+00:00') represent an inclusive whole 24-hour calendar day; non-midnight timestamps are treated as exact inclusive instants.",
             "schema": {
               "type": "string",
+              "description": "ISO-8601 date-time with explicit UTC offset (e.g. '2026-12-20T00:00:00Z', '2026-12-20T00:00:00+00:00', or '2026-12-20T00:00:00+02:00') or UTC date-only 'yyyy-MM-dd'. When used as an upper bound (toDate), both 'yyyy-MM-dd' and midnight timestamps ('T00:00:00' at any UTC offset, including 'Z' / '+00:00') represent an inclusive whole 24-hour calendar day; non-midnight timestamps are treated as exact inclusive instants.",
               "format": "date-time"
             }
           },
@@ -9485,11 +9493,13 @@
           },
           "fromDate": {
             "type": "string",
+            "description": "ISO-8601 date-time with explicit UTC offset (e.g. '2026-12-20T00:00:00Z', '2026-12-20T00:00:00+00:00', or '2026-12-20T00:00:00+02:00') or UTC date-only 'yyyy-MM-dd'. When used as an upper bound (toDate), both 'yyyy-MM-dd' and midnight timestamps ('T00:00:00' at any UTC offset, including 'Z' / '+00:00') represent an inclusive whole 24-hour calendar day; non-midnight timestamps are treated as exact inclusive instants.",
             "format": "date-time",
             "nullable": true
           },
           "toDate": {
             "type": "string",
+            "description": "ISO-8601 date-time with explicit UTC offset (e.g. '2026-12-20T00:00:00Z', '2026-12-20T00:00:00+00:00', or '2026-12-20T00:00:00+02:00') or UTC date-only 'yyyy-MM-dd'. When used as an upper bound (toDate), both 'yyyy-MM-dd' and midnight timestamps ('T00:00:00' at any UTC offset, including 'Z' / '+00:00') represent an inclusive whole 24-hour calendar day; non-midnight timestamps are treated as exact inclusive instants.",
             "format": "date-time",
             "nullable": true
           },
@@ -9650,11 +9660,13 @@
           },
           "fromDate": {
             "type": "string",
+            "description": "ISO-8601 date-time with explicit UTC offset (e.g. '2026-12-20T00:00:00Z', '2026-12-20T00:00:00+00:00', or '2026-12-20T00:00:00+02:00') or UTC date-only 'yyyy-MM-dd'. When used as an upper bound (toDate), both 'yyyy-MM-dd' and midnight timestamps ('T00:00:00' at any UTC offset, including 'Z' / '+00:00') represent an inclusive whole 24-hour calendar day; non-midnight timestamps are treated as exact inclusive instants.",
             "format": "date-time",
             "nullable": true
           },
           "toDate": {
             "type": "string",
+            "description": "ISO-8601 date-time with explicit UTC offset (e.g. '2026-12-20T00:00:00Z', '2026-12-20T00:00:00+00:00', or '2026-12-20T00:00:00+02:00') or UTC date-only 'yyyy-MM-dd'. When used as an upper bound (toDate), both 'yyyy-MM-dd' and midnight timestamps ('T00:00:00' at any UTC offset, including 'Z' / '+00:00') represent an inclusive whole 24-hour calendar day; non-midnight timestamps are treated as exact inclusive instants.",
             "format": "date-time",
             "nullable": true
           },

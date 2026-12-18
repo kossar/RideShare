@@ -442,12 +442,25 @@ public class LocalizationTimezoneIntegrationTests : IClassFixture<RideShareWebAp
             .Content.ReadFromJsonAsync<PagedResult<TransportAdListModel>>();
         plus2Result!.TotalCount.Should().Be(2); // Ride A & Ride B, NOT Ride C
 
-        // Filter with explicit UTC midnight toDate=localDayT00:00:00Z -> NOT extended 24h, returns 0 (all rides are >= 10:00Z)
-        var toUtcMidnight = Uri.EscapeDataString($"{localDay}T00:00:00Z");
-        var utcMidnightResult = await (await client.GetAsync(
-            $"api/v1/TransportOffers?originCity={originCity}&toDate={toUtcMidnight}"))
+        // Filter with explicit UTC+0 midnight (Z and +00:00) -> whole UTC day, returns all 3 rides (10:00Z, 21:30Z, 22:30Z)
+        var toUtcMidnightZ = Uri.EscapeDataString($"{localDay}T00:00:00Z");
+        var utcMidnightZResult = await (await client.GetAsync(
+            $"api/v1/TransportOffers?originCity={originCity}&fromDate={Uri.EscapeDataString($"{localDay}T08:00:00Z")}&toDate={toUtcMidnightZ}"))
             .Content.ReadFromJsonAsync<PagedResult<TransportAdListModel>>();
-        utcMidnightResult!.TotalCount.Should().Be(0);
+        utcMidnightZResult!.TotalCount.Should().Be(3);
+
+        var toUtcMidnightPlusZero = Uri.EscapeDataString($"{localDay}T00:00:00+00:00");
+        var utcMidnightPlusZeroResult = await (await client.GetAsync(
+            $"api/v1/TransportOffers?originCity={originCity}&fromDate={Uri.EscapeDataString($"{localDay}T08:00:00+00:00")}&toDate={toUtcMidnightPlusZero}"))
+            .Content.ReadFromJsonAsync<PagedResult<TransportAdListModel>>();
+        utcMidnightPlusZeroResult!.TotalCount.Should().Be(3);
+
+        // Filter with non-midnight UTC timestamp toDate=localDayT09:59:59Z -> exact instant, returns 0 (all rides are >= 10:00Z)
+        var toUtcExact = Uri.EscapeDataString($"{localDay}T09:59:59Z");
+        var utcExactResult = await (await client.GetAsync(
+            $"api/v1/TransportOffers?originCity={originCity}&toDate={toUtcExact}"))
+            .Content.ReadFromJsonAsync<PagedResult<TransportAdListModel>>();
+        utcExactResult!.TotalCount.Should().Be(0);
 
         // SavedAlert with UTC+2 local-offset midnight matches Ride B (21:30 UTC)
         var alertJson = $$"""
@@ -491,10 +504,12 @@ public class LocalizationTimezoneIntegrationTests : IClassFixture<RideShareWebAp
             var fromParam = getOp.Parameters.Single(p => p.Name == "fromDate");
             fromParam.Schema.Type.Should().Be("string");
             fromParam.Schema.Format.Should().Be("date-time");
+            fromParam.Schema.Description.Should().Contain("yyyy-MM-dd");
 
             var toParam = getOp.Parameters.Single(p => p.Name == "toDate");
             toParam.Schema.Type.Should().Be("string");
             toParam.Schema.Format.Should().Be("date-time");
+            toParam.Schema.Description.Should().Contain("T00:00:00");
         }
     }
 

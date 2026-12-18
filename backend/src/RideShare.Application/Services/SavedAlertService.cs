@@ -647,14 +647,24 @@ public class SavedAlertService : ISavedAlertService
         DateTime? toDateUtc,
         bool isToDateWholeDay = false)
     {
-        DateTimeOffset? fromOffset = fromDateUtc.HasValue
-            ? new DateTimeOffset(AdFilterParams.ToUtc(fromDateUtc.Value), TimeSpan.Zero)
-            : null;
-        DateTimeOffset? toOffset = toDateUtc.HasValue
-            ? new DateTimeOffset(AdFilterParams.ToUtc(toDateUtc.Value), TimeSpan.Zero)
-            : null;
+        var normalizedStart = AdFilterParams.ToUtc(startAtUtc);
+        if (fromDateUtc.HasValue && normalizedStart < AdFilterParams.ToUtc(fromDateUtc.Value))
+        {
+            return false;
+        }
 
-        return MatchesDateRange(startAtUtc, fromOffset, toOffset, isToDateWholeDay);
+        if (toDateUtc.HasValue)
+        {
+            var (endBound, isExclusive) = ApiDateInput.GetToDateBoundFromUtc(
+                AdFilterParams.ToUtc(toDateUtc.Value),
+                isToDateWholeDay);
+            if (isExclusive ? normalizedStart >= endBound : normalizedStart > endBound)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     public static bool MatchesPreferences(
@@ -706,11 +716,9 @@ public class SavedAlertService : ISavedAlertService
         return true;
     }
 
-    private static AlertDateWindow BuildDateWindow(ISavedAlertRequest request)
+    internal static AlertDateWindow BuildDateWindow(ISavedAlertRequest request)
     {
-        var isWholeDay = request.ToDate.HasValue && ApiDateInput.IsWholeDayToDate(
-            request.ToDate.Value.Value,
-            request.ToDate.Value.IsDateOnly);
+        var isWholeDay = request.ToDate.HasValue && request.ToDate.Value.IsWholeDay;
         return AlertDateWindow.Create(
             request.FromDate?.UtcDateTime,
             request.ToDate?.UtcDateTime,
@@ -784,10 +792,10 @@ public class SavedAlertService : ISavedAlertService
         OriginCity = alert.OriginCity,
         DestinationCity = alert.DestinationCity,
         FromDate = alert.FromDate.HasValue
-            ? new ApiDateInput(new DateTimeOffset(AdFilterParams.ToUtc(alert.FromDate.Value), TimeSpan.Zero), isDateOnly: false)
+            ? ApiDateInput.FromExactUtc(AdFilterParams.ToUtc(alert.FromDate.Value))
             : null,
         ToDate = alert.ToDate.HasValue
-            ? new ApiDateInput(new DateTimeOffset(AdFilterParams.ToUtc(alert.ToDate.Value), TimeSpan.Zero), isDateOnly: isToDateWholeDay)
+            ? ApiDateInput.FromResolvedUtc(AdFilterParams.ToUtc(alert.ToDate.Value), isToDateWholeDay)
             : null,
         MaxPrice = alert.MaxPrice,
         MinSeats = alert.MinSeats,

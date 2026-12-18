@@ -91,12 +91,17 @@ public class LocalizationAndDateRangeTests
         dateOnlyBound.EndBoundary.Should().Be(new DateTime(2027, 5, 13, 0, 0, 0, DateTimeKind.Utc));
         dateOnlyBound.IsExclusive.Should().BeTrue();
 
-        // 2. Explicit UTC midnight -> exact timestamp <= 2027-05-12T00:00Z (NOT extended by 24 hours)
-        var utcMidnightBound = TransportAdQueryHelper.GetToDateBound(
-            new DateTimeOffset(2027, 5, 12, 0, 0, 0, TimeSpan.Zero),
-            isDateOnly: false);
-        utcMidnightBound.EndBoundary.Should().Be(new DateTime(2027, 5, 12, 0, 0, 0, DateTimeKind.Utc));
-        utcMidnightBound.IsExclusive.Should().BeFalse();
+        // 2. Explicit UTC+0 midnight (Z or +00:00) -> whole UTC day [2027-05-12T00:00Z, 2027-05-13T00:00Z)
+        ApiDateInput.TryParse("2027-05-12T00:00:00Z", out var utcZ, out _).Should().BeTrue();
+        ApiDateInput.TryParse("2027-05-12T00:00:00+00:00", out var utcPlusZero, out _).Should().BeTrue();
+
+        var utcZBound = TransportAdQueryHelper.GetToDateBound(utcZ);
+        utcZBound.EndBoundary.Should().Be(new DateTime(2027, 5, 13, 0, 0, 0, DateTimeKind.Utc));
+        utcZBound.IsExclusive.Should().BeTrue();
+
+        var utcPlusZeroBound = TransportAdQueryHelper.GetToDateBound(utcPlusZero);
+        utcPlusZeroBound.EndBoundary.Should().Be(new DateTime(2027, 5, 13, 0, 0, 0, DateTimeKind.Utc));
+        utcPlusZeroBound.IsExclusive.Should().BeTrue();
 
         // 3. Local-offset midnight (+02:00) -> whole local day < 2027-05-13T00:00+02:00 (2027-05-12T22:00Z)
         var plus2Bound = TransportAdQueryHelper.GetToDateBound(
@@ -112,23 +117,161 @@ public class LocalizationAndDateRangeTests
         plus3Bound.EndBoundary.Should().Be(new DateTime(2027, 5, 12, 21, 0, 0, DateTimeKind.Utc));
         plus3Bound.IsExclusive.Should().BeTrue();
 
-        // 5. Exact timestamp (+02:00 non-midnight) -> exact UTC instant <= 2027-05-12T13:30Z
-        var exactBound = TransportAdQueryHelper.GetToDateBound(
+        // 5. Exact non-midnight timestamps -> exact UTC instant <= timestamp
+        var exactOffsetBound = TransportAdQueryHelper.GetToDateBound(
             new DateTimeOffset(2027, 5, 12, 15, 30, 0, TimeSpan.FromHours(2)),
             isDateOnly: false);
-        exactBound.EndBoundary.Should().Be(new DateTime(2027, 5, 12, 13, 30, 0, DateTimeKind.Utc));
-        exactBound.IsExclusive.Should().BeFalse();
+        exactOffsetBound.EndBoundary.Should().Be(new DateTime(2027, 5, 12, 13, 30, 0, DateTimeKind.Utc));
+        exactOffsetBound.IsExclusive.Should().BeFalse();
+
+        var exactUtcBound = TransportAdQueryHelper.GetToDateBound(
+            new DateTimeOffset(2027, 5, 12, 15, 30, 0, TimeSpan.Zero),
+            isDateOnly: false);
+        exactUtcBound.EndBoundary.Should().Be(new DateTime(2027, 5, 12, 15, 30, 0, DateTimeKind.Utc));
+        exactUtcBound.IsExclusive.Should().BeFalse();
+
+        // 6. Resolved exact UTC midnight (e.g. persisted alert from 02:00+02:00 or internal exact window) stays exact
+        var resolvedExactMidnight = ApiDateInput.FromExactUtc(new DateTime(2027, 5, 12, 0, 0, 0, DateTimeKind.Utc));
+        var resolvedExactBound = TransportAdQueryHelper.GetToDateBound(resolvedExactMidnight);
+        resolvedExactBound.EndBoundary.Should().Be(new DateTime(2027, 5, 12, 0, 0, 0, DateTimeKind.Utc));
+        resolvedExactBound.IsExclusive.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("2026-12-20", true)]
+    [InlineData("2026-12-20T00:00:00Z", true)]
+    [InlineData("2026-12-20T00:00:00+00:00", true)]
+    [InlineData("2026-12-20T00:00:00+02:00", true)]
+    [InlineData("2026-12-20T00:00:00-05:00", true)]
+    [InlineData("2026-12-20T00:00:01Z", false)]
+    [InlineData("2026-12-20T02:00:00+02:00", false)]
+    [InlineData("2026-12-20T15:30:00+00:00", false)]
+    public void ApiDateInput_IsWholeDayToDate_TreatsMidnightUniformlyAcrossAllUtcOffsets(string raw, bool expectedWholeDay)
+    {
+        ApiDateInput.TryParse(raw, out var parsed, out var error).Should().BeTrue();
+        error.Should().BeNull();
+
+        ApiDateInput.IsWholeDayToDate(parsed.Value, parsed.IsDateOnly).Should().Be(expectedWholeDay);
+        parsed.IsWholeDay.Should().Be(expectedWholeDay);
+    }
+
+    [Theory]
+    [InlineData("2026-12-20", "2026-12-20", true)]
+    [InlineData("2026-12-20T00:00:00Z", "2026-12-20T00:00:00Z", true)]
+    [InlineData("2026-12-20T08:00:00Z", "2026-12-20T00:00:00Z", true)]
+    [InlineData("2026-12-20T23:59:59Z", "2026-12-20T00:00:00Z", true)]
+    [InlineData("2026-12-21T00:00:00Z", "2026-12-20T00:00:00Z", false)]
+    [InlineData("2026-12-20T00:00:00+00:00", "2026-12-20T00:00:00+00:00", true)]
+    [InlineData("2026-12-20T08:00:00+00:00", "2026-12-20T00:00:00+00:00", true)]
+    [InlineData("2026-12-21T00:00:00+00:00", "2026-12-20T00:00:00+00:00", false)]
+    [InlineData("2026-12-20T00:00:00+02:00", "2026-12-20T00:00:00+02:00", true)]
+    [InlineData("2026-12-20T08:00:00+02:00", "2026-12-20T00:00:00+02:00", true)]
+    [InlineData("2026-12-21T00:00:00+02:00", "2026-12-20T00:00:00+02:00", false)]
+    [InlineData("2026-12-20T15:00:00Z", "2026-12-20T12:00:00Z", false)]
+    [InlineData("2026-12-20T12:00:00Z", "2026-12-20T12:00:00Z", true)]
+    public void AdFilterParamsValidator_IsValidDateRange_HandlesSameDayRangesUniformlyAcrossOffsets(
+        string fromRaw,
+        string toRaw,
+        bool expectedValid)
+    {
+        ApiDateInput.TryParse(fromRaw, out var fromDate, out _).Should().BeTrue();
+        ApiDateInput.TryParse(toRaw, out var toDate, out _).Should().BeTrue();
+
+        AdFilterParamsValidator.IsValidDateRange(fromDate, toDate).Should().Be(expectedValid);
+
+        var validator = new AdFilterParamsValidator();
+        var result = validator.Validate(new AdFilterParams
+        {
+            FromDate = fromDate,
+            ToDate = toDate
+        });
+        result.IsValid.Should().Be(expectedValid);
+    }
+
+    [Fact]
+    public void SavedAlertService_BuildDateWindow_HandlesUtcZeroUtcTwoDateOnlyAndExactTimestampsUniformly()
+    {
+        ApiDateInput.TryParse("2026-12-20T08:00:00Z", out var fromUtcZ, out _).Should().BeTrue();
+        ApiDateInput.TryParse("2026-12-20T00:00:00Z", out var toUtcZ, out _).Should().BeTrue();
+        var utcZWindow = SavedAlertService.BuildDateWindow(new RideShare.Application.DTOs.Alert.CreateSavedAlertRequest
+        {
+            AdType = "Offer",
+            OriginCity = "London",
+            FromDate = fromUtcZ,
+            ToDate = toUtcZ
+        });
+        utcZWindow.IsToDateWholeDay.Should().BeTrue();
+        utcZWindow.FromDate.Should().Be(new DateTime(2026, 12, 20, 8, 0, 0, DateTimeKind.Utc));
+        utcZWindow.ToDate.Should().Be(new DateTime(2026, 12, 20, 0, 0, 0, DateTimeKind.Utc));
+
+        ApiDateInput.TryParse("2026-12-20T08:00:00+00:00", out var fromPlusZero, out _).Should().BeTrue();
+        ApiDateInput.TryParse("2026-12-20T00:00:00+00:00", out var toPlusZero, out _).Should().BeTrue();
+        var plusZeroWindow = SavedAlertService.BuildDateWindow(new RideShare.Application.DTOs.Alert.CreateSavedAlertRequest
+        {
+            AdType = "Offer",
+            OriginCity = "London",
+            FromDate = fromPlusZero,
+            ToDate = toPlusZero
+        });
+        plusZeroWindow.IsToDateWholeDay.Should().BeTrue();
+
+        ApiDateInput.TryParse("2026-12-20T08:00:00+02:00", out var fromPlus2, out _).Should().BeTrue();
+        ApiDateInput.TryParse("2026-12-20T00:00:00+02:00", out var toPlus2, out _).Should().BeTrue();
+        var plus2Window = SavedAlertService.BuildDateWindow(new RideShare.Application.DTOs.Alert.CreateSavedAlertRequest
+        {
+            AdType = "Offer",
+            OriginCity = "Tallinn",
+            FromDate = fromPlus2,
+            ToDate = toPlus2
+        });
+        plus2Window.IsToDateWholeDay.Should().BeTrue();
+        plus2Window.ToDate.Should().Be(new DateTime(2026, 12, 19, 22, 0, 0, DateTimeKind.Utc));
+
+        ApiDateInput.TryParse("2026-12-20", out var dateOnly, out _).Should().BeTrue();
+        var dateOnlyWindow = SavedAlertService.BuildDateWindow(new RideShare.Application.DTOs.Alert.CreateSavedAlertRequest
+        {
+            AdType = "Offer",
+            OriginCity = "Tallinn",
+            FromDate = dateOnly,
+            ToDate = dateOnly
+        });
+        dateOnlyWindow.IsToDateWholeDay.Should().BeTrue();
+
+        // Non-midnight local timestamp whose UTC equivalent is 00:00:00Z must remain exact (IsToDateWholeDay = false)
+        ApiDateInput.TryParse("2026-12-20T02:00:00+02:00", out var exactOffsetMidnightUtc, out _).Should().BeTrue();
+        var exactWindow = SavedAlertService.BuildDateWindow(new RideShare.Application.DTOs.Alert.CreateSavedAlertRequest
+        {
+            AdType = "Offer",
+            OriginCity = "Tallinn",
+            ToDate = exactOffsetMidnightUtc
+        });
+        exactWindow.IsToDateWholeDay.Should().BeFalse();
+        exactWindow.ToDate.Should().Be(new DateTime(2026, 12, 20, 0, 0, 0, DateTimeKind.Utc));
     }
 
     [Fact]
     public void SavedAlertService_MatchesDateRange_AlignsWithGetToDateBoundAcrossAllBoundTypes()
     {
-        // UTC midnight cutoff: exact timestamp only (NOT extended 24h)
+        // UTC+0 midnight (Z / +00:00): covers whole UTC day [2027-05-12T00:00Z, 2027-05-13T00:00Z)
         var utcMidnight = new DateTimeOffset(2027, 5, 12, 0, 0, 0, TimeSpan.Zero);
         SavedAlertService.MatchesDateRange(new DateTime(2027, 5, 12, 0, 0, 0, DateTimeKind.Utc), null, utcMidnight, isToDateOnly: false)
             .Should().BeTrue();
-        SavedAlertService.MatchesDateRange(new DateTime(2027, 5, 12, 0, 0, 1, DateTimeKind.Utc), null, utcMidnight, isToDateOnly: false)
+        SavedAlertService.MatchesDateRange(new DateTime(2027, 5, 12, 23, 59, 59, DateTimeKind.Utc), null, utcMidnight, isToDateOnly: false)
+            .Should().BeTrue();
+        SavedAlertService.MatchesDateRange(new DateTime(2027, 5, 13, 0, 0, 0, DateTimeKind.Utc), null, utcMidnight, isToDateOnly: false)
             .Should().BeFalse();
+
+        // Persisted exact-instant UTC midnight (e.g. from 02:00+02:00) with isToDateWholeDay: false stays exact
+        SavedAlertService.MatchesDateRange(
+            new DateTime(2027, 5, 12, 0, 0, 0, DateTimeKind.Utc),
+            null,
+            new DateTime(2027, 5, 12, 0, 0, 0, DateTimeKind.Utc),
+            isToDateWholeDay: false).Should().BeTrue();
+        SavedAlertService.MatchesDateRange(
+            new DateTime(2027, 5, 12, 0, 0, 1, DateTimeKind.Utc),
+            null,
+            new DateTime(2027, 5, 12, 0, 0, 0, DateTimeKind.Utc),
+            isToDateWholeDay: false).Should().BeFalse();
 
         // Local-offset midnight (+02:00): covers [2027-05-11T22:00Z, 2027-05-12T22:00Z)
         var plus2From = new DateTimeOffset(2027, 5, 12, 0, 0, 0, TimeSpan.FromHours(2));

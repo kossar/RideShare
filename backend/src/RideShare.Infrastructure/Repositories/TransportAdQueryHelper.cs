@@ -57,7 +57,7 @@ internal static class TransportAdQueryHelper
     public const int MaxCorridorCandidates = 1000;
 
     public static (DateTime EndBoundary, bool IsExclusive) GetToDateBound(ApiDateInput toDate) =>
-        ApiDateInput.GetToDateBound(toDate.Value, toDate.IsDateOnly);
+        ApiDateInput.GetToDateBound(toDate);
 
     public static (DateTime EndBoundary, bool IsExclusive) GetToDateBound(DateTimeOffset toDate, bool isDateOnly = false) =>
         ApiDateInput.GetToDateBound(toDate, isDateOnly);

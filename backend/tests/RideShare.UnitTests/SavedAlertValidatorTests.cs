@@ -110,11 +110,19 @@ public class SavedAlertValidatorTests
             toDate,
             isToDateOnly: true).Should().BeFalse();
 
-        // Explicit UTC midnight is NOT extended by 24 hours
+        // Explicit UTC+0 midnight is treated uniformly as a whole 24-hour day
         SavedAlertService.MatchesDateRange(
             new DateTime(2027, 5, 12, 18, 30, 0, DateTimeKind.Utc),
             fromDate,
             toDate,
+            isToDateOnly: false).Should().BeTrue();
+
+        // Non-midnight timestamp is treated as an exact inclusive instant
+        var exactToDate = new DateTimeOffset(2027, 5, 12, 12, 0, 0, TimeSpan.Zero);
+        SavedAlertService.MatchesDateRange(
+            new DateTime(2027, 5, 12, 18, 30, 0, DateTimeKind.Utc),
+            fromDate,
+            exactToDate,
             isToDateOnly: false).Should().BeFalse();
     }
 

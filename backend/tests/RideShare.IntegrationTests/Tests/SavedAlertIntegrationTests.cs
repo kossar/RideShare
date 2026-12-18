@@ -1053,13 +1053,20 @@ public class SavedAlertIntegrationTests : IClassFixture<RideShareWebApplicationF
                 DestinationCity = dest,
                 ToDate = new ApiDateInput(new DateTimeOffset(day5, TimeSpan.Zero), isDateOnly: true)
             }, 1), // Only Offer A1 (day5 12:00 UTC)
-            ("Offer exact-instant ToDate day5 midnight", new CreateSavedAlertRequest
+            ("Offer whole-day ToDate day5 UTC+0 midnight", new CreateSavedAlertRequest
             {
                 AdType = "Offer",
                 OriginCity = origin,
                 DestinationCity = dest,
                 ToDate = new ApiDateInput(new DateTimeOffset(day5, TimeSpan.Zero), isDateOnly: false)
-            }, 0), // Offer A1 is at 12:00 UTC > 00:00 UTC
+            }, 1), // Uniform with whole-day: Offer A1 (day5 12:00 UTC) matches
+            ("Offer exact-instant ToDate day5 06:00Z", new CreateSavedAlertRequest
+            {
+                AdType = "Offer",
+                OriginCity = origin,
+                DestinationCity = dest,
+                ToDate = new ApiDateInput(new DateTimeOffset(day5.AddHours(6), TimeSpan.Zero), isDateOnly: false)
+            }, 0), // Offer A1 is at 12:00 UTC > 06:00 UTC
             ("Offer MinSeats >= 2", new CreateSavedAlertRequest
             {
                 AdType = "Offer",
