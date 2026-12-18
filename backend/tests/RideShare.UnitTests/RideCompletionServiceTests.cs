@@ -534,6 +534,144 @@ public class RideCompletionServiceTests
         uow.TransportOfferRepo.ExpiredSweepTimestamps.Should().ContainSingle().Which.Should().Be(FixedNow);
     }
 
+    [Fact]
+    public async Task CompleteDueRidesAsync_WhenCancelledAfterTryMarkAsCompleted_CompletesPostCommitCleanupBroadcastAndReviewReminders()
+    {
+        var transportId = Guid.NewGuid();
+        var needId = Guid.NewGuid();
+        var offerId = Guid.NewGuid();
+        var passengerId = Guid.NewGuid();
+        var driverId = Guid.NewGuid();
+
+        var uow = new StubUnitOfWork();
+        uow.TransportRepo.DueRides.Add(new DueRideCompletionInfo(
+            transportId,
+            passengerId,
+            "passenger@rideshare.ee",
+            "Liis Lepp",
+            false,
+            driverId,
+            "driver@rideshare.ee",
+            "Marten Mägi",
+            false,
+            "Tallinn",
+            "Tartu",
+            FixedNow.AddHours(-7),
+            needId,
+            offerId));
+
+        using var cts = new CancellationTokenSource();
+        uow.TransportRepo.OnCompletedCommitted = _ => cts.Cancel();
+
+        var notifier = new RecordingNotificationService();
+        var realtime = new RecordingRealtimeNotifier();
+        var service = new RideCompletionService(uow, notifier, NullLogger<RideCompletionService>.Instance, realtime);
+
+        var act = () => service.CompleteDueRidesAsync(TimeSpan.FromHours(6), 100, FixedNow, cts.Token);
+
+        await act.Should().ThrowAsync<OperationCanceledException>();
+
+        uow.TransportRepo.CompletedIds.Should().ContainSingle().Which.Should().Be(transportId);
+        uow.TripShareRepo.ExpiredTransportIds.Should().ContainSingle().Which.Should().Be(transportId);
+        uow.SaveChangesCalls.Should().Be(1);
+        uow.TransportOfferRepo.ClearedOfferIds.Should().ContainSingle().Which.Should().Be(offerId);
+        realtime.StatusEvents.Should().ContainSingle();
+        realtime.StatusEvents[0].Participants.Should().BeEquivalentTo([passengerId, driverId]);
+        realtime.StatusEvents[0].Event.TransportId.Should().Be(transportId);
+        realtime.StatusEvents[0].Event.Status.Should().Be(ETransportStatus.Completed.ToString());
+        notifier.Batches.Should().ContainSingle();
+        notifier.Batches[0].Type.Should().Be(ENotificationType.ReviewReminder);
+        notifier.Batches[0].Recipients.Select(r => r.RecipientUserId).Should().BeEquivalentTo([passengerId, driverId]);
+        uow.TransportRepo.ProcessedReminderIds.Should().ContainSingle().Which.Should().Be(transportId);
+        uow.TransportRepo.ClaimedUntilByTransport.Should().NotContainKey(transportId);
+    }
+
+    [Fact]
+    public async Task CompleteDueRidesAsync_WhenCancelledAfterTryMarkAsExpired_CompletesBroadcastAndExpirationNotification()
+    {
+        var overdueId = Guid.NewGuid();
+        var needId = Guid.NewGuid();
+        var offerId = Guid.NewGuid();
+        var passengerId = Guid.NewGuid();
+        var driverId = Guid.NewGuid();
+
+        var uow = new StubUnitOfWork();
+        uow.TransportRepo.OverdueSubmitted.Add(new OverdueSubmittedMatchInfo(
+            overdueId,
+            passengerId,
+            "passenger@rideshare.ee",
+            "Liis Lepp",
+            false,
+            passengerId,
+            driverId,
+            "Tallinn",
+            "Tartu",
+            FixedNow.AddMinutes(-5),
+            needId,
+            offerId));
+
+        using var cts = new CancellationTokenSource();
+        uow.TransportRepo.OnExpiredCommitted = _ => cts.Cancel();
+
+        var notifier = new RecordingNotificationService();
+        var realtime = new RecordingRealtimeNotifier();
+        var service = new RideCompletionService(uow, notifier, NullLogger<RideCompletionService>.Instance, realtime);
+
+        var act = () => service.CompleteDueRidesAsync(TimeSpan.FromHours(6), 100, FixedNow, cts.Token);
+
+        await act.Should().ThrowAsync<OperationCanceledException>();
+
+        uow.TransportRepo.ExpiredIds.Should().ContainSingle().Which.Should().Be(overdueId);
+        realtime.StatusEvents.Should().ContainSingle();
+        realtime.StatusEvents[0].Participants.Should().BeEquivalentTo([passengerId, driverId]);
+        realtime.StatusEvents[0].Event.TransportId.Should().Be(overdueId);
+        realtime.StatusEvents[0].Event.Status.Should().Be(ETransportStatus.Expired.ToString());
+        notifier.Singles.Should().ContainSingle();
+        notifier.Singles[0].RecipientUserId.Should().Be(passengerId);
+        notifier.Singles[0].Type.Should().Be(ENotificationType.RideUpdated);
+        notifier.Singles[0].RelatedTransportId.Should().Be(overdueId);
+    }
+
+    [Fact]
+    public async Task CompleteDueRidesAsync_WhenCancelledAfterTryClaimReviewReminders_CompletesReviewReminderDispatchAndFinalization()
+    {
+        var transportId = Guid.NewGuid();
+        var passengerId = Guid.NewGuid();
+        var driverId = Guid.NewGuid();
+
+        var uow = new StubUnitOfWork();
+        uow.TransportRepo.DueRides.Add(new DueRideCompletionInfo(
+            transportId,
+            passengerId,
+            "passenger@rideshare.ee",
+            "Liis Lepp",
+            false,
+            driverId,
+            "driver@rideshare.ee",
+            "Marten Mägi",
+            false,
+            "Tallinn",
+            "Tartu",
+            FixedNow.AddHours(-7)));
+        uow.TransportRepo.CompletedIds.Add(transportId);
+
+        using var cts = new CancellationTokenSource();
+        uow.TransportRepo.OnReviewRemindersClaimed = _ => cts.Cancel();
+
+        var notifier = new RecordingNotificationService();
+        var service = new RideCompletionService(uow, notifier, NullLogger<RideCompletionService>.Instance);
+
+        var act = () => service.CompleteDueRidesAsync(TimeSpan.FromHours(6), 100, FixedNow, cts.Token);
+
+        await act.Should().ThrowAsync<OperationCanceledException>();
+
+        notifier.Batches.Should().ContainSingle();
+        notifier.Batches[0].Type.Should().Be(ENotificationType.ReviewReminder);
+        notifier.Batches[0].Recipients.Select(r => r.RecipientUserId).Should().BeEquivalentTo([passengerId, driverId]);
+        uow.TransportRepo.ProcessedReminderIds.Should().ContainSingle().Which.Should().Be(transportId);
+        uow.TransportRepo.ClaimedUntilByTransport.Should().NotContainKey(transportId);
+    }
+
     private sealed class RecordingRealtimeNotifier : IRealtimeNotifier
     {
         public List<(IReadOnlyCollection<Guid> Participants, MatchStatusChangedEvent Event)> StatusEvents { get; } = [];
@@ -546,6 +684,7 @@ public class RideCompletionServiceTests
 
         public Task NotifyMatchStatusChangedAsync(IReadOnlyCollection<Guid> participantUserIds, MatchStatusChangedEvent matchStatusChanged, CancellationToken cancellationToken = default)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             StatusEvents.Add((participantUserIds, matchStatusChanged));
             return Task.CompletedTask;
         }
@@ -576,12 +715,14 @@ public class RideCompletionServiceTests
 
         public Task NotifyAsync(Guid recipientUserId, ENotificationType type, string title, string body, string? linkUrl = null, Guid? relatedTransportId = null, CancellationToken cancellationToken = default)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             Singles.Add((recipientUserId, type, title, body, linkUrl, relatedTransportId));
             return Task.CompletedTask;
         }
 
         public async Task NotifyManyAsync(ENotificationType type, IReadOnlyList<NotificationRecipientPayload> recipients, CancellationToken cancellationToken = default)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var callNumber = Interlocked.Increment(ref _calls);
             if (callNumber == 1 && OnFirstNotifyManyAsync != null)
             {
@@ -606,6 +747,7 @@ public class RideCompletionServiceTests
         public StubTransportOfferRepository TransportOfferRepo { get; } = new();
         public StubNotificationRepository NotificationRepo { get; } = new();
         public StubReviewRepository ReviewRepo { get; } = new();
+        public StubTripShareRepository TripShareRepo { get; } = new();
 
         public ILocationRepository Locations => throw new NotSupportedException();
         public IVehicleRepository Vehicles => throw new NotSupportedException();
@@ -616,7 +758,7 @@ public class RideCompletionServiceTests
         public INotificationRepository Notifications => NotificationRepo;
         public INotificationPreferenceRepository NotificationPreferences => throw new NotSupportedException();
         public IDepartureReminderLogRepository DepartureReminderLogs => throw new NotSupportedException();
-        public ITripShareRepository TripShares => new NoOpTripShareRepository();
+        public ITripShareRepository TripShares => TripShareRepo;
         public IUserDeviceRepository UserDevices => throw new NotSupportedException();
         public IReviewRepository Reviews => ReviewRepo;
         public IReportRepository Reports => throw new NotSupportedException();
@@ -626,10 +768,16 @@ public class RideCompletionServiceTests
         public IRefreshTokenRepository RefreshTokens => throw new NotSupportedException();
         public IUserRepository Users => throw new NotSupportedException();
         public int ClearChangeTrackerCalls { get; private set; }
+        public int SaveChangesCalls { get; private set; }
         public Schedule AddSchedule(Schedule schedule) => throw new NotSupportedException();
         public void Detach(object entity) { }
         public void ClearChangeTracker() => ClearChangeTrackerCalls++;
-        public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) => Task.FromResult(0);
+        public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            SaveChangesCalls++;
+            return Task.FromResult(0);
+        }
         public Task<T> ExecuteInTransactionAsync<T>(Func<CancellationToken, Task<T>> action, CancellationToken cancellationToken = default) =>
             action(cancellationToken);
         public Task<ServiceResult> ExecuteInTransactionAsync(Func<CancellationToken, Task<ServiceResult>> action, CancellationToken cancellationToken = default) =>
@@ -644,6 +792,9 @@ public class RideCompletionServiceTests
         public HashSet<Guid> RejectTransitionIds { get; } = [];
         public List<Guid> CompletedIds { get; } = [];
         public DateTime? LastCutoffUtc { get; private set; }
+        public Action<Guid>? OnCompletedCommitted { get; set; }
+        public Action<Guid>? OnExpiredCommitted { get; set; }
+        public Action<Guid>? OnReviewRemindersClaimed { get; set; }
 
         public Task<IReadOnlyList<DueRideCompletionInfo>> GetDueForCompletionAsync(
             DateTime cutoffUtc,
@@ -683,6 +834,7 @@ public class RideCompletionServiceTests
                     ClaimedUntilByTransport[transportId] = reviewRemindersClaimedUntilUtc.Value;
                 }
 
+                OnCompletedCommitted?.Invoke(transportId);
                 return Task.FromResult(true);
             }
         }
@@ -725,6 +877,7 @@ public class RideCompletionServiceTests
                 }
 
                 ClaimedUntilByTransport[transportId] = leaseUntilUtc;
+                OnReviewRemindersClaimed?.Invoke(transportId);
                 return Task.FromResult(true);
             }
         }
@@ -744,6 +897,7 @@ public class RideCompletionServiceTests
 
         public Task MarkReviewRemindersProcessedAsync(Guid transportId, DateTime processedAtUtc, CancellationToken cancellationToken = default)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             lock (_reminderSync)
             {
                 ProcessedReminderIds.Add(transportId);
@@ -783,6 +937,7 @@ public class RideCompletionServiceTests
             }
 
             ExpiredIds.Add(transportId);
+            OnExpiredCommitted?.Invoke(transportId);
             return Task.FromResult(true);
         }
 
@@ -830,13 +985,20 @@ public class RideCompletionServiceTests
         }
     }
 
-    private sealed class NoOpTripShareRepository : ITripShareRepository
+    private sealed class StubTripShareRepository : ITripShareRepository
     {
+        public List<Guid> ExpiredTransportIds { get; } = [];
+
         public Task<TripShare?> GetActiveByTransportAndUserAsync(Guid transportId, Guid userId, DateTime utcNow, CancellationToken cancellationToken = default) => Task.FromResult<TripShare?>(null);
         public Task<PublicTripShareModel?> GetPublicByTokenAsync(string token, DateTime utcNow, CancellationToken cancellationToken = default) => Task.FromResult<PublicTripShareModel?>(null);
         public Task<int> RevokeActiveForTransportAndUserAsync(Guid transportId, Guid userId, DateTime utcNow, CancellationToken cancellationToken = default) => Task.FromResult(0);
         public Task<int> RevokeAllForUserAsync(Guid userId, DateTime utcNow, CancellationToken cancellationToken = default) => Task.FromResult(0);
-        public Task<int> ExpireActiveForTransportsAsync(IReadOnlyCollection<Guid> transportIds, DateTime maxExpiresAtUtc, CancellationToken cancellationToken = default) => Task.FromResult(0);
+        public Task<int> ExpireActiveForTransportsAsync(IReadOnlyCollection<Guid> transportIds, DateTime maxExpiresAtUtc, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            ExpiredTransportIds.AddRange(transportIds);
+            return Task.FromResult(transportIds.Count);
+        }
         public TripShare Add(TripShare share) => share;
     }
 
@@ -850,6 +1012,7 @@ public class RideCompletionServiceTests
             DateTime modifiedAtUtc,
             CancellationToken cancellationToken = default)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             ClearedOfferIds.AddRange(offerIds);
             return Task.FromResult(offerIds.Count);
         }
@@ -858,6 +1021,7 @@ public class RideCompletionServiceTests
             DateTime utcNow,
             CancellationToken cancellationToken = default)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             ExpiredSweepTimestamps.Add(utcNow);
             return Task.FromResult(0);
         }
@@ -896,6 +1060,7 @@ public class RideCompletionServiceTests
             ENotificationType type,
             CancellationToken cancellationToken = default)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             return Task.FromResult(
                 NotifiedByTransport.TryGetValue(transportId, out var set)
                     ? set
@@ -937,6 +1102,7 @@ public class RideCompletionServiceTests
 
         public Task<HashSet<Guid>> GetReviewerIdsForTransportAsync(Guid transportId, CancellationToken cancellationToken = default)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             return Task.FromResult(
                 ReviewersByTransport.TryGetValue(transportId, out var set)
                     ? set
