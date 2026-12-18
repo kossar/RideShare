@@ -54,8 +54,12 @@ public sealed class SessionRevocationService : ISessionRevocationService
     public async Task RevokeAllUserSessionsAsync(Guid userId, CancellationToken cancellationToken = default)
     {
         var now = _timeProvider.GetUtcNow().UtcDateTime;
-        await RevokeAllUserSessionsPersistenceAsync(userId, now, cancellationToken);
-        await _unitOfWork.SaveChangesAsync(cancellationToken);
+        await _unitOfWork.ExecuteInTransactionAsync(async ct =>
+        {
+            await RevokeAllUserSessionsPersistenceAsync(userId, now, ct);
+            await _unitOfWork.SaveChangesAsync(ct);
+            return true;
+        }, cancellationToken);
         await DisconnectUserAsync(userId, cancellationToken);
     }
 
@@ -65,8 +69,12 @@ public sealed class SessionRevocationService : ISessionRevocationService
         CancellationToken cancellationToken = default)
     {
         var now = _timeProvider.GetUtcNow().UtcDateTime;
-        await RevokeSessionFamilyPersistenceAsync(userId, sessionFamilyId, now, cancellationToken);
-        await _unitOfWork.SaveChangesAsync(cancellationToken);
+        await _unitOfWork.ExecuteInTransactionAsync(async ct =>
+        {
+            await RevokeSessionFamilyPersistenceAsync(userId, sessionFamilyId, now, ct);
+            await _unitOfWork.SaveChangesAsync(ct);
+            return true;
+        }, cancellationToken);
         await DisconnectSessionFamilyAsync(userId, sessionFamilyId, cancellationToken);
     }
 
@@ -76,9 +84,13 @@ public sealed class SessionRevocationService : ISessionRevocationService
         CancellationToken cancellationToken = default)
     {
         var now = _timeProvider.GetUtcNow().UtcDateTime;
-        await _unitOfWork.RefreshTokens.RevokeOtherFamiliesAsync(userId, currentSessionFamilyId, now, cancellationToken);
-        await _unitOfWork.UserDevices.SoftDeleteOtherSessionFamiliesAsync(userId, currentSessionFamilyId, now, cancellationToken);
-        await _unitOfWork.SaveChangesAsync(cancellationToken);
+        await _unitOfWork.ExecuteInTransactionAsync(async ct =>
+        {
+            await _unitOfWork.RefreshTokens.RevokeOtherFamiliesAsync(userId, currentSessionFamilyId, now, ct);
+            await _unitOfWork.UserDevices.SoftDeleteOtherSessionFamiliesAsync(userId, currentSessionFamilyId, now, ct);
+            await _unitOfWork.SaveChangesAsync(ct);
+            return true;
+        }, cancellationToken);
         await _realtimeSessionRevoker.DisconnectOtherSessionsAsync(userId, currentSessionFamilyId, cancellationToken);
     }
 

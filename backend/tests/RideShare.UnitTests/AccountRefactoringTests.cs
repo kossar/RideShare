@@ -164,8 +164,8 @@ public class AccountRefactoringTests
     {
         var fixedNow = new DateTimeOffset(2026, 6, 1, 9, 0, 0, TimeSpan.Zero);
         var timeProvider = new FixedTimeProvider(fixedNow);
-        var uow = new RecordingUnitOfWork();
-        var realtime = new RecordingRealtimeRevoker();
+        var uow = new RecordingUnitOfWork { TrackTransactionEvents = true };
+        var realtime = new RecordingRealtimeRevoker(uow.EventLog);
         var logger = new RecordingLogger<SessionRevocationService>();
         var service = new SessionRevocationService(uow, realtime, timeProvider, logger);
         var userId = Guid.NewGuid();
@@ -175,20 +175,82 @@ public class AccountRefactoringTests
         uow.RefreshTokenRepo.RevokedFamilies.Should().ContainSingle().Which.Should().Be((familyId, userId, fixedNow.UtcDateTime));
         uow.DeviceRepo.SoftDeletedFamilies.Should().ContainSingle().Which.Should().Be((userId, familyId, fixedNow.UtcDateTime));
         realtime.DisconnectedSessions.Should().ContainSingle().Which.Should().Be((userId, familyId));
+        uow.CommittedCount.Should().Be(1);
+        uow.RolledBackCount.Should().Be(0);
+        uow.EventLog.Should().Equal(
+            "tx:begin",
+            "tokens:revoke-family",
+            "devices:soft-delete-family",
+            "uow:save-changes",
+            "tx:commit",
+            "realtime:disconnect-session");
 
+        uow.EventLog.Clear();
         await service.RevokeOtherSessionsAsync(userId, familyId);
         uow.RefreshTokenRepo.RevokedOtherFamilies.Should().ContainSingle().Which.Should().Be((userId, familyId, fixedNow.UtcDateTime));
         uow.DeviceRepo.SoftDeletedOtherFamilies.Should().ContainSingle().Which.Should().Be((userId, familyId, fixedNow.UtcDateTime));
         realtime.DisconnectedOtherSessions.Should().ContainSingle().Which.Should().Be((userId, familyId));
+        uow.CommittedCount.Should().Be(2);
+        uow.RolledBackCount.Should().Be(0);
+        uow.EventLog.Should().Equal(
+            "tx:begin",
+            "tokens:revoke-other-families",
+            "devices:soft-delete-other-families",
+            "uow:save-changes",
+            "tx:commit",
+            "realtime:disconnect-other-sessions");
 
+        uow.EventLog.Clear();
         await service.RevokeAllUserSessionsAsync(userId);
         uow.RefreshTokenRepo.RevokedAllUsers.Should().ContainSingle().Which.Should().Be((userId, fixedNow.UtcDateTime));
         uow.DeviceRepo.SoftDeletedAllUsers.Should().ContainSingle().Which.Should().Be((userId, fixedNow.UtcDateTime));
         realtime.DisconnectedUsers.Should().ContainSingle().Which.Should().Be(userId);
+        uow.CommittedCount.Should().Be(3);
+        uow.RolledBackCount.Should().Be(0);
+        uow.EventLog.Should().Equal(
+            "tx:begin",
+            "tokens:revoke-all",
+            "devices:soft-delete-all",
+            "uow:save-changes",
+            "tx:commit",
+            "realtime:disconnect-user");
 
         realtime.ThrowOnDisconnectUser = true;
         await service.DisconnectUserSafelyAsync(userId);
         logger.WarningMessages.Should().ContainSingle(m => m.Contains(userId.ToString()));
+    }
+
+    [Fact]
+    public async Task SessionRevocationService_RollsBackTransactionAndSkipsRealtimeDisconnect_WhenDeviceSoftDeleteFails()
+    {
+        var fixedNow = new DateTimeOffset(2026, 6, 1, 9, 0, 0, TimeSpan.Zero);
+        var timeProvider = new FixedTimeProvider(fixedNow);
+        var uow = new RecordingUnitOfWork { TrackTransactionEvents = true };
+        uow.DeviceRepo.ThrowOnSoftDelete = true;
+        var realtime = new RecordingRealtimeRevoker(uow.EventLog);
+        var service = new SessionRevocationService(uow, realtime, timeProvider);
+        var userId = Guid.NewGuid();
+        var familyId = Guid.NewGuid();
+
+        await FluentActions.Invoking(() => service.RevokeSessionFamilyAsync(userId, familyId))
+            .Should().ThrowAsync<InvalidOperationException>();
+        uow.EventLog.Should().Equal("tx:begin", "tokens:revoke-family", "devices:soft-delete-family", "tx:rollback");
+
+        uow.EventLog.Clear();
+        await FluentActions.Invoking(() => service.RevokeOtherSessionsAsync(userId, familyId))
+            .Should().ThrowAsync<InvalidOperationException>();
+        uow.EventLog.Should().Equal("tx:begin", "tokens:revoke-other-families", "devices:soft-delete-other-families", "tx:rollback");
+
+        uow.EventLog.Clear();
+        await FluentActions.Invoking(() => service.RevokeAllUserSessionsAsync(userId))
+            .Should().ThrowAsync<InvalidOperationException>();
+        uow.EventLog.Should().Equal("tx:begin", "tokens:revoke-all", "devices:soft-delete-all", "tx:rollback");
+
+        uow.CommittedCount.Should().Be(0);
+        uow.RolledBackCount.Should().Be(3);
+        realtime.DisconnectedSessions.Should().BeEmpty();
+        realtime.DisconnectedOtherSessions.Should().BeEmpty();
+        realtime.DisconnectedUsers.Should().BeEmpty();
     }
 
     [Fact]
@@ -684,7 +746,7 @@ public class AccountRefactoringTests
             Task.FromResult(ServiceResult.Ok(new AdminUserModel { Id = targetUserId, IsAdmin = false }));
     }
 
-    private sealed class RecordingRealtimeRevoker : IRealtimeSessionRevoker
+    private sealed class RecordingRealtimeRevoker(List<string>? eventLog = null) : IRealtimeSessionRevoker
     {
         public bool ThrowOnDisconnectUser { get; set; }
         public List<Guid> DisconnectedUsers { get; } = [];
@@ -693,6 +755,7 @@ public class AccountRefactoringTests
 
         public Task DisconnectUserAsync(Guid userId, CancellationToken cancellationToken = default)
         {
+            eventLog?.Add("realtime:disconnect-user");
             DisconnectedUsers.Add(userId);
             if (ThrowOnDisconnectUser)
             {
@@ -703,12 +766,14 @@ public class AccountRefactoringTests
 
         public Task DisconnectSessionAsync(Guid userId, Guid sessionFamilyId, CancellationToken cancellationToken = default)
         {
+            eventLog?.Add("realtime:disconnect-session");
             DisconnectedSessions.Add((userId, sessionFamilyId));
             return Task.CompletedTask;
         }
 
         public Task DisconnectOtherSessionsAsync(Guid userId, Guid currentSessionFamilyId, CancellationToken cancellationToken = default)
         {
+            eventLog?.Add("realtime:disconnect-other-sessions");
             DisconnectedOtherSessions.Add((userId, currentSessionFamilyId));
             return Task.CompletedTask;
         }
@@ -765,16 +830,20 @@ public class AccountRefactoringTests
     private sealed class RecordingUnitOfWork : IUnitOfWork
     {
         public List<string> EventLog { get; } = [];
+        public bool TrackTransactionEvents { get; set; }
+
         public RecordingUnitOfWork()
         {
+            RefreshTokenRepo = new RecordingRefreshTokenRepository(() => TrackTransactionEvents ? EventLog : null);
+            DeviceRepo = new RecordingDeviceRepository(() => TrackTransactionEvents ? EventLog : null);
             TransportRepo = new StubTransportRepository(EventLog);
             UserRepo = new StubUserRepository(EventLog);
         }
 
         public int CommittedCount { get; private set; }
         public int RolledBackCount { get; private set; }
-        public RecordingRefreshTokenRepository RefreshTokenRepo { get; } = new();
-        public RecordingDeviceRepository DeviceRepo { get; } = new();
+        public RecordingRefreshTokenRepository RefreshTokenRepo { get; }
+        public RecordingDeviceRepository DeviceRepo { get; }
         public RecordingTripShareRepository TripShareRepo { get; } = new();
         public StubTransportNeedRepository NeedRepo { get; } = new();
         public StubTransportOfferRepository OfferRepo { get; } = new();
@@ -802,13 +871,45 @@ public class AccountRefactoringTests
         public Schedule AddSchedule(Schedule schedule) => throw new NotSupportedException();
         public void Detach(object entity) { }
         public void ClearChangeTracker() { }
-        public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) => Task.FromResult(1);
+
+        public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+        {
+            if (TrackTransactionEvents)
+            {
+                EventLog.Add("uow:save-changes");
+            }
+
+            return Task.FromResult(1);
+        }
 
         public async Task<T> ExecuteInTransactionAsync<T>(Func<CancellationToken, Task<T>> action, CancellationToken cancellationToken = default)
         {
-            var result = await action(cancellationToken);
-            CommittedCount++;
-            return result;
+            if (TrackTransactionEvents)
+            {
+                EventLog.Add("tx:begin");
+            }
+
+            try
+            {
+                var result = await action(cancellationToken);
+                CommittedCount++;
+                if (TrackTransactionEvents)
+                {
+                    EventLog.Add("tx:commit");
+                }
+
+                return result;
+            }
+            catch
+            {
+                RolledBackCount++;
+                if (TrackTransactionEvents)
+                {
+                    EventLog.Add("tx:rollback");
+                }
+
+                throw;
+            }
         }
 
         public async Task<ServiceResult> ExecuteInTransactionAsync(Func<CancellationToken, Task<ServiceResult>> action, CancellationToken cancellationToken = default)
@@ -828,7 +929,7 @@ public class AccountRefactoringTests
         }
     }
 
-    private sealed class RecordingRefreshTokenRepository : IRefreshTokenRepository
+    private sealed class RecordingRefreshTokenRepository(Func<List<string>?>? getEventLog = null) : IRefreshTokenRepository
     {
         public List<(Guid FamilyId, Guid UserId, DateTime UtcNow)> RevokedFamilies { get; } = [];
         public List<(Guid UserId, Guid CurrentFamilyId, DateTime UtcNow)> RevokedOtherFamilies { get; } = [];
@@ -844,43 +945,65 @@ public class AccountRefactoringTests
 
         public Task<int> RevokeFamilyAsync(Guid familyId, Guid userId, DateTime revokedAtUtc, CancellationToken cancellationToken = default)
         {
+            getEventLog?.Invoke()?.Add("tokens:revoke-family");
             RevokedFamilies.Add((familyId, userId, revokedAtUtc));
             return Task.FromResult(1);
         }
 
         public Task<int> RevokeOtherFamiliesAsync(Guid userId, Guid currentFamilyId, DateTime revokedAtUtc, CancellationToken cancellationToken = default)
         {
+            getEventLog?.Invoke()?.Add("tokens:revoke-other-families");
             RevokedOtherFamilies.Add((userId, currentFamilyId, revokedAtUtc));
             return Task.FromResult(1);
         }
 
         public Task<int> RevokeAllForUserAsync(Guid userId, DateTime revokedAtUtc, CancellationToken cancellationToken = default)
         {
+            getEventLog?.Invoke()?.Add("tokens:revoke-all");
             RevokedAllUsers.Add((userId, revokedAtUtc));
             return Task.FromResult(1);
         }
     }
 
-    private sealed class RecordingDeviceRepository : IUserDeviceRepository
+    private sealed class RecordingDeviceRepository(Func<List<string>?>? getEventLog = null) : IUserDeviceRepository
     {
+        public bool ThrowOnSoftDelete { get; set; }
         public List<(Guid UserId, DateTime UtcNow)> SoftDeletedAllUsers { get; } = [];
         public List<(Guid UserId, Guid FamilyId, DateTime UtcNow)> SoftDeletedFamilies { get; } = [];
         public List<(Guid UserId, Guid CurrentFamilyId, DateTime UtcNow)> SoftDeletedOtherFamilies { get; } = [];
 
         public Task<int> SoftDeleteByUserIdAsync(Guid userId, DateTime deletedAtUtc, CancellationToken cancellationToken = default)
         {
+            getEventLog?.Invoke()?.Add("devices:soft-delete-all");
+            if (ThrowOnSoftDelete)
+            {
+                throw new InvalidOperationException("Simulated device soft-delete failure.");
+            }
+
             SoftDeletedAllUsers.Add((userId, deletedAtUtc));
             return Task.FromResult(1);
         }
 
         public Task<int> SoftDeleteBySessionFamilyAsync(Guid userId, Guid sessionFamilyId, DateTime deletedAtUtc, CancellationToken cancellationToken = default)
         {
+            getEventLog?.Invoke()?.Add("devices:soft-delete-family");
+            if (ThrowOnSoftDelete)
+            {
+                throw new InvalidOperationException("Simulated device soft-delete failure.");
+            }
+
             SoftDeletedFamilies.Add((userId, sessionFamilyId, deletedAtUtc));
             return Task.FromResult(1);
         }
 
         public Task<int> SoftDeleteOtherSessionFamiliesAsync(Guid userId, Guid currentSessionFamilyId, DateTime deletedAtUtc, CancellationToken cancellationToken = default)
         {
+            getEventLog?.Invoke()?.Add("devices:soft-delete-other-families");
+            if (ThrowOnSoftDelete)
+            {
+                throw new InvalidOperationException("Simulated device soft-delete failure.");
+            }
+
             SoftDeletedOtherFamilies.Add((userId, currentSessionFamilyId, deletedAtUtc));
             return Task.FromResult(1);
         }
