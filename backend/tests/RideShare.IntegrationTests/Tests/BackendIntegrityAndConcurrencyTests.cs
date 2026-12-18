@@ -4753,4 +4753,269 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
             }
         }
     }
+
+    [Fact]
+    public async Task ModerationService_LockUserAsync_SerializesAgainstConcurrentInstantBookAndAdCreation()
+    {
+        async Task<(Guid UserId, HttpClient Client)> RegisterConfirmedUserAsync(string prefix)
+        {
+            var email = $"{prefix}_{Guid.NewGuid():N}@test.com";
+            var client = _factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+            var resp = await client.PostAsJsonAsync("api/v1/Account/Register", new Register
+            {
+                Email = email,
+                Password = "Password1!",
+                PasswordConfirmation = "Password1!",
+                FirstName = "Race",
+                LastName = "User"
+            });
+            resp.StatusCode.Should().Be(HttpStatusCode.OK);
+            await _factory.ConfirmUserEmailAsync(email);
+            var jwt = (await resp.Content.ReadFromJsonAsync<JwtResponse>())!;
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", jwt.Token);
+            return (jwt.UserId, client);
+        }
+
+        async Task<TransportOfferModel> CreateInstantBookOfferAsync(HttpClient driverClient)
+        {
+            var resp = await driverClient.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+            {
+                StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+                DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1" },
+                Vehicle = new CreateUpdateVehicleModel { Make = "Toyota", Model = "Corolla", Number = "111AAA" },
+                AvailableSeatCount = 3,
+                Price = 15m,
+                AcceptedPaymentMethods = ["Cash"],
+                IsAd = true,
+                InstantBookEnabled = true,
+                StartAt = DateTime.UtcNow.AddDays(5)
+            });
+            resp.StatusCode.Should().Be(HttpStatusCode.Created);
+            return (await resp.Content.ReadFromJsonAsync<TransportOfferModel>())!;
+        }
+
+        async Task<(int ActiveMatches, int ActiveFutureOffers, int ActiveFutureNeeds)> CountRemainingActiveAsync(Guid userId)
+        {
+            using var scope = _factory.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var now = DateTime.UtcNow;
+
+            var activeMatches = await db.Transports
+                .AsNoTracking()
+                .CountAsync(t =>
+                    !t.IsDeleted
+                    && (t.Status == ETransportStatus.Submitted || t.Status == ETransportStatus.Accepted)
+                    && (t.UserId == userId
+                        || (t.TransportNeed != null && t.TransportNeed.UserId == userId)
+                        || (t.TransportOffer != null && t.TransportOffer.UserId == userId)));
+
+            var activeFutureOffers = await db.TransportOffer
+                .AsNoTracking()
+                .CountAsync(o => !o.IsDeleted && o.IsAd && o.UserId == userId && o.StartAt > now);
+
+            var activeFutureNeeds = await db.TransportNeed
+                .AsNoTracking()
+                .CountAsync(n => !n.IsDeleted && n.IsAd && n.UserId == userId && n.StartAt > now);
+
+            return (activeMatches, activeFutureOffers, activeFutureNeeds);
+        }
+
+        var (adminId, _) = await RegisterConfirmedUserAsync("lock_race_admin");
+        var (_, driverClient) = await RegisterConfirmedUserAsync("lock_race_driver");
+        var instantBookOffer = await CreateInstantBookOfferAsync(driverClient);
+
+        // 1. Concurrent Instant-Book RequestForOfferAsync + offer/need creation vs LockUserAsync
+        {
+            var (targetUserId, _) = await RegisterConfirmedUserAsync("lock_race_target");
+
+            Task<ServiceResult<TransportMatchModel>> RunInstantBookAsync() => Task.Run(async () =>
+            {
+                using var scope = _factory.Services.CreateScope();
+                var matching = scope.ServiceProvider.GetRequiredService<IRideMatchingService>();
+                return await matching.RequestForOfferAsync(
+                    instantBookOffer.Id,
+                    new RequestForOfferRequest { PersonCount = 1, Price = 15m },
+                    targetUserId);
+            });
+
+            Task<ServiceResult<TransportOfferModel>> RunCreateOfferAsync() => Task.Run(async () =>
+            {
+                using var scope = _factory.Services.CreateScope();
+                var offers = scope.ServiceProvider.GetRequiredService<ITransportOfferService>();
+                return await offers.CreateResultAsync(
+                    new CreateUpdateTransportOfferModel
+                    {
+                        StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 2" },
+                        DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Pärnu", Address = "Rüütli 2" },
+                        Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Fabia", Number = "222BBB" },
+                        AvailableSeatCount = 2,
+                        Price = 12m,
+                        AcceptedPaymentMethods = ["Cash"],
+                        IsAd = true,
+                        StartAt = DateTime.UtcNow.AddDays(6)
+                    },
+                    targetUserId);
+            });
+
+            Task<ServiceResult<TransportNeedModel>> RunCreateNeedAsync() => Task.Run(async () =>
+            {
+                using var scope = _factory.Services.CreateScope();
+                var needs = scope.ServiceProvider.GetRequiredService<ITransportNeedService>();
+                return await needs.CreateResultAsync(
+                    new CreateUpdateTransportNeedModel
+                    {
+                        StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Riia 3" },
+                        DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Narva", Address = "Pushkini 3" },
+                        PersonCount = 1,
+                        Price = 10m,
+                        IsAd = true,
+                        StartAt = DateTime.UtcNow.AddDays(7)
+                    },
+                    targetUserId);
+            });
+
+            Task<ServiceResult<AdminUserModel>> RunLockAsync() => Task.Run(async () =>
+            {
+                using var scope = _factory.Services.CreateScope();
+                var moderation = scope.ServiceProvider.GetRequiredService<IModerationService>();
+                return await moderation.LockUserAsync(targetUserId, adminId);
+            });
+
+            ServiceResult<AdminUserModel> lockResult;
+            if (IsPostgres())
+            {
+                var instantBookTask = RunInstantBookAsync();
+                var createOfferTask = RunCreateOfferAsync();
+                var createNeedTask = RunCreateNeedAsync();
+                var lockTask = RunLockAsync();
+                await Task.WhenAll(instantBookTask, createOfferTask, createNeedTask, lockTask);
+                lockResult = await lockTask;
+            }
+            else
+            {
+                lockResult = await RunLockAsync();
+                (await RunInstantBookAsync()).Outcome.Should().Be(ServiceOutcome.Unauthorized);
+                (await RunCreateOfferAsync()).Outcome.Should().Be(ServiceOutcome.Unauthorized);
+                (await RunCreateNeedAsync()).Outcome.Should().Be(ServiceOutcome.Unauthorized);
+            }
+
+            lockResult.IsSuccess.Should().BeTrue();
+            var remaining = await CountRemainingActiveAsync(targetUserId);
+            remaining.ActiveMatches.Should().Be(0, "LockUserAsync must not leave any uncancelled Submitted or Accepted match");
+            remaining.ActiveFutureOffers.Should().Be(0, "LockUserAsync must not leave any active future ride offer");
+            remaining.ActiveFutureNeeds.Should().Be(0, "LockUserAsync must not leave any active future ride need");
+        }
+
+        // 2. Deterministic PostgreSQL FOR UPDATE serialization checks:
+        //    Prove in-flight RequestForOfferAsync (Instant-Book), CreateResultAsync (offer & need)
+        //    each block on User FOR UPDATE and fail with Unauthorized once lockout commits.
+        if (IsPostgres())
+        {
+            // 2a. Instant-Book RequestForOfferAsync blocks on User FOR UPDATE
+            {
+                var (targetUserId, _) = await RegisterConfirmedUserAsync("pg_lock_ib");
+                using var scope1 = _factory.Services.CreateScope();
+                using var scope2 = _factory.Services.CreateScope();
+                var db1 = scope1.ServiceProvider.GetRequiredService<AppDbContext>();
+                var matching2 = scope2.ServiceProvider.GetRequiredService<IRideMatchingService>();
+
+                await using var tx1 = await db1.Database.BeginTransactionAsync();
+                await db1.Database.ExecuteSqlInterpolatedAsync(
+                    $"SELECT 1 FROM \"User\" WHERE \"Id\" = {targetUserId} FOR UPDATE");
+
+                var blockedRequestTask = Task.Run(() => matching2.RequestForOfferAsync(
+                    instantBookOffer.Id,
+                    new RequestForOfferRequest { PersonCount = 1, Price = 15m },
+                    targetUserId));
+                await WaitForPostgresLockWaiterAsync(db1, blockedRequestTask);
+
+                await db1.Users
+                    .Where(u => u.Id == targetUserId)
+                    .ExecuteUpdateAsync(s => s
+                        .SetProperty(u => u.LockoutEnabled, true)
+                        .SetProperty(u => u.LockoutEnd, DateTimeOffset.MaxValue));
+                await tx1.CommitAsync();
+
+                var reqResult = await blockedRequestTask;
+                reqResult.Outcome.Should().Be(ServiceOutcome.Unauthorized);
+                (await CountRemainingActiveAsync(targetUserId)).ActiveMatches.Should().Be(0);
+            }
+
+            // 2b. TransportOfferService.CreateResultAsync blocks on User FOR UPDATE
+            {
+                var (targetUserId, _) = await RegisterConfirmedUserAsync("pg_lock_offer");
+                using var scope1 = _factory.Services.CreateScope();
+                using var scope2 = _factory.Services.CreateScope();
+                var db1 = scope1.ServiceProvider.GetRequiredService<AppDbContext>();
+                var offerService2 = scope2.ServiceProvider.GetRequiredService<ITransportOfferService>();
+
+                await using var tx1 = await db1.Database.BeginTransactionAsync();
+                await db1.Database.ExecuteSqlInterpolatedAsync(
+                    $"SELECT 1 FROM \"User\" WHERE \"Id\" = {targetUserId} FOR UPDATE");
+
+                var blockedCreateTask = Task.Run(() => offerService2.CreateResultAsync(
+                    new CreateUpdateTransportOfferModel
+                    {
+                        StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 5" },
+                        DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 5" },
+                        Vehicle = new CreateUpdateVehicleModel { Make = "VW", Model = "Golf", Number = "333CCC" },
+                        AvailableSeatCount = 2,
+                        Price = 14m,
+                        AcceptedPaymentMethods = ["Cash"],
+                        IsAd = true,
+                        StartAt = DateTime.UtcNow.AddDays(6)
+                    },
+                    targetUserId));
+                await WaitForPostgresLockWaiterAsync(db1, blockedCreateTask);
+
+                await db1.Users
+                    .Where(u => u.Id == targetUserId)
+                    .ExecuteUpdateAsync(s => s
+                        .SetProperty(u => u.LockoutEnabled, true)
+                        .SetProperty(u => u.LockoutEnd, DateTimeOffset.MaxValue));
+                await tx1.CommitAsync();
+
+                var createResult = await blockedCreateTask;
+                createResult.Outcome.Should().Be(ServiceOutcome.Unauthorized);
+                (await CountRemainingActiveAsync(targetUserId)).ActiveFutureOffers.Should().Be(0);
+            }
+
+            // 2c. TransportNeedService.CreateResultAsync blocks on User FOR UPDATE
+            {
+                var (targetUserId, _) = await RegisterConfirmedUserAsync("pg_lock_need");
+                using var scope1 = _factory.Services.CreateScope();
+                using var scope2 = _factory.Services.CreateScope();
+                var db1 = scope1.ServiceProvider.GetRequiredService<AppDbContext>();
+                var needService2 = scope2.ServiceProvider.GetRequiredService<ITransportNeedService>();
+
+                await using var tx1 = await db1.Database.BeginTransactionAsync();
+                await db1.Database.ExecuteSqlInterpolatedAsync(
+                    $"SELECT 1 FROM \"User\" WHERE \"Id\" = {targetUserId} FOR UPDATE");
+
+                var blockedCreateTask = Task.Run(() => needService2.CreateResultAsync(
+                    new CreateUpdateTransportNeedModel
+                    {
+                        StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 6" },
+                        DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Pärnu", Address = "Rüütli 6" },
+                        PersonCount = 1,
+                        Price = 10m,
+                        IsAd = true,
+                        StartAt = DateTime.UtcNow.AddDays(6)
+                    },
+                    targetUserId));
+                await WaitForPostgresLockWaiterAsync(db1, blockedCreateTask);
+
+                await db1.Users
+                    .Where(u => u.Id == targetUserId)
+                    .ExecuteUpdateAsync(s => s
+                        .SetProperty(u => u.LockoutEnabled, true)
+                        .SetProperty(u => u.LockoutEnd, DateTimeOffset.MaxValue));
+                await tx1.CommitAsync();
+
+                var createResult = await blockedCreateTask;
+                createResult.Outcome.Should().Be(ServiceOutcome.Unauthorized);
+                (await CountRemainingActiveAsync(targetUserId)).ActiveFutureNeeds.Should().Be(0);
+            }
+        }
+    }
 }

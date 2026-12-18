@@ -249,7 +249,7 @@ public class AccountRefactoringTests
         var okResult = await moderationOk.LockUserAsync(targetId, adminId);
 
         okResult.Outcome.Should().Be(ServiceOutcome.Success);
-        uowOk.CommittedCount.Should().Be(1);
+        uowOk.CommittedCount.Should().Be(2);
         uowOk.RolledBackCount.Should().Be(0);
         uowOk.RefreshTokenRepo.RevokedAllUsers.Should().ContainSingle().Which.Should().Be((targetId, fixedNow.UtcDateTime));
         uowOk.DeviceRepo.SoftDeletedAllUsers.Should().ContainSingle().Which.Should().Be((targetId, fixedNow.UtcDateTime));

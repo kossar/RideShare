@@ -1957,7 +1957,7 @@ public class ConcurrencyLockingUnitTests
     }
 
     [Fact]
-    public async Task ModerationService_LockUserAsync_AcquiresListingLocksBeforeUserLockAndGatewayLock()
+    public async Task ModerationService_LockUserAsync_CommitsUserLockAndRevocationInFirstTx_ThenCancelsAdsAndMatchesInSecondTx()
     {
         var adminId = Guid.NewGuid();
         var targetUserId = Guid.NewGuid();
@@ -1997,7 +1997,8 @@ public class ConcurrencyLockingUnitTests
             UserRepo =
             {
                 OnLockUsers = ids => events.Add($"lock-users:{string.Join(",", ids)}")
-            }
+            },
+            OnSaveChanges = () => events.Add("save-changes")
         };
 
         var timeProvider = new FixedTimeProvider(now);
@@ -2018,16 +2019,246 @@ public class ConcurrencyLockingUnitTests
 
         result.Outcome.Should().Be(ServiceOutcome.Success);
         result.Data!.IsLockedOut.Should().BeTrue();
-        uow.TransactionCount.Should().Be(1);
-        uow.SaveChangesCount.Should().Be(1);
+        uow.TransactionCount.Should().Be(2);
+        uow.SaveChangesCount.Should().Be(2);
         events.Should().Equal(
             "get-admin-user",
-            $"lock-offer:{offer.Id}",
-            $"lock-need:{need.Id}",
             $"lock-users:{targetUserId}",
             "gateway-lock-user",
             "revoke-sessions",
+            "save-changes",
+            $"lock-offer:{offer.Id}",
+            $"lock-need:{need.Id}",
+            "save-changes",
             "disconnect-user");
+    }
+
+    [Fact]
+    public async Task CreationAndMatchingServices_RejectInactiveActingUser_AfterAcquiringUserRowLock()
+    {
+        var now = new DateTime(2026, 12, 16, 12, 0, 0, DateTimeKind.Utc);
+        var timeProvider = new FixedTimeProvider(now);
+        var actingUserId = Guid.NewGuid();
+        var otherUserId = Guid.NewGuid();
+        var startLocation = new Location
+        {
+            Id = Guid.NewGuid(),
+            UserId = actingUserId,
+            Country = "Estonia",
+            City = "Tallinn",
+            Address = "Viru 1"
+        };
+        var destLocation = new Location
+        {
+            Id = Guid.NewGuid(),
+            UserId = actingUserId,
+            Country = "Estonia",
+            City = "Tartu",
+            Address = "Raekoja 1"
+        };
+        var vehicle = new Vehicle
+        {
+            Id = Guid.NewGuid(),
+            UserId = actingUserId,
+            Make = "Skoda",
+            Model = "Octavia",
+            Number = "123ABC"
+        };
+
+        // 1. RideMatchingService.RequestForOfferAsync rejects acting user suspended before User row lock
+        {
+            var offer = new TransportOffer
+            {
+                Id = Guid.NewGuid(),
+                UserId = otherUserId,
+                StartLocationId = startLocation.Id,
+                DestinationLocationId = destLocation.Id,
+                VehicleId = vehicle.Id,
+                AvailableSeatCount = 3,
+                Price = 15m,
+                IsAd = true,
+                StartAt = now.AddDays(2)
+            };
+            var actingUserLockedOut = false;
+            var uow = new LockingTestUnitOfWork
+            {
+                OfferRepo = { Offer = offer },
+                UserRepo =
+                {
+                    OnLockUsers = _ => actingUserLockedOut = true,
+                    IsActiveHandler = id => id != actingUserId || !actingUserLockedOut
+                }
+            };
+            var service = new RideMatchingService(uow, new NoOpNotificationService(), timeProvider: timeProvider);
+            var result = await service.RequestForOfferAsync(
+                offer.Id,
+                new RequestForOfferRequest { PersonCount = 1 },
+                actingUserId);
+
+            result.Outcome.Should().Be(ServiceOutcome.Unauthorized);
+            uow.SaveChangesCount.Should().Be(0);
+        }
+
+        // 2. RideMatchingService.OfferForNeedAsync rejects acting user suspended before User row lock
+        {
+            var need = new TransportNeed
+            {
+                Id = Guid.NewGuid(),
+                UserId = otherUserId,
+                StartLocationId = startLocation.Id,
+                DestinationLocationId = destLocation.Id,
+                PersonCount = 1,
+                Price = 15m,
+                IsAd = true,
+                StartAt = now.AddDays(2)
+            };
+            var actingUserLockedOut = false;
+            var uow = new LockingTestUnitOfWork
+            {
+                NeedRepo = { Need = need },
+                VehicleRepo = { Vehicle = vehicle },
+                UserRepo =
+                {
+                    OnLockUsers = _ => actingUserLockedOut = true,
+                    IsActiveHandler = id => id != actingUserId || !actingUserLockedOut
+                }
+            };
+            var service = new RideMatchingService(uow, new NoOpNotificationService(), timeProvider: timeProvider);
+            var result = await service.OfferForNeedAsync(
+                need.Id,
+                new OfferForNeedRequest
+                {
+                    VehicleId = vehicle.Id,
+                    AvailableSeatCount = 2,
+                    Price = 15m
+                },
+                actingUserId);
+
+            result.Outcome.Should().Be(ServiceOutcome.Unauthorized);
+            uow.SaveChangesCount.Should().Be(0);
+        }
+
+        // 3. TransportOfferService.CreateResultAsync locks User and rejects inactive acting user
+        {
+            var lockedIds = new List<Guid>();
+            var actingUserLockedOut = false;
+            var uow = new LockingTestUnitOfWork
+            {
+                LocationRepo = { Locations = { [startLocation.Id] = startLocation, [destLocation.Id] = destLocation } },
+                VehicleRepo = { Vehicle = vehicle },
+                UserRepo =
+                {
+                    OnLockUsers = ids =>
+                    {
+                        lockedIds.AddRange(ids);
+                        actingUserLockedOut = true;
+                    },
+                    IsActiveHandler = id => id != actingUserId || !actingUserLockedOut
+                }
+            };
+            var service = new TransportOfferService(
+                uow,
+                new NoOpSavedAlertService(),
+                new MatchLifecycleService(uow, new NoOpNotificationService(), timeProvider: timeProvider),
+                NullLogger<TransportOfferService>.Instance,
+                timeProvider: timeProvider);
+            var result = await service.CreateResultAsync(
+                new CreateUpdateTransportOfferModel
+                {
+                    StartLocationId = startLocation.Id,
+                    DestinationLocationId = destLocation.Id,
+                    VehicleId = vehicle.Id,
+                    AvailableSeatCount = 3,
+                    Price = 15m,
+                    IsAd = true,
+                    StartAt = now.AddDays(2)
+                },
+                actingUserId);
+
+            result.Outcome.Should().Be(ServiceOutcome.Unauthorized);
+            lockedIds.Should().Equal(actingUserId);
+            uow.SaveChangesCount.Should().Be(0);
+        }
+
+        // 4. TransportOfferService.JoinWaitlistAsync rejects inactive acting user after User lock
+        {
+            var offer = new TransportOffer
+            {
+                Id = Guid.NewGuid(),
+                UserId = otherUserId,
+                StartLocationId = startLocation.Id,
+                DestinationLocationId = destLocation.Id,
+                VehicleId = vehicle.Id,
+                AvailableSeatCount = 1,
+                Price = 15m,
+                IsAd = true,
+                StartAt = now.AddDays(2)
+            };
+            var actingUserLockedOut = false;
+            var uow = new LockingTestUnitOfWork
+            {
+                OfferRepo = { Offer = offer },
+                TransportRepo = { AcceptedSeatsForOffer = 1 },
+                UserRepo =
+                {
+                    OnLockUsers = _ => actingUserLockedOut = true,
+                    IsActiveHandler = id => id != actingUserId || !actingUserLockedOut
+                }
+            };
+            var service = new TransportOfferService(
+                uow,
+                new NoOpSavedAlertService(),
+                new MatchLifecycleService(uow, new NoOpNotificationService(), timeProvider: timeProvider),
+                NullLogger<TransportOfferService>.Instance,
+                timeProvider: timeProvider);
+            var result = await service.JoinWaitlistAsync(
+                offer.Id,
+                new JoinOfferWaitlistRequest { RequestedSeats = 1 },
+                actingUserId);
+
+            result.Outcome.Should().Be(ServiceOutcome.Unauthorized);
+            uow.SaveChangesCount.Should().Be(0);
+        }
+
+        // 5. TransportNeedService.CreateResultAsync locks User and rejects inactive acting user
+        {
+            var lockedIds = new List<Guid>();
+            var actingUserLockedOut = false;
+            var uow = new LockingTestUnitOfWork
+            {
+                LocationRepo = { Locations = { [startLocation.Id] = startLocation, [destLocation.Id] = destLocation } },
+                UserRepo =
+                {
+                    OnLockUsers = ids =>
+                    {
+                        lockedIds.AddRange(ids);
+                        actingUserLockedOut = true;
+                    },
+                    IsActiveHandler = id => id != actingUserId || !actingUserLockedOut
+                }
+            };
+            var service = new TransportNeedService(
+                uow,
+                new NoOpSavedAlertService(),
+                new MatchLifecycleService(uow, new NoOpNotificationService(), timeProvider: timeProvider),
+                NullLogger<TransportNeedService>.Instance,
+                timeProvider: timeProvider);
+            var result = await service.CreateResultAsync(
+                new CreateUpdateTransportNeedModel
+                {
+                    StartLocationId = startLocation.Id,
+                    DestinationLocationId = destLocation.Id,
+                    PersonCount = 1,
+                    Price = 15m,
+                    IsAd = true,
+                    StartAt = now.AddDays(2)
+                },
+                actingUserId);
+
+            result.Outcome.Should().Be(ServiceOutcome.Unauthorized);
+            lockedIds.Should().Equal(actingUserId);
+            uow.SaveChangesCount.Should().Be(0);
+        }
     }
 
     [Fact]
@@ -3203,11 +3434,13 @@ public class ConcurrencyLockingUnitTests
     {
         public bool EmailConfirmed { get; set; } = true;
         public Action<IReadOnlyCollection<Guid>>? OnLockUsers { get; set; }
+        public Func<Guid, bool>? IsActiveHandler { get; set; }
 
         public Task<PublicUserBasicInfo?> GetPublicProfileInfoAsync(Guid userId, CancellationToken cancellationToken = default) =>
             Task.FromResult<PublicUserBasicInfo?>(new PublicUserBasicInfo(userId, "Pas", DateTime.UtcNow.AddDays(-10), EmailConfirmed));
 
-        public Task<bool> IsActiveAsync(Guid userId, CancellationToken cancellationToken = default) => Task.FromResult(true);
+        public Task<bool> IsActiveAsync(Guid userId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(IsActiveHandler?.Invoke(userId) ?? true);
 
         public Task<bool> IsEmailConfirmedAsync(Guid userId, CancellationToken cancellationToken = default) =>
             Task.FromResult(EmailConfirmed);

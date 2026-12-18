@@ -174,6 +174,18 @@ public class TransportOfferService : ITransportOfferService
                 }
             }
 
+            var userInactiveError = await AdReferenceHelper.LockAndEnsureActingUserActiveAsync<TransportOfferModel>(
+                _unitOfWork,
+                userId,
+                ct);
+            if (userInactiveError != null)
+            {
+                return (
+                    Dto: (TransportOfferModel?)null,
+                    Error: userInactiveError,
+                    MatchOccurrences: (List<AlertMatchOccurrence>?)null);
+            }
+
             var occurrences = OccurrenceHelper.BuildOccurrences(model.StartAt, model.RecurrenceDates);
             Schedule? schedule = null;
             if (occurrences.Count > 1)
@@ -310,6 +322,17 @@ public class TransportOfferService : ITransportOfferService
                 return (
                     Dto: (TransportOfferModel?)null,
                     Error: ServiceResult.BadRequest<TransportOfferModel>("Source listing is missing required route or vehicle details."));
+            }
+
+            var userInactiveError = await AdReferenceHelper.LockAndEnsureActingUserActiveAsync<TransportOfferModel>(
+                _unitOfWork,
+                userId,
+                ct);
+            if (userInactiveError != null)
+            {
+                return (
+                    Dto: (TransportOfferModel?)null,
+                    Error: userInactiveError);
             }
 
             var targetSourceStart = request.ReverseRoute ? source.DestinationLocation : source.StartLocation;
@@ -1331,6 +1354,16 @@ public class TransportOfferService : ITransportOfferService
                 await _unitOfWork.Users.LockUsersForUpdateAsync(
                     RideMatchHelper.GetOrderedParticipantIds(offer.UserId, userId),
                     ct);
+
+                if (!await _unitOfWork.Users.IsActiveAsync(userId, ct))
+                {
+                    return ServiceResult.Unauthorized<OfferWaitlistEntryModel>("Your account is not active.");
+                }
+
+                if (!await _unitOfWork.Users.IsActiveAsync(offer.UserId, ct))
+                {
+                    return ServiceResult.NotFound<OfferWaitlistEntryModel>("Ride offer listing not found.");
+                }
 
                 var postLockBlockFailure = await _userBlockPolicy.EnsureNotBlockedAsync<OfferWaitlistEntryModel>(
                     userId,

@@ -249,6 +249,20 @@ public class RideMatchingService : IRideMatchingService
                         RideMatchHelper.GetOrderedParticipantIds(driverUserId, need.UserId),
                         ct);
 
+                    if (!await _unitOfWork.Users.IsActiveAsync(driverUserId, ct))
+                    {
+                        return (
+                            Failure: ServiceResult.Unauthorized<TransportMatchModel>("Your account is not active."),
+                            CommitInfo: (SubmissionCommitInfo?)null);
+                    }
+
+                    if (!await _unitOfWork.Users.IsActiveAsync(need.UserId, ct))
+                    {
+                        return (
+                            Failure: ServiceResult.NotFound<TransportMatchModel>("Ride need listing not found."),
+                            CommitInfo: (SubmissionCommitInfo?)null);
+                    }
+
                     var postLockLinkedBlockFailure = await _userBlockPolicy.EnsureNotBlockedAsync<TransportMatchModel>(
                         driverUserId,
                         need.UserId,
@@ -343,6 +357,20 @@ public class RideMatchingService : IRideMatchingService
                 await _unitOfWork.Users.LockUsersForUpdateAsync(
                     RideMatchHelper.GetOrderedParticipantIds(driverUserId, need.UserId),
                     ct);
+
+                if (!await _unitOfWork.Users.IsActiveAsync(driverUserId, ct))
+                {
+                    return (
+                        Failure: ServiceResult.Unauthorized<TransportMatchModel>("Your account is not active."),
+                        CommitInfo: (SubmissionCommitInfo?)null);
+                }
+
+                if (!await _unitOfWork.Users.IsActiveAsync(need.UserId, ct))
+                {
+                    return (
+                        Failure: ServiceResult.NotFound<TransportMatchModel>("Ride need listing not found."),
+                        CommitInfo: (SubmissionCommitInfo?)null);
+                }
 
                 var postLockBlockFailure = await _userBlockPolicy.EnsureNotBlockedAsync<TransportMatchModel>(
                     driverUserId,
@@ -537,6 +565,20 @@ public class RideMatchingService : IRideMatchingService
                 await _unitOfWork.Users.LockUsersForUpdateAsync(
                     RideMatchHelper.GetOrderedParticipantIds(offer.UserId, passengerUserId),
                     ct);
+
+                if (!await _unitOfWork.Users.IsActiveAsync(passengerUserId, ct))
+                {
+                    return (
+                        Failure: ServiceResult.Unauthorized<TransportMatchModel>("Your account is not active."),
+                        CommitInfo: (SubmissionCommitInfo?)null);
+                }
+
+                if (!await _unitOfWork.Users.IsActiveAsync(offer.UserId, ct))
+                {
+                    return (
+                        Failure: ServiceResult.NotFound<TransportMatchModel>("Ride offer listing not found."),
+                        CommitInfo: (SubmissionCommitInfo?)null);
+                }
 
                 var postLockBlockFailure = await _userBlockPolicy.EnsureNotBlockedAsync<TransportMatchModel>(
                     passengerUserId,
