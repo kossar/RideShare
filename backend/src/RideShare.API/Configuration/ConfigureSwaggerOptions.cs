@@ -74,6 +74,7 @@ public partial class ConfigureSwaggerOptions : IConfigureOptions<SwaggerGenOptio
         options.SchemaFilter<RequiredPropertiesSchemaFilter>();
         options.ParameterFilter<OpenApiStringEnumFilter>();
         options.OperationFilter<IdempotencyHeaderOperationFilter>();
+        options.OperationFilter<RequiredRequestBodyOperationFilter>();
         options.OperationFilter<ProblemDetailsResponseFilter>();
         options.OperationFilter<BearerSecurityOperationFilter>();
         options.DocumentFilter<SignalREventSchemasDocumentFilter>();

@@ -3220,7 +3220,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
                 "application/json": components["schemas"]["RideShare.Application.DTOs.Identity.CreateUserBlockRequest"];
             };
@@ -3318,7 +3318,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
                 "application/json": components["schemas"]["RideShare.Application.DTOs.Identity.Login"];
             };
@@ -3378,7 +3378,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
                 "application/json": components["schemas"]["RideShare.Application.DTOs.Identity.Register"];
             };
@@ -3423,7 +3423,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
                 "application/json": components["schemas"]["RideShare.Application.DTOs.Identity.RefreshTokenRequest"];
             };
@@ -3651,7 +3651,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
                 "application/json": components["schemas"]["RideShare.Application.DTOs.Identity.UpdateProfileRequest"];
             };
@@ -3765,7 +3765,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
                 "multipart/form-data": {
                     /** Format: binary */
@@ -3882,7 +3882,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
                 "application/json": components["schemas"]["RideShare.Application.DTOs.Identity.ChangePasswordRequest"];
             };
@@ -3951,7 +3951,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
                 "application/json": components["schemas"]["RideShare.Application.DTOs.Identity.ForgotPasswordRequest"];
             };
@@ -3993,7 +3993,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
                 "application/json": components["schemas"]["RideShare.Application.DTOs.Identity.ResetPasswordRequest"];
             };
@@ -4035,7 +4035,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
                 "application/json": components["schemas"]["RideShare.Application.DTOs.Identity.ConfirmEmailRequest"];
             };
@@ -4234,7 +4234,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
                 "application/json": components["schemas"]["RideShare.Application.DTOs.Moderation.ResolveReportRequest"];
             };
@@ -4640,7 +4640,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
                 "application/json": components["schemas"]["RideShare.Application.DTOs.Alert.CreateSavedAlertRequest"];
             };
@@ -4733,7 +4733,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
                 "application/json": components["schemas"]["RideShare.Application.DTOs.Alert.UpdateSavedAlertRequest"];
             };
@@ -4824,7 +4824,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
                 "application/json": components["schemas"]["RideShare.Application.DTOs.Alert.SetSavedAlertActiveRequest"];
             };
@@ -4970,7 +4970,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
                 "application/json": components["schemas"]["RideShare.Application.DTOs.Device.RegisterDeviceRequest"];
             };
@@ -5128,7 +5128,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
                 "application/json": components["schemas"]["RideShare.Application.DTOs.Faq.CreateUpdateFaqRequest"];
             };
@@ -5181,7 +5181,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
                 "application/json": components["schemas"]["RideShare.Application.DTOs.Faq.CreateUpdateFaqRequest"];
             };
@@ -5355,7 +5355,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
                 "application/json": components["schemas"]["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"];
             };
@@ -5448,7 +5448,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
                 "application/json": components["schemas"]["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"];
             };
@@ -5675,7 +5675,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
                 "application/json": components["schemas"]["RideShare.Application.DTOs.Notification.UpdateNotificationPreferencesRequest"];
             };
@@ -5720,7 +5720,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
                 "application/json": components["schemas"]["RideShare.Application.DTOs.Moderation.CreateReportRequest"];
             };
@@ -5792,7 +5792,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
                 "application/json": components["schemas"]["RideShare.Application.DTOs.Review.CreateReviewRequest"];
             };
@@ -5966,7 +5966,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
                 "application/json": components["schemas"]["RideShare.Application.DTOs.TransportNeed.CreateUpdateTransportNeedModel"];
             };
@@ -6119,7 +6119,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
                 "application/json": components["schemas"]["RideShare.Application.DTOs.TransportNeed.UpdateTransportNeedRequest"];
             };
@@ -6244,7 +6244,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
                 "application/json": components["schemas"]["RideShare.Application.DTOs.Ad.CloneTransportAdRequest"];
             };
@@ -6436,7 +6436,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
                 "application/json": components["schemas"]["RideShare.Application.DTOs.TransportOffer.CreateUpdateTransportOfferModel"];
             };
@@ -6589,7 +6589,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
                 "application/json": components["schemas"]["RideShare.Application.DTOs.TransportOffer.UpdateTransportOfferRequest"];
             };
@@ -6714,7 +6714,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
                 "application/json": components["schemas"]["RideShare.Application.DTOs.Ad.CloneTransportAdRequest"];
             };
@@ -6850,7 +6850,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
                 "application/json": components["schemas"]["RideShare.Application.DTOs.Transport.SendChatMessageRequest"];
             };
@@ -6930,7 +6930,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
                 "application/json": components["schemas"]["RideShare.Application.DTOs.TransportOffer.UpdateLiveLocationRequest"];
             };
@@ -7334,7 +7334,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
                 "application/json": components["schemas"]["RideShare.Application.DTOs.Transport.SendChatMessageRequest"];
             };
@@ -7703,7 +7703,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
                 "application/json": components["schemas"]["RideShare.Application.DTOs.Transport.OfferForNeedRequest"];
             };
@@ -7786,7 +7786,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
                 "application/json": components["schemas"]["RideShare.Application.DTOs.Transport.RequestForOfferRequest"];
             };
@@ -7918,7 +7918,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
                 "application/json": components["schemas"]["RideShare.Application.DTOs.Transport.UpdateTransportRequest"];
             };
@@ -8336,7 +8336,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
                 "application/json": components["schemas"]["RideShare.Application.DTOs.Transport.DisputeNoShowRequest"];
             };
@@ -8410,7 +8410,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
                 "application/json": components["schemas"]["RideShare.Application.DTOs.Transport.CheckInTransportRequest"];
             };
@@ -8867,7 +8867,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
                 "application/json": components["schemas"]["RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel"];
             };
@@ -8960,7 +8960,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
                 "application/json": components["schemas"]["RideShare.Application.DTOs.Vehicle.UpdateVehicleRequest"];
             };
