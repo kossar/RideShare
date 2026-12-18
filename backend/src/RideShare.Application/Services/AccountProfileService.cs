@@ -319,21 +319,22 @@ public sealed class AccountProfileService : IAccountProfileService
             category: "avatars",
             cancellationToken);
 
+        var persistedAvatarUrl = stored.PersistedValue;
         var now = _timeProvider.GetUtcNow().UtcDateTime;
         var updateResult = await _identityGateway.UpdateAvatarUrlAsync(
             userId,
-            stored.PublicUrl,
+            persistedAvatarUrl,
             now,
             cancellationToken);
         if (!updateResult.IsSuccess)
         {
-            await DeleteStoredFileSafelyAsync(stored.PublicUrl);
+            await DeleteStoredFileSafelyAsync(persistedAvatarUrl);
             return updateResult.ToFailure<AvatarResponse>();
         }
 
         var previousAvatarUrl = updateResult.Data.PreviousAvatarUrl;
         if (!string.IsNullOrWhiteSpace(previousAvatarUrl)
-            && !string.Equals(previousAvatarUrl, stored.PublicUrl, StringComparison.Ordinal))
+            && !string.Equals(previousAvatarUrl, persistedAvatarUrl, StringComparison.Ordinal))
         {
             await DeleteStoredFileSafelyAsync(previousAvatarUrl);
         }
@@ -432,7 +433,7 @@ public sealed class AccountProfileService : IAccountProfileService
         }
     }
 
-    private static UserProfile MapToUserProfile(
+    private UserProfile MapToUserProfile(
         AccountUserInfo user,
         IReadOnlyList<string> roles,
         double? averageRating,
@@ -448,7 +449,9 @@ public sealed class AccountProfileService : IAccountProfileService
             Email = user.Email,
             PhoneNumber = user.PhoneNumber,
             PreferredLocale = user.PreferredLocale,
-            AvatarUrl = user.AvatarUrl,
+            AvatarUrl = _fileStorageService != null
+                ? _fileStorageService.ResolvePublicUrl(user.AvatarUrl)
+                : user.AvatarUrl,
             Bio = user.Bio,
             Chattiness = TravelerProfileRules.FormatChattiness(user.Chattiness),
             MusicPreference = TravelerProfileRules.FormatMusicPreference(user.MusicPreference),

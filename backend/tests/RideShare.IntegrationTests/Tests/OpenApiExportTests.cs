@@ -223,6 +223,26 @@ public class OpenApiExportTests : IClassFixture<RideShareWebApplicationFactory>
         AssertNullable(schemas, "RideShare.Application.DTOs.Identity.PublicUserProfileModel", "avatarUrl", expectedNullable: true);
         AssertNullable(schemas, "RideShare.Application.DTOs.Ad.TransportAdListModel", "posterAvatarUrl", expectedNullable: true);
         AssertNullable(schemas, "RideShare.Application.DTOs.Identity.AvatarResponse", "avatarUrl", expectedNullable: false);
+
+        // Avatar URL fields declare format: "uri" for mobile/OpenAPI clients
+        foreach (var (schemaName, propName) in new[]
+        {
+            ("RideShare.Application.DTOs.Identity.AvatarResponse", "avatarUrl"),
+            ("RideShare.Application.DTOs.Identity.UserProfile", "avatarUrl"),
+            ("RideShare.Application.DTOs.Identity.PublicUserProfileModel", "avatarUrl"),
+            ("RideShare.Application.DTOs.Ad.TransportAdListModel", "posterAvatarUrl"),
+            ("RideShare.Application.DTOs.Ad.PosterContactModel", "avatarUrl"),
+            ("RideShare.Application.DTOs.Identity.ExportedProfileModel", "avatarUrl"),
+            ("RideShare.Application.DTOs.TransportOffer.ConfirmedPassengerModel", "avatarUrl")
+        })
+        {
+            schemas.GetProperty(schemaName)
+                .GetProperty("properties")
+                .GetProperty(propName)
+                .GetProperty("format")
+                .GetString()
+                .Should().Be("uri", $"{schemaName}.{propName} should declare OpenAPI format 'uri'");
+        }
         AssertNullable(schemas, "RideShare.Application.DTOs.Location.CreateUpdateLocationModel", "address", expectedNullable: false);
         AssertNullable(schemas, "RideShare.Application.DTOs.Location.LocationModel", "address", expectedNullable: false);
         AssertNullable(schemas, "RideShare.Application.DTOs.Location.MaskedLocationModel", "address", expectedNullable: true);

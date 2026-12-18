@@ -1500,6 +1500,7 @@ export interface components {
         "RideShare.Application.DTOs.Ad.PosterContactModel": {
             firstName: string;
             lastName?: string | null;
+            /** Format: uri */
             avatarUrl?: string | null;
             bio?: string | null;
             /** @enum {string|null} */
@@ -1575,6 +1576,7 @@ export interface components {
             scheduleName?: string | null;
             userCanView: boolean;
             posterFirstName?: string | null;
+            /** Format: uri */
             posterAvatarUrl?: string | null;
             posterEmailConfirmed: boolean;
             /** Format: double */
@@ -1892,6 +1894,7 @@ export interface components {
             notifications: components["schemas"]["RideShare.Application.DTOs.Identity.ExportedNotificationModel"][];
         };
         "RideShare.Application.DTOs.Identity.AvatarResponse": {
+            /** Format: uri */
             avatarUrl: string;
         };
         "RideShare.Application.DTOs.Identity.BlockedUserModel": {
@@ -1988,6 +1991,7 @@ export interface components {
             lastName: string;
             email: string;
             phoneNumber?: string | null;
+            /** Format: uri */
             avatarUrl?: string | null;
             bio?: string | null;
             /** @enum {string|null} */
@@ -2112,6 +2116,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             firstName: string;
+            /** Format: uri */
             avatarUrl?: string | null;
             bio?: string | null;
             /** @enum {string|null} */
@@ -2207,6 +2212,7 @@ export interface components {
             email: string;
             phoneNumber?: string | null;
             preferredLocale?: string | null;
+            /** Format: uri */
             avatarUrl?: string | null;
             bio?: string | null;
             /** @enum {string|null} */
@@ -2926,6 +2932,7 @@ export interface components {
             /** Format: uuid */
             userId: string;
             firstName: string;
+            /** Format: uri */
             avatarUrl?: string | null;
             emailConfirmed: boolean;
             /** Format: double */

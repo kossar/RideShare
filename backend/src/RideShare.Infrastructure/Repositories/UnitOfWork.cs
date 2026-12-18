@@ -20,7 +20,8 @@ public class UnitOfWork : IUnitOfWork
         IIdempotencyMutationState? mutationState = null,
         TimeProvider? timeProvider = null,
         PendingMatchTimingOptions? pendingMatchTimingOptions = null,
-        IOptions<RideCompletionOptions>? rideCompletionOptions = null)
+        IOptions<RideCompletionOptions>? rideCompletionOptions = null,
+        IFileStorageService? fileStorageService = null)
     {
         _dbContext = dbContext;
         _mutationState = mutationState;
@@ -31,15 +32,16 @@ public class UnitOfWork : IUnitOfWork
 
         Locations = new LocationRepository(dbContext);
         Vehicles = new VehicleRepository(dbContext);
-        TransportNeeds = new TransportNeedRepository(dbContext, timeProvider);
-        TransportOffers = new TransportOfferRepository(dbContext, timeProvider);
+        TransportNeeds = new TransportNeedRepository(dbContext, timeProvider, fileStorageService);
+        TransportOffers = new TransportOfferRepository(dbContext, timeProvider, fileStorageService);
         OfferWaitlists = new OfferWaitlistRepository(dbContext, timeProvider);
         Transports = new TransportRepository(
             dbContext,
             mutationState,
             timeProvider,
             pendingMatchTimingOptions,
-            rideCompletionOptions?.Value);
+            rideCompletionOptions?.Value,
+            fileStorageService);
         ChatMessages = new ChatMessageRepository(dbContext);
         Notifications = new NotificationRepository(dbContext);
         NotificationPreferences = new NotificationPreferenceRepository(dbContext);

@@ -1,8 +1,10 @@
 using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using RideShare.Application.Common;
 using RideShare.Application.Interfaces;
 
 namespace RideShare.Infrastructure.Services;
@@ -20,12 +22,17 @@ public sealed partial class LocalFileStorageService : IFileStorageService
     private readonly string _rootPath;
     private readonly string _rootPrefixWithSeparator;
     private readonly string _publicBaseUrl;
+    private readonly Uri? _absolutePublicBaseUri;
     private readonly string _requestPathPrefix;
+    private readonly IHttpContextAccessor? _httpContextAccessor;
+    private readonly IFrontendUrlProvider? _frontendUrlProvider;
     private readonly ILogger<LocalFileStorageService> _logger;
 
     public LocalFileStorageService(
         IOptions<FileStorageOptions> options,
         IHostEnvironment environment,
+        IHttpContextAccessor? httpContextAccessor = null,
+        IFrontendUrlProvider? frontendUrlProvider = null,
         ILogger<LocalFileStorageService>? logger = null)
     {
         var opts = options.Value;
@@ -36,7 +43,15 @@ public sealed partial class LocalFileStorageService : IFileStorageService
         _publicBaseUrl = string.IsNullOrWhiteSpace(opts.PublicBaseUrl)
             ? "/api/uploads"
             : opts.PublicBaseUrl.Trim().TrimEnd('/');
+        if (Uri.TryCreate(_publicBaseUrl, UriKind.Absolute, out var parsedBaseUri)
+            && IsHttpScheme(parsedBaseUri.Scheme))
+        {
+            _absolutePublicBaseUri = parsedBaseUri;
+        }
+
         _requestPathPrefix = opts.ResolveRequestPath();
+        _httpContextAccessor = httpContextAccessor;
+        _frontendUrlProvider = frontendUrlProvider;
         _logger = logger ?? NullLogger<LocalFileStorageService>.Instance;
     }
 
@@ -75,8 +90,41 @@ public sealed partial class LocalFileStorageService : IFileStorageService
             useAsync: true);
         await content.CopyToAsync(fileStream, cancellationToken);
 
-        var publicUrl = $"{_publicBaseUrl}/{storageKey}";
-        return new StoredFileResult(storageKey, publicUrl);
+        var persistedPath = $"{_requestPathPrefix}/{storageKey}";
+        var publicUrl = ResolvePublicUrl(persistedPath) ?? $"{BuildPublicBaseUrl()}/{storageKey}";
+        return new StoredFileResult(storageKey, publicUrl, persistedPath);
+    }
+
+    public string? ResolvePublicUrl(string? fileUrlOrKey)
+    {
+        if (string.IsNullOrWhiteSpace(fileUrlOrKey))
+        {
+            return null;
+        }
+
+        var trimmed = fileUrlOrKey.Trim();
+        if (Uri.TryCreate(trimmed, UriKind.Absolute, out var absoluteUri)
+            && IsHttpScheme(absoluteUri.Scheme))
+        {
+            return trimmed;
+        }
+
+        if (trimmed.StartsWith('/') && !trimmed.StartsWith("//", StringComparison.Ordinal))
+        {
+            if (_absolutePublicBaseUri != null)
+            {
+                if (trimmed.StartsWith($"{_requestPathPrefix}/", StringComparison.OrdinalIgnoreCase))
+                {
+                    return $"{_publicBaseUrl}/{trimmed[(_requestPathPrefix.Length + 1)..]}";
+                }
+
+                return $"{_absolutePublicBaseUri.GetLeftPart(UriPartial.Authority)}{trimmed}";
+            }
+
+            return $"{ResolveOrigin()}{trimmed}";
+        }
+
+        return trimmed;
     }
 
     public Task DeleteAsync(
@@ -113,6 +161,41 @@ public sealed partial class LocalFileStorageService : IFileStorageService
         return Task.CompletedTask;
     }
 
+    private string BuildPublicBaseUrl()
+    {
+        if (_absolutePublicBaseUri != null)
+        {
+            return _publicBaseUrl;
+        }
+
+        return $"{ResolveOrigin()}{_requestPathPrefix}";
+    }
+
+    private string ResolveOrigin()
+    {
+        var request = _httpContextAccessor?.HttpContext?.Request;
+        if (request != null && request.Host.HasValue && IsHttpScheme(request.Scheme))
+        {
+            var pathBase = request.PathBase.HasValue
+                ? request.PathBase.ToUriComponent().TrimEnd('/')
+                : string.Empty;
+            return $"{request.Scheme}://{request.Host.ToUriComponent()}{pathBase}";
+        }
+
+        var frontendBaseUrl = _frontendUrlProvider?.BaseUrl;
+        if (Uri.TryCreate(frontendBaseUrl, UriKind.Absolute, out var frontendUri)
+            && IsHttpScheme(frontendUri.Scheme))
+        {
+            return frontendUri.GetLeftPart(UriPartial.Authority).TrimEnd('/');
+        }
+
+        return FrontendOptions.DefaultBaseUrl.TrimEnd('/');
+    }
+
+    private static bool IsHttpScheme(string? scheme) =>
+        string.Equals(scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase);
+
     private string? ExtractRelativeKey(string? fileUrlOrKey)
     {
         if (string.IsNullOrWhiteSpace(fileUrlOrKey))
@@ -129,6 +212,16 @@ public sealed partial class LocalFileStorageService : IFileStorageService
         if (Uri.TryCreate(trimmed, UriKind.Absolute, out var uri))
         {
             trimmed = uri.AbsolutePath;
+        }
+
+        var pathBase = _httpContextAccessor?.HttpContext?.Request.PathBase.Value?.TrimEnd('/');
+        if (!string.IsNullOrEmpty(pathBase))
+        {
+            var pathBaseWithRequestPrefix = $"{pathBase}{_requestPathPrefix}/";
+            if (trimmed.StartsWith(pathBaseWithRequestPrefix, StringComparison.OrdinalIgnoreCase))
+            {
+                return trimmed[pathBaseWithRequestPrefix.Length..];
+            }
         }
 
         if (trimmed.StartsWith($"{_requestPathPrefix}/", StringComparison.OrdinalIgnoreCase))

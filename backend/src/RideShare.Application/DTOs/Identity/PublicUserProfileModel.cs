@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using RideShare.Application.Common;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Review;
@@ -9,6 +10,8 @@ public class PublicUserProfileModel
 {
     public Guid Id { get; set; }
     public string FirstName { get; set; } = default!;
+
+    [DataType(DataType.Url)]
     public string? AvatarUrl { get; set; }
     public string? Bio { get; set; }
 

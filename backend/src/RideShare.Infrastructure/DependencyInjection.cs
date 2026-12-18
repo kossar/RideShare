@@ -55,6 +55,7 @@ public static class DependencyInjection
         services.AddSingleton<QueuedEmailSender>();
         services.AddSingleton<IEmailSender>(sp => sp.GetRequiredService<QueuedEmailSender>());
 
+        services.AddHttpContextAccessor();
         services.AddOptions<FileStorageOptions>()
             .Bind(configuration.GetSection(FileStorageOptions.SectionName));
         var fileStorageProvider = configuration[$"{FileStorageOptions.SectionName}:Provider"];

@@ -17,10 +17,15 @@ namespace RideShare.Infrastructure.Repositories;
 public class TransportOfferRepository : BaseRepository<TransportOffer>, ITransportOfferRepository
 {
     private readonly TimeProvider _timeProvider;
+    private readonly IFileStorageService? _fileStorageService;
 
-    public TransportOfferRepository(AppDbContext dbContext, TimeProvider? timeProvider = null) : base(dbContext)
+    public TransportOfferRepository(
+        AppDbContext dbContext,
+        TimeProvider? timeProvider = null,
+        IFileStorageService? fileStorageService = null) : base(dbContext)
     {
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _fileStorageService = fileStorageService;
     }
 
     public Task<PagedResult<TransportAdListModel>> GetPagedActiveAdsAsync(
@@ -98,6 +103,7 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                 hydrated,
                 now,
                 cancellationToken);
+            ResolveAdListAvatarUrls(hydrated);
 
             return TransportAdQueryHelper.BuildOrderedCorridorPage(hydrated, pageIds, normalizedPage, normalizedPageSize, matchedTotalCount);
         }
@@ -149,6 +155,7 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
             items,
             now,
             cancellationToken);
+        ResolveAdListAvatarUrls(items);
 
         return new PagedResult<TransportAdListModel>
         {
@@ -878,6 +885,7 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
             userId,
             isNeed: false,
             cancellationToken);
+        ResolveAdListAvatarUrls(items);
 
         return new PagedResult<TransportAdListModel>
         {
@@ -922,6 +930,7 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
             items,
             now,
             cancellationToken);
+        ResolveAdListAvatarUrls(items);
 
         return items;
     }
@@ -1363,7 +1372,9 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                             {
                                 UserId = r.PassengerUserId,
                                 FirstName = r.FirstName,
-                                AvatarUrl = r.AvatarUrl,
+                                AvatarUrl = _fileStorageService != null
+                                    ? _fileStorageService.ResolvePublicUrl(r.AvatarUrl)
+                                    : r.AvatarUrl,
                                 EmailConfirmed = r.EmailConfirmed,
                                 AverageRating = stats?.AverageRating,
                                 ReviewCount = stats?.ReviewCount ?? 0,
@@ -1387,6 +1398,11 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
 
             if (dto.Poster != null)
             {
+                if (_fileStorageService != null)
+                {
+                    dto.Poster.AvatarUrl = _fileStorageService.ResolvePublicUrl(dto.Poster.AvatarUrl);
+                }
+
                 var metricsByUser = await UserReliabilityQueryHelper.GetMetricsForUsersAsync(
                     DbContext,
                     [dto.UserId],
@@ -1950,5 +1966,18 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
         }
 
         return expiredOffers.Count;
+    }
+
+    private void ResolveAdListAvatarUrls(IEnumerable<TransportAdListModel> items)
+    {
+        if (_fileStorageService == null)
+        {
+            return;
+        }
+
+        foreach (var item in items)
+        {
+            item.PosterAvatarUrl = _fileStorageService.ResolvePublicUrl(item.PosterAvatarUrl);
+        }
     }
 }

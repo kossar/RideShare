@@ -13,10 +13,14 @@ namespace RideShare.Application.Services;
 public class UserProfileService : IUserProfileService
 {
     private readonly IUnitOfWork _unitOfWork;
+    private readonly IFileStorageService? _fileStorageService;
 
-    public UserProfileService(IUnitOfWork unitOfWork)
+    public UserProfileService(
+        IUnitOfWork unitOfWork,
+        IFileStorageService? fileStorageService = null)
     {
         _unitOfWork = unitOfWork;
+        _fileStorageService = fileStorageService;
     }
 
     public async Task<ServiceResult<PublicUserProfileModel>> GetPublicProfileAsync(
@@ -75,7 +79,9 @@ public class UserProfileService : IUserProfileService
         {
             Id = userInfo.Id,
             FirstName = userInfo.FirstName,
-            AvatarUrl = userInfo.AvatarUrl,
+            AvatarUrl = _fileStorageService != null
+                ? _fileStorageService.ResolvePublicUrl(userInfo.AvatarUrl)
+                : userInfo.AvatarUrl,
             Bio = userInfo.Bio,
             Chattiness = TravelerProfileRules.FormatChattiness(userInfo.Chattiness),
             MusicPreference = TravelerProfileRules.FormatMusicPreference(userInfo.MusicPreference),
