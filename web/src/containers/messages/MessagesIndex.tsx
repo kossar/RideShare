@@ -77,6 +77,7 @@ const MessagesIndex = () => {
 
   const controllerRef = useRef<AbortController | null>(null);
   const requestIdRef = useRef(0);
+  const pendingNonSilentLoadRef = useRef(false);
   const selectedTransportIdRef = useRef(selectedTransportId);
   selectedTransportIdRef.current = selectedTransportId;
 
@@ -105,6 +106,7 @@ const MessagesIndex = () => {
       const token = tokenRef.current;
       if (!hasToken || !token || getUserIdFromToken(token) !== currentUserId) {
         if (!hasToken || !token) {
+          pendingNonSilentLoadRef.current = false;
           setLoading(false);
         }
         return;
@@ -125,6 +127,7 @@ const MessagesIndex = () => {
       if (append) {
         setLoadingMore(true);
       } else if (!options?.silent) {
+        pendingNonSilentLoadRef.current = true;
         setLoading(true);
         setLoadError(null);
       }
@@ -143,6 +146,11 @@ const MessagesIndex = () => {
         return;
       }
 
+      const hadPendingNonSilentLoad = !append && pendingNonSilentLoadRef.current;
+      if (!append) {
+        pendingNonSilentLoadRef.current = false;
+      }
+
       if (res.ok && res.data) {
         const fetchedItems = res.data.items ?? [];
         setConversations((prev) => {
@@ -157,13 +165,13 @@ const MessagesIndex = () => {
         setPage(res.data.page ?? targetPage);
         setHasMore(Boolean(res.data.hasMore));
         setLoadError(null);
-      } else if (!options?.silent) {
+      } else if (!options?.silent || hadPendingNonSilentLoad) {
         setLoadError(res.messages?.filter(Boolean).join(" ") || "");
       }
 
       if (append) {
         setLoadingMore(false);
-      } else if (!options?.silent) {
+      } else {
         setLoading(false);
       }
     },
@@ -174,6 +182,7 @@ const MessagesIndex = () => {
     void loadConversations();
     return () => {
       requestIdRef.current += 1;
+      pendingNonSilentLoadRef.current = false;
       controllerRef.current?.abort();
     };
   }, [loadConversations, connectivityRetryTick]);
