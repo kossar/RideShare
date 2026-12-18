@@ -583,3 +583,64 @@ test("reuses active refreshed token for late 401s from the same session without 
   await expect(refreshHandler!("userA-jwt-2")).resolves.toEqual({ status: "aborted" });
   expect(refreshSpy).toHaveBeenCalledTimes(1);
 });
+
+test("silent JWT refresh for the same user does not tear down App shell RealtimeService subscriptions", async () => {
+  const makeJwt = (userId: string, jti: string) =>
+    `hdr.${window.btoa(JSON.stringify({ nameid: userId, exp: Math.floor(Date.now() / 1000) + 900, jti }))}.sig`;
+
+  const jwtInitial = makeJwt("user-1", "initial");
+  const jwtRefreshed = makeJwt("user-1", "refreshed");
+
+  saveAuthState(
+    {
+      token: jwtInitial,
+      refreshToken: "valid-rt-1",
+      firstname: "Mari",
+      lastname: "Tamm",
+    },
+    true
+  );
+
+  vi.spyOn(AccountService, "refreshToken").mockResolvedValueOnce({
+    ok: true,
+    statusCode: 200,
+    data: {
+      token: jwtRefreshed,
+      refreshToken: "valid-rt-2",
+      expiresAt: "2026-12-18T12:00:00Z",
+      userId: "user-1",
+      firstName: "Mari",
+      lastName: "Tamm",
+      roles: [],
+    },
+  });
+
+  const subscribeSpy = vi.spyOn(RealtimeService, "subscribeNotifications");
+
+  render(
+    <MemoryRouter>
+      <App />
+    </MemoryRouter>
+  );
+
+  expect(await screen.findByRole("main")).toBeInTheDocument();
+  await waitFor(() => expect(subscribeSpy).toHaveBeenCalledTimes(2));
+
+  const refreshHandler =
+    mockedSetTokenRefreshHandler.mock.calls[
+      mockedSetTokenRefreshHandler.mock.calls.length - 1
+    ]?.[0];
+  expect(refreshHandler).toBeDefined();
+
+  // Trigger silent JWT refresh for the same user -> updates auth.token in App state
+  await act(async () => {
+    await expect(refreshHandler!()).resolves.toEqual({
+      status: "refreshed",
+      token: jwtRefreshed,
+    });
+  });
+
+  expect(loadAuthState().token).toBe(jwtRefreshed);
+  // ResponsiveAppBar and NotificationBell must keep their existing subscriptions without unsubscribing/resubscribing
+  expect(subscribeSpy).toHaveBeenCalledTimes(2);
+});

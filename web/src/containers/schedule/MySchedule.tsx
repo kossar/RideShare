@@ -73,6 +73,7 @@ import ReviewDialog from "../../components/reviews/ReviewDialog";
 import AddToCalendarMenu from "../../components/trips/AddToCalendarMenu";
 import TripShareDialog from "../../components/trips/TripShareDialog";
 import { AppContext } from "../../context/AppContext";
+import { getUserIdFromToken } from "../../helpers/authStorage";
 import { formatMatchedStopLabel } from "../../helpers/multiStopHelpers";
 import { formatScheduleVehicle, isRideInProgress } from "../../helpers/scheduleHelpers";
 import { ToTextHelper } from "../../helpers/ToTextHelper";
@@ -234,6 +235,8 @@ const MySchedule = () => {
   const lastSentAtRef = useRef<Map<string, number>>(new Map());
   const authTokenRef = useRef<string | null>(auth.token);
   authTokenRef.current = auth.token;
+  const hasToken = Boolean(auth.token);
+  const currentUserId = useMemo(() => getUserIdFromToken(auth.token), [auth.token]);
 
   const stopWatchingOffer = useCallback((offerId: string) => {
     watchTokensRef.current.delete(offerId);
@@ -559,8 +562,11 @@ const MySchedule = () => {
   const countControllerRef = useRef<AbortController | null>(null);
 
   const loadNeedsActionCount = useCallback(async () => {
-    if (!auth.token) {
-      setNeedsActionCount(0);
+    const token = authTokenRef.current;
+    if (!hasToken || !token || getUserIdFromToken(token) !== currentUserId) {
+      if (!hasToken || !token) {
+        setNeedsActionCount(0);
+      }
       return;
     }
     countControllerRef.current?.abort();
@@ -569,7 +575,7 @@ const MySchedule = () => {
 
     const roleArg = roleFilter !== "all" ? roleFilter : undefined;
     const countResult = await TransportService.getScheduleNeedsActionCount(
-      auth.token,
+      token,
       roleArg,
       controller.signal
     );
@@ -579,11 +585,14 @@ const MySchedule = () => {
     if (countResult.ok && countResult.data) {
       setNeedsActionCount(countResult.data.count);
     }
-  }, [auth.token, roleFilter]);
+  }, [currentUserId, hasToken, roleFilter]);
 
   const loadSchedule = useCallback(async () => {
-    if (!auth.token) {
-      setLoading(false);
+    const token = authTokenRef.current;
+    if (!hasToken || !token || getUserIdFromToken(token) !== currentUserId) {
+      if (!hasToken || !token) {
+        setLoading(false);
+      }
       return;
     }
     scheduleControllerRef.current?.abort();
@@ -618,7 +627,7 @@ const MySchedule = () => {
               : { includePast: false, options: { timeframe: "upcoming" as const, ...roleOpt } };
 
     const result = await TransportService.getSchedulePaged(
-      auth.token,
+      token,
       page,
       PAGE_SIZE,
       queryConfig.includePast,
@@ -650,7 +659,12 @@ const MySchedule = () => {
       setLoadError(result.messages?.filter(Boolean).join(" ") || "");
     }
     setLoading(false);
-  }, [activeTab, auth.token, page, roleFilter]);
+  }, [activeTab, currentUserId, hasToken, page, roleFilter]);
+
+  const loadScheduleRef = useRef(loadSchedule);
+  loadScheduleRef.current = loadSchedule;
+  const loadNeedsActionCountRef = useRef(loadNeedsActionCount);
+  loadNeedsActionCountRef.current = loadNeedsActionCount;
 
   useEffect(() => {
     void loadSchedule();
@@ -667,19 +681,20 @@ const MySchedule = () => {
   }, [loadNeedsActionCount, connectivityRetryTick]);
 
   useEffect(() => {
-    if (!auth.token) {
+    const token = authTokenRef.current;
+    if (!hasToken || !token) {
       return;
     }
 
-    const unsubCheckIn = RealtimeService.subscribeRideCheckInUpdated(auth.token, (event) => {
+    const unsubCheckIn = RealtimeService.subscribeRideCheckInUpdated(token, (event) => {
       setItems((prev) => prev.map((item) => applyRideCheckInEvent(item, event)));
     });
 
-    const unsubLiveLocation = RealtimeService.subscribeRideLocationUpdated(auth.token, (event) => {
+    const unsubLiveLocation = RealtimeService.subscribeRideLocationUpdated(token, (event) => {
       setItems((prev) => prev.map((item) => applyRideLocationEvent(item, event)));
     });
 
-    const unsubMatchStatus = RealtimeService.subscribeMatchStatusChanged(auth.token, (event) => {
+    const unsubMatchStatus = RealtimeService.subscribeMatchStatusChanged(token, (event) => {
       if (
         event.status === "Completed" ||
         event.status === "Cancelled" ||
@@ -713,13 +728,13 @@ const MySchedule = () => {
           return next;
         });
       }
-      void loadSchedule();
-      void loadNeedsActionCount();
+      void loadScheduleRef.current();
+      void loadNeedsActionCountRef.current();
     });
 
     const unsubReconnect = RealtimeService.onReconnected(() => {
-      void loadSchedule();
-      void loadNeedsActionCount();
+      void loadScheduleRef.current();
+      void loadNeedsActionCountRef.current();
     });
 
     return () => {
@@ -728,7 +743,7 @@ const MySchedule = () => {
       unsubMatchStatus();
       unsubReconnect();
     };
-  }, [auth.token, loadNeedsActionCount, loadSchedule, stopWatchingOffer]);
+  }, [currentUserId, hasToken, stopWatchingOffer]);
 
   useEffect(() => {
     if (loading || !reviewTransportId) {

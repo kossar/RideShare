@@ -58,6 +58,9 @@ const MessagesIndex = () => {
   const [searchParams, setSearchParams] = useSearchParams();
 
   const jwt = auth.token ?? "";
+  const tokenRef = useRef(jwt);
+  tokenRef.current = jwt;
+  const hasToken = Boolean(jwt);
   const currentUserId = useMemo(() => getUserIdFromToken(jwt), [jwt]);
   const urlTransportId = searchParams.get("transportId");
 
@@ -99,8 +102,11 @@ const MessagesIndex = () => {
 
   const loadConversations = useCallback(
     async (options?: { silent?: boolean; nextPage?: number; append?: boolean }) => {
-      if (!jwt) {
-        setLoading(false);
+      const token = tokenRef.current;
+      if (!hasToken || !token || getUserIdFromToken(token) !== currentUserId) {
+        if (!hasToken || !token) {
+          setLoading(false);
+        }
         return;
       }
 
@@ -124,7 +130,7 @@ const MessagesIndex = () => {
       }
 
       const res = await TransportService.getConversations(
-        jwt,
+        token,
         targetPage,
         PAGE_SIZE,
         controller.signal
@@ -161,7 +167,7 @@ const MessagesIndex = () => {
         setLoading(false);
       }
     },
-    [jwt]
+    [currentUserId, hasToken]
   );
 
   useEffect(() => {
@@ -173,14 +179,15 @@ const MessagesIndex = () => {
   }, [loadConversations, connectivityRetryTick]);
 
   useEffect(() => {
-    if (!jwt) return;
+    const token = tokenRef.current;
+    if (!hasToken || !token) return;
 
-    const unsubNotifs = RealtimeService.subscribeNotifications(jwt, (notification) => {
+    const unsubNotifs = RealtimeService.subscribeNotifications(token, (notification) => {
       if (notification.type === "ChatMessageReceived") {
         void loadConversations({ silent: true });
       }
     });
-    const unsubMatchStatus = RealtimeService.subscribeMatchStatusChanged(jwt, () => {
+    const unsubMatchStatus = RealtimeService.subscribeMatchStatusChanged(token, () => {
       void loadConversations({ silent: true });
     });
     const unsubReconnect = RealtimeService.onReconnected(() => {
@@ -192,7 +199,7 @@ const MessagesIndex = () => {
       unsubMatchStatus();
       unsubReconnect();
     };
-  }, [jwt, loadConversations]);
+  }, [currentUserId, hasToken, loadConversations]);
 
   useEffect(() => {
     if (isDesktop && !selectedTransportId && !loading && conversations.length > 0) {
