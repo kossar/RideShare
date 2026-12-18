@@ -872,6 +872,8 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
             .Select(ToListModel(canView: true))
             .ToListAsync(cancellationToken);
 
+        await PopulateListSegmentMetadataAsync(items, filter: null, cancellationToken);
+
         await UserReliabilityQueryHelper.PopulateAdListReliabilityAsync(
             DbContext,
             ReadOnlyQueryable,
@@ -923,6 +925,8 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
         var now = nowOffset.UtcDateTime;
         var items = await BuildLatestActiveAdsQuery(count, viewerUserId, now, nowOffset)
             .ToListAsync(cancellationToken);
+
+        await PopulateListSegmentMetadataAsync(items, filter: null, cancellationToken);
 
         await UserReliabilityQueryHelper.PopulateAdListReliabilityAsync(
             DbContext,
@@ -1498,9 +1502,13 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
             .Distinct()
             .ToList();
 
-        var acceptedByOfferId = await LoadAcceptedSegmentsByOfferIdAsync(offerIdsWithStops, cancellationToken);
-
         var hasSegmentSearch = filter?.HasSegmentSearch() == true;
+        if (offerIdsWithStops.Count == 0 && !hasSegmentSearch)
+        {
+            return;
+        }
+
+        var acceptedByOfferId = await LoadAcceptedSegmentsByOfferIdAsync(offerIdsWithStops, cancellationToken);
 
         foreach (var item in items)
         {
