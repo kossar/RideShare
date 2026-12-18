@@ -319,21 +319,22 @@ public sealed class AccountProfileService : IAccountProfileService
             category: "avatars",
             cancellationToken);
 
+        var persistedAvatarUrl = stored.PersistedValue;
         var now = _timeProvider.GetUtcNow().UtcDateTime;
         var updateResult = await _identityGateway.UpdateAvatarUrlAsync(
             userId,
-            stored.PublicUrl,
+            persistedAvatarUrl,
             now,
             cancellationToken);
         if (!updateResult.IsSuccess)
         {
-            await DeleteStoredFileSafelyAsync(stored.PublicUrl);
+            await DeleteStoredFileSafelyAsync(persistedAvatarUrl);
             return updateResult.ToFailure<AvatarResponse>();
         }
 
         var previousAvatarUrl = updateResult.Data.PreviousAvatarUrl;
         if (!string.IsNullOrWhiteSpace(previousAvatarUrl)
-            && !string.Equals(previousAvatarUrl, stored.PublicUrl, StringComparison.Ordinal))
+            && !string.Equals(previousAvatarUrl, persistedAvatarUrl, StringComparison.Ordinal))
         {
             await DeleteStoredFileSafelyAsync(previousAvatarUrl);
         }

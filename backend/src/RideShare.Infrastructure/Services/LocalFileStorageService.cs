@@ -90,8 +90,9 @@ public sealed partial class LocalFileStorageService : IFileStorageService
             useAsync: true);
         await content.CopyToAsync(fileStream, cancellationToken);
 
-        var publicUrl = $"{BuildPublicBaseUrl()}/{storageKey}";
-        return new StoredFileResult(storageKey, publicUrl);
+        var persistedPath = $"{_requestPathPrefix}/{storageKey}";
+        var publicUrl = ResolvePublicUrl(persistedPath) ?? $"{BuildPublicBaseUrl()}/{storageKey}";
+        return new StoredFileResult(storageKey, publicUrl, persistedPath);
     }
 
     public string? ResolvePublicUrl(string? fileUrlOrKey)

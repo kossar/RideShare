@@ -73,6 +73,7 @@ public class AvatarStorageAndProcessorTests : IDisposable
         var stored = await service.SaveAsync(stream, "image/jpeg", ".jpg", category: "avatars");
 
         stored.PublicUrl.Should().Be($"https://api.rideshare.ee/rideshare/api/uploads/{stored.StorageKey}");
+        stored.PersistedValue.Should().Be($"/api/uploads/{stored.StorageKey}");
 
         var physicalPath = Path.Combine(_tempRoot, stored.StorageKey.Replace('/', Path.DirectorySeparatorChar));
         File.Exists(physicalPath).Should().BeTrue();
@@ -97,6 +98,7 @@ public class AvatarStorageAndProcessorTests : IDisposable
         var stored = await service.SaveAsync(stream, "image/webp", ".webp", category: "avatars");
 
         stored.PublicUrl.Should().Be($"https://cdn.rideshare.ee/uploads/{stored.StorageKey}");
+        stored.PersistedValue.Should().Be($"/uploads/{stored.StorageKey}");
         service.ResolvePublicUrl($"/uploads/{stored.StorageKey}").Should().Be(stored.PublicUrl);
 
         var physicalPath = Path.Combine(_tempRoot, stored.StorageKey.Replace('/', Path.DirectorySeparatorChar));
@@ -252,12 +254,14 @@ public class AvatarStorageAndProcessorTests : IDisposable
         var uploadResult = await profileService.UploadAvatarAsync(userId, uploadStream, 3, "image/jpeg");
 
         uploadResult.IsSuccess.Should().BeTrue();
-        uploadResult.Data!.AvatarUrl.Should().StartWith("/api/uploads/avatars/");
+        uploadResult.Data!.AvatarUrl.Should().StartWith("https://rideshare.test/api/uploads/avatars/");
+        gateway.CurrentUser!.AvatarUrl.Should().StartWith("/api/uploads/avatars/");
+        gateway.CurrentUser.AvatarUrl.Should().NotContain("https://");
         storage.DeletedKeys.Should().ContainSingle().Which.Should().Be("/api/uploads/avatars/old-avatar.jpg");
 
         var deleteResult = await profileService.DeleteAvatarAsync(userId);
         deleteResult.IsSuccess.Should().BeTrue();
-        storage.DeletedKeys.Should().Contain(uploadResult.Data.AvatarUrl);
+        storage.DeletedKeys.Should().Contain(k => k.StartsWith("/api/uploads/avatars/", StringComparison.Ordinal) && k != "/api/uploads/avatars/old-avatar.jpg");
         gateway.CurrentUser!.AvatarUrl.Should().BeNull();
     }
 
@@ -370,7 +374,8 @@ public class AvatarStorageAndProcessorTests : IDisposable
             CancellationToken cancellationToken = default)
         {
             var key = $"{category ?? "avatars"}/{Guid.NewGuid():N}{fileExtension}";
-            return Task.FromResult(new StoredFileResult(key, $"/api/uploads/{key}"));
+            var persistedPath = $"/api/uploads/{key}";
+            return Task.FromResult(new StoredFileResult(key, $"https://rideshare.test{persistedPath}", persistedPath));
         }
 
         public Task DeleteAsync(string? fileUrlOrKey, CancellationToken cancellationToken = default)

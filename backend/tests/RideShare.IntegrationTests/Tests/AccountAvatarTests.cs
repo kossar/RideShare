@@ -357,6 +357,71 @@ public class AccountAvatarTests : IClassFixture<RideShareWebApplicationFactory>
         (await anonClient.GetAsync(localPath)).StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
+    [Fact]
+    public async Task UploadAvatar_WithSpoofedHostHeader_DoesNotPersistAttackerOriginIntoDatabaseOrOtherCallers()
+    {
+        using var client = CreateClient();
+        var email = $"avatar-spoof-host-{Guid.NewGuid():N}@rideshare.ee";
+        var (token, userId) = await RegisterAndConfirmUserAsync(client, email);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+        using var uploadForm = CreateFileContent(CreateEncodedImage(64, 64, SKEncodedImageFormat.Png), "avatar.png", "image/png");
+        using var spoofedRequest = new HttpRequestMessage(HttpMethod.Post, "api/v1/Account/Avatar")
+        {
+            Content = uploadForm
+        };
+        spoofedRequest.Headers.Host = "attacker.example";
+
+        var uploadResp = await client.SendAsync(spoofedRequest);
+        uploadResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var uploaded = (await uploadResp.Content.ReadFromJsonAsync<AvatarResponse>())!;
+        var uploadedPath = new Uri(uploaded.AvatarUrl).AbsolutePath;
+        uploadedPath.Should().StartWith("/api/uploads/avatars/");
+
+        // Persisted DB value must be host-independent (never containing the spoofed host)
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var user = await db.Users.FindAsync(userId);
+            user.Should().NotBeNull();
+            user!.AvatarUrl.Should().Be(uploadedPath);
+            user.AvatarUrl.Should().NotContain("attacker.example");
+        }
+
+        // Subsequent callers on the legitimate host receive the legitimate API origin, never attacker.example
+        var expectedUrl = $"{client.BaseAddress!.GetLeftPart(UriPartial.Authority)}{uploadedPath}";
+
+        var profile = (await (await client.GetAsync("api/v1/Account/Profile"))
+            .Content.ReadFromJsonAsync<UserProfile>())!;
+        profile.AvatarUrl.Should().Be(expectedUrl);
+
+        using var anonClient = CreateClient();
+        var publicProfile = (await (await anonClient.GetAsync($"api/v1/Users/{userId}/public-profile"))
+            .Content.ReadFromJsonAsync<PublicUserProfileModel>())!;
+        publicProfile.AvatarUrl.Should().Be(expectedUrl);
+
+        var needResp = await client.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Narva mnt 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Turu 2" },
+            PersonCount = 1,
+            Price = 15,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(4)
+        });
+        needResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var createdNeed = (await needResp.Content.ReadFromJsonAsync<TransportNeedModel>())!;
+        createdNeed.Poster!.AvatarUrl.Should().Be(expectedUrl);
+
+        var listResp = await anonClient.GetAsync("api/v1/TransportNeeds?page=1&pageSize=20");
+        listResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var pagedNeeds = (await listResp.Content.ReadFromJsonAsync<PagedResult<TransportAdListModel>>())!;
+        pagedNeeds.Items.Should().Contain(i => i.Id == createdNeed.Id && i.PosterAvatarUrl == expectedUrl);
+
+        // And the legitimate URL serves 200 OK
+        (await anonClient.GetAsync(expectedUrl)).StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
     private static MultipartFormDataContent CreateFileContent(byte[] bytes, string fileName, string contentType)
     {
         var form = new MultipartFormDataContent();
