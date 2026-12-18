@@ -148,6 +148,46 @@ public sealed class AccountProfileService : IAccountProfileService
 
         var txResult = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
+            if (emailChanged)
+            {
+                await _unitOfWork.Users.LockUsersForUpdateAsync([userId], ct);
+
+                var lockedUser = await _identityGateway.FindByIdAsync(userId, ct);
+                if (lockedUser == null || lockedUser.IsDeleted)
+                {
+                    return ServiceResult.NotFound<UpdateProfileTxOutcome>("User profile not found.");
+                }
+
+                if (await _identityGateway.IsLockedOutAsync(userId, ct))
+                {
+                    return ServiceResult.LockedOut<UpdateProfileTxOutcome>(
+                        "Account is temporarily locked due to multiple failed password attempts.",
+                        ApiErrorCode.AccountLocked);
+                }
+
+                if (!string.Equals(lockedUser.Email, trimmedEmail, StringComparison.OrdinalIgnoreCase))
+                {
+                    var recheckOutcome = await _identityGateway.CheckPasswordSignInAsync(
+                        userId,
+                        dto.CurrentPassword!,
+                        lockoutOnFailure: false,
+                        ct);
+                    if (recheckOutcome == PasswordSignInOutcome.LockedOut)
+                    {
+                        return ServiceResult.LockedOut<UpdateProfileTxOutcome>(
+                            "Account is temporarily locked due to multiple failed password attempts.",
+                            ApiErrorCode.AccountLocked);
+                    }
+
+                    if (recheckOutcome != PasswordSignInOutcome.Succeeded)
+                    {
+                        return ServiceResult.BadRequest<UpdateProfileTxOutcome>(
+                            "Incorrect current password.",
+                            ApiErrorCode.InvalidCredentials);
+                    }
+                }
+            }
+
             var profileResult = await _identityGateway.UpdateProfileAsync(
                 input with { PreferredLocale = dto.PreferredLocale != null ? input.PreferredLocale : null },
                 ct);
@@ -246,6 +286,21 @@ public sealed class AccountProfileService : IAccountProfileService
 
         var txResult = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
+            await _unitOfWork.Users.LockUsersForUpdateAsync([userId], ct);
+
+            var lockedUser = await _identityGateway.FindByIdAsync(userId, ct);
+            if (lockedUser == null || lockedUser.IsDeleted)
+            {
+                return ServiceResult.NotFound<ChangePasswordTxOutcome>("User profile not found.");
+            }
+
+            if (await _identityGateway.IsLockedOutAsync(userId, ct))
+            {
+                return ServiceResult.LockedOut<ChangePasswordTxOutcome>(
+                    "Account is temporarily locked due to multiple failed password attempts.",
+                    ApiErrorCode.AccountLocked);
+            }
+
             var now = _timeProvider.GetUtcNow().UtcDateTime;
             var changeResult = await _identityGateway.ChangePasswordAsync(
                 userId,
