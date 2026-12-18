@@ -1,3 +1,4 @@
+using RideShare.Application.DTOs.Ad;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.Interfaces;
 using RideShare.Domain.Entities;
@@ -6,6 +7,13 @@ namespace RideShare.Application.Helpers;
 
 internal static class RideMatchHelper
 {
+    public static readonly TimeSpan LinkedOfferDepartureCompatibilityWindow = TimeSpan.FromHours(2);
+
+    public static bool AreLinkedDepartureTimesCompatible(DateTime offerStartAtUtc, DateTime needStartAtUtc)
+    {
+        var diff = (AdFilterParams.ToUtc(offerStartAtUtc) - AdFilterParams.ToUtc(needStartAtUtc)).Duration();
+        return diff <= LinkedOfferDepartureCompatibilityWindow;
+    }
     public static Guid[] GetOrderedParticipantIds(Guid firstUserId, Guid secondUserId) =>
         firstUserId.CompareTo(secondUserId) <= 0
             ? [firstUserId, secondUserId]
@@ -74,9 +82,9 @@ internal static class RideMatchHelper
     }
 
     public static DateTime ResolveStartAt(Transport transport) =>
-        transport.TransportNeed!.IsAd
-            ? transport.TransportNeed.StartAt
-            : transport.TransportOffer!.StartAt;
+        transport.TransportOffer!.IsAd
+            ? transport.TransportOffer.StartAt
+            : transport.TransportNeed!.StartAt;
 
     public static bool IsMissingOrDeleted(Transport? transport, bool allowDeletedParentAds) =>
         transport == null

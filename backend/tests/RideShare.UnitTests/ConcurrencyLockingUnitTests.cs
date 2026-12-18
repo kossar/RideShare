@@ -880,6 +880,38 @@ public class ConcurrencyLockingUnitTests
     }
 
     [Fact]
+    public async Task TransportOfferService_DeleteScheduleAsync_WhenOccurrenceHasHistoricalMatch_ReturnsConflictWithoutDeleting()
+    {
+        var userId = Guid.NewGuid();
+        var scheduleId = Guid.NewGuid();
+        var offer = new TransportOffer
+        {
+            Id = Guid.NewGuid(),
+            UserId = userId,
+            ScheduleId = scheduleId,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(2)
+        };
+
+        var uow = new LockingTestUnitOfWork
+        {
+            OfferRepo = { ScheduleOffers = [offer] },
+            TransportRepo = { HasHistoricalMatchForOffer = true }
+        };
+
+        var service = new TransportOfferService(
+            uow,
+            new NoOpSavedAlertService(),
+            new NoOpMatchLifecycleService(),
+            NullLogger<TransportOfferService>.Instance);
+
+        var result = await service.DeleteScheduleAsync(scheduleId, userId);
+
+        result.Outcome.Should().Be(ServiceOutcome.Conflict);
+        uow.OfferRepo.RemovedOffers.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task MatchLifecycleService_CancelActiveMatchesAndFutureAdsForUserAsync_LocksAdsBeforeQueryingMatches()
     {
         var userId = Guid.NewGuid();

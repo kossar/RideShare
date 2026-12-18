@@ -191,7 +191,7 @@ public sealed class AccountDataExportRepository : IAccountDataExportRepository
                 DestinationCity = t.TransportNeed.IsAd
                     ? (t.TransportNeed.DestinationLocation != null ? t.TransportNeed.DestinationLocation.City : string.Empty)
                     : (t.TransportOffer!.DestinationLocation != null ? t.TransportOffer.DestinationLocation.City : string.Empty),
-                StartAt = t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt,
+                StartAt = t.TransportOffer!.IsAd ? t.TransportOffer.StartAt : t.TransportNeed.StartAt,
                 Price = t.TransportNeed.IsAd ? t.TransportOffer!.Price : t.TransportNeed.Price,
                 SeatCount = t.TransportNeed.PersonCount,
                 CreatedAt = t.CreatedAt,

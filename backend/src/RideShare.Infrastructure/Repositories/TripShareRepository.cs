@@ -116,8 +116,8 @@ public class TripShareRepository : BaseRepository<TripShare>, ITripShareReposito
                     : null,
                 ExpiresAtUtc = s.ExpiresAtUtc,
                 LiveLocation = s.Transport.Status == ETransportStatus.Accepted
-                               && (s.Transport.TransportNeed.IsAd ? s.Transport.TransportNeed.StartAt : s.Transport.TransportOffer.StartAt) <= liveLocLatestStartAt
-                               && (s.Transport.TransportNeed.IsAd ? s.Transport.TransportNeed.StartAt : s.Transport.TransportOffer.StartAt) >= liveLocEarliestStartAt
+                               && (s.Transport.TransportOffer.IsAd ? s.Transport.TransportOffer.StartAt : s.Transport.TransportNeed.StartAt) <= liveLocLatestStartAt
+                               && (s.Transport.TransportOffer.IsAd ? s.Transport.TransportOffer.StartAt : s.Transport.TransportNeed.StartAt) >= liveLocEarliestStartAt
                                && s.Transport.TransportOffer.LiveLatitude != null
                                && s.Transport.TransportOffer.LiveLongitude != null
                                && s.Transport.TransportOffer.LiveLocationUpdatedAtUtc != null

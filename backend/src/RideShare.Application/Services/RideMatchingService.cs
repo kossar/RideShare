@@ -199,6 +199,14 @@ public class RideMatchingService : IRideMatchingService
                             CommitInfo: (SubmissionCommitInfo?)null);
                     }
 
+                    if (!RideMatchHelper.AreLinkedDepartureTimesCompatible(existingOffer.StartAt, need.StartAt))
+                    {
+                        return (
+                            Failure: ServiceResult.Conflict<TransportMatchModel>(
+                                $"Selected ride offer departure time must be within {(int)RideMatchHelper.LinkedOfferDepartureCompatibilityWindow.TotalHours} hours of the ride need departure time."),
+                            CommitInfo: (SubmissionCommitInfo?)null);
+                    }
+
                     var routeData = await _unitOfWork.TransportOffers.GetRouteDataForBookingAsync(existingOffer.Id, ct);
                     var stops = routeData?.Stops ?? [];
                     var (boardIndex, _, segmentError) = MultiStopRouteHelper.ResolveSegmentBounds(

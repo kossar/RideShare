@@ -3,6 +3,7 @@ using RideShare.Application.Common;
 using RideShare.Application.DTOs.Ad;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Transport;
+using RideShare.Application.DTOs.TransportNeed;
 using RideShare.Application.DTOs.TransportOffer;
 using RideShare.Application.Helpers;
 using RideShare.Application.Interfaces;
@@ -1190,6 +1191,169 @@ public class TransportServiceTests
     }
 
     [Fact]
+    public async Task OfferForNeedAsync_WithExistingOfferOutsideDepartureCompatibilityWindow_ReturnsConflict()
+    {
+        var fixedNow = new DateTimeOffset(2026, 12, 12, 10, 0, 0, TimeSpan.Zero);
+        var timeProvider = new MutableTimeProvider(fixedNow);
+        var harness = CreateMatchHarness(
+            ETransportStatus.Submitted,
+            startAt: fixedNow.UtcDateTime.AddHours(6),
+            isNeedAd: true,
+            timeProvider: timeProvider);
+        var need = harness.Transport.TransportNeed!;
+        var offer = harness.Transport.TransportOffer!;
+        offer.IsAd = true;
+        offer.AvailableSeatCount = 3;
+        need.PersonCount = 1;
+        need.StartAt = fixedNow.UtcDateTime.AddHours(6);
+        offer.StartAt = fixedNow.UtcDateTime.AddHours(9); // 3h difference > 2h compatibility window
+        harness.UnitOfWork.TransportNeedRepo.NeedForUpdate = need;
+        harness.UnitOfWork.TransportOfferRepo.OfferForUpdate = offer;
+
+        var result = await harness.MatchingService.OfferForNeedAsync(
+            need.Id,
+            new OfferForNeedRequest { ExistingOfferId = offer.Id },
+            harness.DriverId);
+
+        result.Outcome.Should().Be(ServiceOutcome.Conflict);
+        result.ErrorMessage.Should().Contain("within 2 hours");
+        harness.Notifications.SentCalls.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task OfferForNeedAsync_WithExistingOfferWithinDepartureCompatibilityWindow_Succeeds()
+    {
+        var fixedNow = new DateTimeOffset(2026, 12, 12, 10, 0, 0, TimeSpan.Zero);
+        var timeProvider = new MutableTimeProvider(fixedNow);
+        var harness = CreateMatchHarness(
+            ETransportStatus.Submitted,
+            startAt: fixedNow.UtcDateTime.AddHours(6),
+            isNeedAd: true,
+            timeProvider: timeProvider);
+        var need = harness.Transport.TransportNeed!;
+        var offer = harness.Transport.TransportOffer!;
+        offer.IsAd = true;
+        offer.AvailableSeatCount = 3;
+        need.PersonCount = 1;
+        need.StartAt = fixedNow.UtcDateTime.AddHours(6);
+        offer.StartAt = fixedNow.UtcDateTime.AddHours(8); // exact 2h boundary
+        harness.UnitOfWork.TransportNeedRepo.NeedForUpdate = need;
+        harness.UnitOfWork.TransportOfferRepo.OfferForUpdate = offer;
+
+        var result = await harness.MatchingService.OfferForNeedAsync(
+            need.Id,
+            new OfferForNeedRequest { ExistingOfferId = offer.Id },
+            harness.DriverId);
+
+        result.Outcome.Should().Be(ServiceOutcome.Success);
+    }
+
+    [Fact]
+    public async Task AcceptAsync_DualAdMatch_EvaluatesOverlapAgainstOfferStartAtAndRejectsMisalignedTiming()
+    {
+        var fixedNow = new DateTimeOffset(2026, 12, 12, 10, 0, 0, TimeSpan.Zero);
+        var timeProvider = new MutableTimeProvider(fixedNow);
+        var harness = CreateMatchHarness(
+            ETransportStatus.Submitted,
+            startAt: fixedNow.UtcDateTime.AddHours(6),
+            isNeedAd: true,
+            timeProvider: timeProvider);
+        var offer = harness.Transport.TransportOffer!;
+        var need = harness.Transport.TransportNeed!;
+        offer.IsAd = true;
+        need.IsAd = true;
+        offer.StartAt = fixedNow.UtcDateTime.AddHours(5);
+        need.StartAt = fixedNow.UtcDateTime.AddHours(6).AddMinutes(30); // within 2h
+
+        var result = await harness.Service.AcceptAsync(harness.Transport.Id, harness.PassengerId);
+
+        result.Outcome.Should().Be(ServiceOutcome.Success);
+        harness.UnitOfWork.TransportRepo.OverlapChecks.Should().Contain(c =>
+            c.UserId == harness.DriverId
+            && c.StartAtUtc == offer.StartAt
+            && c.ExcludeOfferIdForDriver == offer.Id);
+        harness.UnitOfWork.TransportRepo.OverlapChecks.Should().Contain(c =>
+            c.UserId == harness.PassengerId
+            && c.StartAtUtc == offer.StartAt
+            && c.ExcludeOfferIdForDriver == null);
+
+        // If rescheduled outside compatibility window before acceptance, AcceptAsync rejects
+        var misalignedHarness = CreateMatchHarness(
+            ETransportStatus.Submitted,
+            startAt: fixedNow.UtcDateTime.AddHours(6),
+            isNeedAd: true,
+            timeProvider: timeProvider);
+        misalignedHarness.Transport.TransportOffer!.IsAd = true;
+        misalignedHarness.Transport.TransportNeed!.IsAd = true;
+        misalignedHarness.Transport.TransportOffer.StartAt = fixedNow.UtcDateTime.AddHours(4);
+        misalignedHarness.Transport.TransportNeed.StartAt = fixedNow.UtcDateTime.AddHours(8);
+
+        var misalignedResult = await misalignedHarness.Service.AcceptAsync(
+            misalignedHarness.Transport.Id,
+            misalignedHarness.PassengerId);
+
+        misalignedResult.Outcome.Should().Be(ServiceOutcome.Conflict);
+        misalignedResult.ErrorMessage.Should().Contain("within 2 hours");
+    }
+
+    [Fact]
+    public async Task LifecycleGuards_DualAdMatch_UseOfferStartAtWhenOfferAndNeedStartAtDiffer()
+    {
+        var fixedNow = new DateTimeOffset(2026, 12, 12, 10, 0, 0, TimeSpan.Zero);
+        var timeProvider = new MutableTimeProvider(fixedNow);
+
+        // Case A: Offer.StartAt already passed, Need.StartAt still in the future -> Cancel rejected, Complete/NoShow allowed
+        var offerPastHarness = CreateMatchHarness(
+            ETransportStatus.Accepted,
+            startAt: fixedNow.UtcDateTime.AddMinutes(30),
+            isNeedAd: true,
+            timeProvider: timeProvider);
+        offerPastHarness.Transport.TransportOffer!.IsAd = true;
+        offerPastHarness.Transport.TransportNeed!.IsAd = true;
+        offerPastHarness.Transport.TransportOffer.StartAt = fixedNow.UtcDateTime.AddMinutes(-30);
+        offerPastHarness.Transport.TransportNeed.StartAt = fixedNow.UtcDateTime.AddMinutes(30);
+
+        var cancelAfterOfferResult = await offerPastHarness.Service.CancelAsync(
+            offerPastHarness.Transport.Id,
+            new CancelTransportRequest { Reason = "Too late" },
+            offerPastHarness.PassengerId);
+        cancelAfterOfferResult.Outcome.Should().Be(ServiceOutcome.Conflict);
+
+        var completeAfterOfferResult = await offerPastHarness.Service.CompleteAsync(
+            offerPastHarness.Transport.Id,
+            offerPastHarness.DriverId);
+        completeAfterOfferResult.Outcome.Should().Be(ServiceOutcome.Success);
+
+        // Case B: Need.StartAt already passed, Offer.StartAt still in the future -> Complete/NoShow rejected, Cancel allowed
+        var offerFutureHarness = CreateMatchHarness(
+            ETransportStatus.Accepted,
+            startAt: fixedNow.UtcDateTime.AddMinutes(-30),
+            isNeedAd: true,
+            timeProvider: timeProvider);
+        offerFutureHarness.Transport.TransportOffer!.IsAd = true;
+        offerFutureHarness.Transport.TransportNeed!.IsAd = true;
+        offerFutureHarness.Transport.TransportOffer.StartAt = fixedNow.UtcDateTime.AddMinutes(30);
+        offerFutureHarness.Transport.TransportNeed.StartAt = fixedNow.UtcDateTime.AddMinutes(-30);
+
+        var completeBeforeOfferResult = await offerFutureHarness.Service.CompleteAsync(
+            offerFutureHarness.Transport.Id,
+            offerFutureHarness.DriverId);
+        completeBeforeOfferResult.Outcome.Should().Be(ServiceOutcome.Conflict);
+
+        var noShowBeforeOfferResult = await offerFutureHarness.Service.ReportNoShowAsync(
+            offerFutureHarness.Transport.Id,
+            new ReportNoShowRequest { Reason = "Premature no-show" },
+            offerFutureHarness.DriverId);
+        noShowBeforeOfferResult.Outcome.Should().Be(ServiceOutcome.Conflict);
+
+        var cancelBeforeOfferResult = await offerFutureHarness.Service.CancelAsync(
+            offerFutureHarness.Transport.Id,
+            new CancelTransportRequest { Reason = "Still before offer departure" },
+            offerFutureHarness.PassengerId);
+        cancelBeforeOfferResult.Outcome.Should().Be(ServiceOutcome.Success);
+    }
+
+    [Fact]
     public async Task AcceptAsync_LocksParticipantsInSortedGuidOrderAfterParentListingLock_BeforeOverlapChecks()
     {
         var harness = CreateOfferMatchHarness(ETransportStatus.Submitted);
@@ -1427,6 +1591,7 @@ public class TransportServiceTests
         public int TransactionCount { get; private set; }
         public int ClearChangeTrackerCalls { get; private set; }
         public StubTransportRepository TransportRepo { get; } = new(transport);
+        public StubTransportNeedRepository TransportNeedRepo { get; } = new();
         public StubTransportOfferRepository TransportOfferRepo { get; } = new();
         public StubNotificationRepository NotificationRepo { get; } = new();
         public StubReviewRepository ReviewRepo { get; } = new();
@@ -1436,7 +1601,7 @@ public class TransportServiceTests
 
         public ILocationRepository Locations => throw new NotSupportedException();
         public IVehicleRepository Vehicles => throw new NotSupportedException();
-        public ITransportNeedRepository TransportNeeds => throw new NotSupportedException();
+        public ITransportNeedRepository TransportNeeds => TransportNeedRepo;
         public ITransportOfferRepository TransportOffers => TransportOfferRepo;
         public ITransportRepository Transports => TransportRepo;
         public IChatMessageRepository ChatMessages => throw new NotSupportedException();
@@ -1481,6 +1646,38 @@ public class TransportServiceTests
             TransactionCount++;
             return action(cancellationToken);
         }
+    }
+
+    private sealed class StubTransportNeedRepository : ITransportNeedRepository
+    {
+        public TransportNeed? NeedForUpdate { get; set; }
+        public Action<TransportNeed>? OnLock { get; set; }
+
+        public Task<PagedResult<TransportAdListModel>> GetPagedActiveAdsAsync(Guid? filterUserId, Guid? viewerUserId, int page, int pageSize, AdFilterParams? filter = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<PagedResult<TransportAdListModel>> GetPagedActiveAdsAsync(Guid? filterUserId, Guid? viewerUserId, int page, int pageSize, AdFilterParams? filter, Guid? excludeUserId, int? maxPersonCount = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<int> CountActiveAdsAsync(Guid? filterUserId, Guid? viewerUserId, AdFilterParams? filter = null, Guid? excludeUserId = null, int? maxPersonCount = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyDictionary<Guid, int>> CountActiveAdsByAlertIdsAsync(Guid viewerUserId, IReadOnlyCollection<Guid> alertIds, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<PagedResult<TransportAdListModel>> GetPagedUserAdsAsync(Guid userId, int page, int pageSize, string? status = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<TransportAdListModel>> GetLatestActiveAdsAsync(int count, Guid? viewerUserId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TransportNeedModel?> GetDtoByIdAsync(Guid id, Guid? viewerUserId = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TransportNeed?> GetActiveEntityByIdAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TransportNeed?> GetActiveEntityForUpdateAsync(Guid id, CancellationToken cancellationToken = default) =>
+            Task.FromResult(NeedForUpdate?.Id == id ? NeedForUpdate : null);
+        public Task<TransportNeed?> GetActiveEntityForDeleteAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TransportNeed?> GetByIdForUpdateAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task LockForUpdateAsync(TransportNeed need, CancellationToken cancellationToken = default)
+        {
+            OnLock?.Invoke(need);
+            return Task.CompletedTask;
+        }
+        public Task<TransportNeed?> GetByIdForDeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<TransportNeed>> GetFutureByScheduleForDeleteAsync(Guid scheduleId, Guid userId, DateTime utcNow, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<TransportNeed>> GetFutureOpenAdsForUserAsync(Guid userId, DateTime utcNow, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> ExistsAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public TransportNeed Add(TransportNeed transportNeed) => throw new NotSupportedException();
+        public void Update(TransportNeed transportNeed) => throw new NotSupportedException();
+        public void Remove(TransportNeed transportNeed) => throw new NotSupportedException();
+        public void RemoveRange(IEnumerable<TransportNeed> transportNeeds) => throw new NotSupportedException();
     }
 
     private sealed class StubTransportOfferRepository : ITransportOfferRepository
