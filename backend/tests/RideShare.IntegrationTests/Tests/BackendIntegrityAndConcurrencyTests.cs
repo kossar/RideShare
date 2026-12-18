@@ -5018,4 +5018,197 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
             }
         }
     }
+
+    [Fact]
+    public async Task SessionRevocationService_CommitsAndRollsBackRefreshTokensAndDevicesAtomically()
+    {
+        var email = $"session_revoke_tx_{Guid.NewGuid():N}@test.com";
+        await CreateAuthenticatedClientAsync(email);
+        Guid userId;
+        var family1 = Guid.NewGuid();
+        var family2 = Guid.NewGuid();
+        var token1Id = Guid.NewGuid();
+        var token2Id = Guid.NewGuid();
+        var device1Id = Guid.NewGuid();
+        var device2Id = Guid.NewGuid();
+        var now = DateTime.UtcNow;
+
+        using (var seedScope = _factory.Services.CreateScope())
+        {
+            var db = seedScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            userId = await db.Users.AsNoTracking().Where(u => u.Email == email).Select(u => u.Id).SingleAsync();
+            db.RefreshTokens.AddRange(
+                RefreshToken.Create(token1Id, userId, family1, $"hash-{token1Id:N}", now.AddDays(7), "Device 1"),
+                RefreshToken.Create(token2Id, userId, family2, $"hash-{token2Id:N}", now.AddDays(7), "Device 2"));
+            db.UserDevices.AddRange(
+                new UserDevice
+                {
+                    Id = device1Id,
+                    UserId = userId,
+                    SessionFamilyId = family1,
+                    Platform = EDevicePlatform.Android,
+                    PushToken = $"push-{device1Id:N}",
+                    DeviceName = "Device 1",
+                    LastSeenAt = now
+                },
+                new UserDevice
+                {
+                    Id = device2Id,
+                    UserId = userId,
+                    SessionFamilyId = family2,
+                    Platform = EDevicePlatform.iOS,
+                    PushToken = $"push-{device2Id:N}",
+                    DeviceName = "Device 2",
+                    LastSeenAt = now
+                });
+            await db.SaveChangesAsync();
+        }
+
+        async Task AssertTokensAndDevicesActiveAsync()
+        {
+            using var verifyScope = _factory.Services.CreateScope();
+            var db = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var tokens = await db.RefreshTokens
+                .AsNoTracking()
+                .Where(t => t.Id == token1Id || t.Id == token2Id)
+                .ToListAsync();
+            var devices = await db.UserDevices
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .Where(d => d.Id == device1Id || d.Id == device2Id)
+                .ToListAsync();
+
+            tokens.Should().HaveCount(2);
+            tokens.Should().OnlyContain(t => t.RevokedAt == null);
+            devices.Should().HaveCount(2);
+            devices.Should().OnlyContain(d => !d.IsDeleted);
+        }
+
+        // Failure in UserDevices soft-delete must roll back RefreshTokens revocation atomically
+        // (especially on PostgreSQL where ExecuteUpdateAsync runs immediately inside the transaction).
+        using (var failScope = _factory.Services.CreateScope())
+        {
+            var realUow = failScope.ServiceProvider.GetRequiredService<IUnitOfWork>();
+            var failingUow = new FailingDeviceSoftDeleteUnitOfWork(realUow);
+            var revocationService = new SessionRevocationService(failingUow);
+
+            await FluentActions.Invoking(() => revocationService.RevokeSessionFamilyAsync(userId, family1))
+                .Should().ThrowAsync<InvalidOperationException>();
+        }
+        await AssertTokensAndDevicesActiveAsync();
+
+        using (var failScope = _factory.Services.CreateScope())
+        {
+            var realUow = failScope.ServiceProvider.GetRequiredService<IUnitOfWork>();
+            var failingUow = new FailingDeviceSoftDeleteUnitOfWork(realUow);
+            var revocationService = new SessionRevocationService(failingUow);
+
+            await FluentActions.Invoking(() => revocationService.RevokeOtherSessionsAsync(userId, family1))
+                .Should().ThrowAsync<InvalidOperationException>();
+        }
+        await AssertTokensAndDevicesActiveAsync();
+
+        using (var failScope = _factory.Services.CreateScope())
+        {
+            var realUow = failScope.ServiceProvider.GetRequiredService<IUnitOfWork>();
+            var failingUow = new FailingDeviceSoftDeleteUnitOfWork(realUow);
+            var revocationService = new SessionRevocationService(failingUow);
+
+            await FluentActions.Invoking(() => revocationService.RevokeAllUserSessionsAsync(userId))
+                .Should().ThrowAsync<InvalidOperationException>();
+        }
+        await AssertTokensAndDevicesActiveAsync();
+
+        // Success path commits both tables together.
+        using (var okScope = _factory.Services.CreateScope())
+        {
+            var revocationService = okScope.ServiceProvider.GetRequiredService<ISessionRevocationService>();
+            await revocationService.RevokeOtherSessionsAsync(userId, family1);
+        }
+
+        using (var verifyScope = _factory.Services.CreateScope())
+        {
+            var db = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var t1 = await db.RefreshTokens.AsNoTracking().SingleAsync(t => t.Id == token1Id);
+            var t2 = await db.RefreshTokens.AsNoTracking().SingleAsync(t => t.Id == token2Id);
+            var d1 = await db.UserDevices.IgnoreQueryFilters().AsNoTracking().SingleAsync(d => d.Id == device1Id);
+            var d2 = await db.UserDevices.IgnoreQueryFilters().AsNoTracking().SingleAsync(d => d.Id == device2Id);
+
+            t1.RevokedAt.Should().BeNull();
+            d1.IsDeleted.Should().BeFalse();
+            t2.RevokedAt.Should().NotBeNull();
+            d2.IsDeleted.Should().BeTrue();
+        }
+
+        using (var okScope = _factory.Services.CreateScope())
+        {
+            var revocationService = okScope.ServiceProvider.GetRequiredService<ISessionRevocationService>();
+            await revocationService.RevokeAllUserSessionsAsync(userId);
+        }
+
+        using (var verifyScope = _factory.Services.CreateScope())
+        {
+            var db = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var t1 = await db.RefreshTokens.AsNoTracking().SingleAsync(t => t.Id == token1Id);
+            var d1 = await db.UserDevices.IgnoreQueryFilters().AsNoTracking().SingleAsync(d => d.Id == device1Id);
+
+            t1.RevokedAt.Should().NotBeNull();
+            d1.IsDeleted.Should().BeTrue();
+        }
+    }
+
+    private sealed class FailingDeviceSoftDeleteUnitOfWork(IUnitOfWork inner) : IUnitOfWork
+    {
+        public ILocationRepository Locations => inner.Locations;
+        public IVehicleRepository Vehicles => inner.Vehicles;
+        public ITransportNeedRepository TransportNeeds => inner.TransportNeeds;
+        public ITransportOfferRepository TransportOffers => inner.TransportOffers;
+        public IOfferWaitlistRepository OfferWaitlists => inner.OfferWaitlists;
+        public ITransportRepository Transports => inner.Transports;
+        public IChatMessageRepository ChatMessages => inner.ChatMessages;
+        public INotificationRepository Notifications => inner.Notifications;
+        public INotificationPreferenceRepository NotificationPreferences => inner.NotificationPreferences;
+        public IDepartureReminderLogRepository DepartureReminderLogs => inner.DepartureReminderLogs;
+        public ITripShareRepository TripShares => inner.TripShares;
+        public IUserDeviceRepository UserDevices { get; } = new ThrowingSoftDeleteUserDeviceRepository(inner.UserDevices);
+        public IReviewRepository Reviews => inner.Reviews;
+        public IReportRepository Reports => inner.Reports;
+        public IFaqRepository Faqs => inner.Faqs;
+        public ISavedAlertRepository SavedAlerts => inner.SavedAlerts;
+        public IUserBlockRepository UserBlocks => inner.UserBlocks;
+        public IRefreshTokenRepository RefreshTokens => inner.RefreshTokens;
+        public IUserRepository Users => inner.Users;
+
+        public Schedule AddSchedule(Schedule schedule) => inner.AddSchedule(schedule);
+        public void Detach(object entity) => inner.Detach(entity);
+        public void ClearChangeTracker() => inner.ClearChangeTracker();
+        public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) => inner.SaveChangesAsync(cancellationToken);
+        public Task<T> ExecuteInTransactionAsync<T>(Func<CancellationToken, Task<T>> action, CancellationToken cancellationToken = default) =>
+            inner.ExecuteInTransactionAsync(action, cancellationToken);
+        public Task<ServiceResult> ExecuteInTransactionAsync(Func<CancellationToken, Task<ServiceResult>> action, CancellationToken cancellationToken = default) =>
+            inner.ExecuteInTransactionAsync(action, cancellationToken);
+        public Task<ServiceResult<T>> ExecuteInTransactionAsync<T>(Func<CancellationToken, Task<ServiceResult<T>>> action, CancellationToken cancellationToken = default) where T : notnull =>
+            inner.ExecuteInTransactionAsync(action, cancellationToken);
+    }
+
+    private sealed class ThrowingSoftDeleteUserDeviceRepository(IUserDeviceRepository inner) : IUserDeviceRepository
+    {
+        public Task<PagedResult<RideShare.Application.DTOs.Device.UserDeviceModel>> GetPagedForUserAsync(Guid userId, int page, int pageSize, CancellationToken cancellationToken = default) =>
+            inner.GetPagedForUserAsync(userId, page, pageSize, cancellationToken);
+        public Task<UserDevice?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) => inner.GetByIdAsync(id, cancellationToken);
+        public Task<UserDevice?> GetActiveByPushTokenAsync(string pushToken, CancellationToken cancellationToken = default) => inner.GetActiveByPushTokenAsync(pushToken, cancellationToken);
+        public Task<UserDevice?> GetActiveByUserAndPushTokenAsync(Guid userId, string pushToken, CancellationToken cancellationToken = default) => inner.GetActiveByUserAndPushTokenAsync(userId, pushToken, cancellationToken);
+        public Task<IReadOnlyList<UserPushTarget>> GetPushTargetsForUserAsync(Guid userId, CancellationToken cancellationToken = default) => inner.GetPushTargetsForUserAsync(userId, cancellationToken);
+        public Task<IReadOnlyList<UserPushTarget>> GetPushTargetsForUsersAsync(IReadOnlyCollection<Guid> userIds, CancellationToken cancellationToken = default) => inner.GetPushTargetsForUsersAsync(userIds, cancellationToken);
+        public UserDevice Add(UserDevice device) => inner.Add(device);
+        public void Detach(UserDevice device) => inner.Detach(device);
+        public Task<int> SoftDeleteByUserIdAsync(Guid userId, DateTime deletedAtUtc, CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("Simulated UserDevice soft-delete failure.");
+        public Task<int> SoftDeleteBySessionFamilyAsync(Guid userId, Guid sessionFamilyId, DateTime deletedAtUtc, CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("Simulated UserDevice soft-delete failure.");
+        public Task<int> SoftDeleteOtherSessionFamiliesAsync(Guid userId, Guid currentSessionFamilyId, DateTime deletedAtUtc, CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("Simulated UserDevice soft-delete failure.");
+        public Task<int> SoftDeleteByPushTokenAsync(string pushToken, DateTime deletedAtUtc, CancellationToken cancellationToken = default) =>
+            inner.SoftDeleteByPushTokenAsync(pushToken, deletedAtUtc, cancellationToken);
+    }
 }

@@ -834,7 +834,7 @@ public class AccountServiceTests
         harness.UnitOfWork.UserDeviceRepo.SoftDeletedUsers.Should().BeEmpty();
         harness.RealtimeRevoker.DisconnectedUsers.Should().BeEmpty();
 
-        // 2. LockedOut -> 423 Locked (account_locked), revokes sessions + push devices + SignalR connections outside transaction
+        // 2. LockedOut -> 423 Locked (account_locked), revokes sessions + push devices in a dedicated revocation transaction + SignalR disconnect
         harness.SignInManager.SignInResultOverride = SignInResult.LockedOut;
         var lockedOutResult = await harness.ProfileService.ChangePasswordAsync(user.Id, new ChangePasswordRequest
         {
@@ -845,7 +845,8 @@ public class AccountServiceTests
         lockedOutResult.Outcome.Should().Be(ServiceOutcome.LockedOut);
         lockedOutResult.ErrorCode.Should().Be(ApiErrorCodes.AccountLocked);
         harness.SignInManager.LastLockoutOnFailure.Should().BeTrue();
-        harness.UnitOfWork.TransactionCount.Should().Be(0);
+        harness.UnitOfWork.TransactionCount.Should().Be(1);
+        harness.UnitOfWork.CommittedTransactionCount.Should().Be(1);
         harness.UnitOfWork.RolledBackTransactionCount.Should().Be(0);
         user.PasswordHash.Should().Be(initialHash);
         user.SecurityStamp.Should().Be(initialStamp);
