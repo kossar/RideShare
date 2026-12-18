@@ -2384,6 +2384,329 @@ public class ConcurrencyLockingUnitTests
         uow.SaveChangesCount.Should().Be(0);
     }
 
+    [Fact]
+    public async Task TransportOfferService_UpdateAsync_LocksLocationsInDeterministicIdOrderAndVehicleBeforeOffer()
+    {
+        var ownerId = Guid.NewGuid();
+        var now = new DateTime(2026, 6, 1, 10, 0, 0, DateTimeKind.Utc);
+
+        var oldStart = new Location { Id = Guid.NewGuid(), UserId = ownerId, Country = "Estonia", City = "Tallinn", Address = "Old Start 1" };
+        var oldDest = new Location { Id = Guid.NewGuid(), UserId = ownerId, Country = "Estonia", City = "Tartu", Address = "Old Dest 1" };
+        var oldVehicle = new Vehicle { Id = Guid.NewGuid(), UserId = ownerId, Make = "Skoda", Model = "Octavia", Number = "111AAA" };
+
+        var lowLocId = Guid.Parse("00000000-0000-0000-0000-000000000010");
+        var highLocId = Guid.Parse("00000000-0000-0000-0000-000000000090");
+        var newStart = new Location { Id = highLocId, UserId = ownerId, Country = "Estonia", City = "Parnu", Address = "New Start 2" };
+        var newDest = new Location { Id = lowLocId, UserId = ownerId, Country = "Estonia", City = "Narva", Address = "New Dest 2" };
+        var newVehicle = new Vehicle { Id = Guid.NewGuid(), UserId = ownerId, Make = "Toyota", Model = "Corolla", Number = "222BBB" };
+
+        var offer = new TransportOffer
+        {
+            Id = Guid.NewGuid(),
+            UserId = ownerId,
+            IsAd = true,
+            AvailableSeatCount = 3,
+            Price = 15m,
+            StartAt = now.AddDays(2),
+            StartLocationId = oldStart.Id,
+            StartLocation = oldStart,
+            DestinationLocationId = oldDest.Id,
+            DestinationLocation = oldDest,
+            VehicleId = oldVehicle.Id,
+            Vehicle = oldVehicle
+        };
+
+        var events = new List<string>();
+        var uow = new LockingTestUnitOfWork
+        {
+            LocationRepo =
+            {
+                Locations =
+                {
+                    [newStart.Id] = newStart,
+                    [newDest.Id] = newDest
+                },
+                OnLock = loc => events.Add($"lock-location:{loc.Id}")
+            },
+            VehicleRepo =
+            {
+                Vehicle = newVehicle,
+                OnLock = veh => events.Add($"lock-vehicle:{veh.Id}")
+            },
+            OfferRepo =
+            {
+                Offer = offer,
+                OnLock = o => events.Add($"lock-offer:{o.Id}")
+            }
+        };
+
+        var service = new TransportOfferService(
+            uow,
+            new NoOpSavedAlertService(),
+            new NoOpMatchLifecycleService(),
+            NullLogger<TransportOfferService>.Instance,
+            timeProvider: new FixedTimeProvider(now));
+
+        var result = await service.UpdateAsync(offer.Id, new UpdateTransportOfferRequest
+        {
+            StartLocationId = newStart.Id,
+            DestinationLocationId = newDest.Id,
+            VehicleId = newVehicle.Id,
+            AvailableSeatCount = 3,
+            Price = 20m,
+            AcceptedPaymentMethods = ["Cash"],
+            StartAt = now.AddDays(2)
+        }, ownerId);
+
+        result.IsSuccess.Should().BeTrue();
+        events.Should().Equal(
+            $"lock-location:{lowLocId}",
+            $"lock-location:{highLocId}",
+            $"lock-vehicle:{newVehicle.Id}",
+            $"lock-offer:{offer.Id}");
+        offer.StartLocationId.Should().Be(newStart.Id);
+        offer.DestinationLocationId.Should().Be(newDest.Id);
+        offer.VehicleId.Should().Be(newVehicle.Id);
+    }
+
+    [Fact]
+    public async Task TransportOfferService_UpdateAsync_EchoingSnapshotStartWhileSwitchingDest_PreLocksDestBeforeOffer()
+    {
+        var ownerId = Guid.NewGuid();
+        var now = new DateTime(2026, 6, 1, 10, 0, 0, DateTimeKind.Utc);
+
+        // Snapshot ID sorts BEFORE newDest ID; TryLockActiveLocationsAsync must not short-circuit on the snapshot.
+        var snapshotStartId = Guid.Parse("00000000-0000-0000-0000-000000000005");
+        var newDestId = Guid.Parse("00000000-0000-0000-0000-000000000050");
+        var snapshotStart = new Location { Id = snapshotStartId, UserId = ownerId, Country = "Estonia", City = "Tallinn", Address = "Snap 1", IsSnapshot = true };
+        var oldDest = new Location { Id = Guid.NewGuid(), UserId = ownerId, Country = "Estonia", City = "Tartu", Address = "Old Dest 1" };
+        var newDest = new Location { Id = newDestId, UserId = ownerId, Country = "Estonia", City = "Viljandi", Address = "New Dest 2" };
+        var snapshotVehicle = new Vehicle { Id = Guid.NewGuid(), UserId = ownerId, Make = "Skoda", Model = "Fabia", Number = "333CCC", IsSnapshot = true };
+
+        var offer = new TransportOffer
+        {
+            Id = Guid.NewGuid(),
+            UserId = ownerId,
+            IsAd = true,
+            AvailableSeatCount = 3,
+            Price = 15m,
+            StartAt = now.AddDays(2),
+            StartLocationId = snapshotStart.Id,
+            StartLocation = snapshotStart,
+            DestinationLocationId = oldDest.Id,
+            DestinationLocation = oldDest,
+            VehicleId = snapshotVehicle.Id,
+            Vehicle = snapshotVehicle
+        };
+
+        var events = new List<string>();
+        var uow = new LockingTestUnitOfWork
+        {
+            LocationRepo =
+            {
+                Locations =
+                {
+                    [snapshotStart.Id] = snapshotStart,
+                    [newDest.Id] = newDest
+                },
+                OnLock = loc => events.Add($"lock-location:{loc.Id}")
+            },
+            OfferRepo =
+            {
+                Offer = offer,
+                OnLock = o => events.Add($"lock-offer:{o.Id}")
+            }
+        };
+
+        var service = new TransportOfferService(
+            uow,
+            new NoOpSavedAlertService(),
+            new NoOpMatchLifecycleService(),
+            NullLogger<TransportOfferService>.Instance,
+            timeProvider: new FixedTimeProvider(now));
+
+        var result = await service.UpdateAsync(offer.Id, new UpdateTransportOfferRequest
+        {
+            StartLocationId = snapshotStart.Id,
+            DestinationLocationId = newDest.Id,
+            VehicleId = snapshotVehicle.Id,
+            AvailableSeatCount = 3,
+            Price = 18m,
+            AcceptedPaymentMethods = ["Cash"],
+            StartAt = now.AddDays(2)
+        }, ownerId);
+
+        result.IsSuccess.Should().BeTrue();
+        events.Should().Equal($"lock-location:{newDestId}", $"lock-offer:{offer.Id}");
+        offer.StartLocationId.Should().Be(snapshotStart.Id);
+        offer.DestinationLocationId.Should().Be(newDest.Id);
+        offer.VehicleId.Should().Be(snapshotVehicle.Id);
+    }
+
+    [Fact]
+    public async Task TransportOfferService_UpdateAsync_PreservesPostLockCoWReassignmentWhenNoLocationIdOverrideProvided()
+    {
+        var ownerId = Guid.NewGuid();
+        var now = new DateTime(2026, 6, 1, 10, 0, 0, DateTimeKind.Utc);
+
+        var savedStart = new Location { Id = Guid.NewGuid(), UserId = ownerId, Country = "Estonia", City = "Tallinn", Address = "Viru 1" };
+        var snapshotStart = new Location { Id = Guid.NewGuid(), UserId = ownerId, Country = "Estonia", City = "Tallinn", Address = "Viru 1", IsSnapshot = true };
+        var dest = new Location { Id = Guid.NewGuid(), UserId = ownerId, Country = "Estonia", City = "Tartu", Address = "Riia 2" };
+        var vehicle = new Vehicle { Id = Guid.NewGuid(), UserId = ownerId, Make = "Skoda", Model = "Octavia", Number = "123ABC" };
+
+        var offer = new TransportOffer
+        {
+            Id = Guid.NewGuid(),
+            UserId = ownerId,
+            IsAd = true,
+            AvailableSeatCount = 3,
+            Price = 15m,
+            StartAt = now.AddDays(2),
+            StartLocationId = savedStart.Id,
+            StartLocation = savedStart,
+            DestinationLocationId = dest.Id,
+            DestinationLocation = dest,
+            VehicleId = vehicle.Id,
+            Vehicle = vehicle
+        };
+
+        var uow = new LockingTestUnitOfWork
+        {
+            OfferRepo =
+            {
+                Offer = offer,
+                OnLock = o =>
+                {
+                    // Simulate concurrent CopyOnWriteSnapshotHelper.ReassignReferencesAsync committed before lock reload.
+                    o.StartLocationId = snapshotStart.Id;
+                    o.StartLocation = snapshotStart;
+                }
+            }
+        };
+
+        var service = new TransportOfferService(
+            uow,
+            new NoOpSavedAlertService(),
+            new NoOpMatchLifecycleService(),
+            NullLogger<TransportOfferService>.Instance,
+            timeProvider: new FixedTimeProvider(now));
+
+        var result = await service.UpdateAsync(offer.Id, new UpdateTransportOfferRequest
+        {
+            AvailableSeatCount = 3,
+            Price = 22m,
+            AcceptedPaymentMethods = ["Cash"],
+            StartAt = now.AddDays(2)
+        }, ownerId);
+
+        result.IsSuccess.Should().BeTrue();
+        offer.Price.Should().Be(22m);
+        offer.StartLocationId.Should().Be(snapshotStart.Id);
+        offer.StartLocation.Should().BeSameAs(snapshotStart);
+    }
+
+    [Fact]
+    public async Task TransportNeedService_UpdateAsync_LocksLocationsInDeterministicIdOrderBeforeNeedAndLinkedOffer()
+    {
+        var ownerId = Guid.NewGuid();
+        var driverId = Guid.NewGuid();
+        var now = new DateTime(2026, 6, 1, 10, 0, 0, DateTimeKind.Utc);
+
+        var oldStart = new Location { Id = Guid.NewGuid(), UserId = ownerId, Country = "Estonia", City = "Tallinn", Address = "Old Start 1" };
+        var oldDest = new Location { Id = Guid.NewGuid(), UserId = ownerId, Country = "Estonia", City = "Tartu", Address = "Old Dest 1" };
+
+        var lowLocId = Guid.Parse("00000000-0000-0000-0000-000000000020");
+        var highLocId = Guid.Parse("00000000-0000-0000-0000-000000000080");
+        var newStart = new Location { Id = highLocId, UserId = ownerId, Country = "Estonia", City = "Parnu", Address = "New Start 2" };
+        var newDest = new Location { Id = lowLocId, UserId = ownerId, Country = "Estonia", City = "Narva", Address = "New Dest 2" };
+
+        var need = new TransportNeed
+        {
+            Id = Guid.NewGuid(),
+            UserId = ownerId,
+            IsAd = true,
+            PersonCount = 1,
+            Price = 15m,
+            StartAt = now.AddDays(2),
+            StartLocationId = oldStart.Id,
+            StartLocation = oldStart,
+            DestinationLocationId = oldDest.Id,
+            DestinationLocation = oldDest
+        };
+        var linkedOffer = new TransportOffer
+        {
+            Id = Guid.NewGuid(),
+            UserId = driverId,
+            IsAd = true,
+            AvailableSeatCount = 4,
+            Price = 15m,
+            StartAt = now.AddDays(2),
+            StartLocationId = oldStart.Id,
+            DestinationLocationId = oldDest.Id,
+            VehicleId = Guid.NewGuid()
+        };
+
+        var events = new List<string>();
+        var uow = new LockingTestUnitOfWork
+        {
+            LocationRepo =
+            {
+                Locations =
+                {
+                    [newStart.Id] = newStart,
+                    [newDest.Id] = newDest
+                },
+                OnLock = loc => events.Add($"lock-location:{loc.Id}")
+            },
+            NeedRepo =
+            {
+                Need = need,
+                OnLock = n => events.Add($"lock-need:{n.Id}")
+            },
+            OfferRepo =
+            {
+                Offer = linkedOffer,
+                OnLock = o => events.Add($"lock-offer:{o.Id}")
+            },
+            TransportRepo =
+            {
+                AcceptedMatchForNeed = new AcceptedNeedMatchInfo(
+                    Guid.NewGuid(),
+                    linkedOffer.Id,
+                    OfferIsAd: true,
+                    OfferAvailableSeatCount: 4,
+                    PickupStopId: null,
+                    DropoffStopId: null,
+                    OfferUserId: driverId)
+            }
+        };
+
+        var service = new TransportNeedService(
+            uow,
+            new NoOpSavedAlertService(),
+            new NoOpMatchLifecycleService(),
+            NullLogger<TransportNeedService>.Instance,
+            timeProvider: new FixedTimeProvider(now));
+
+        var result = await service.UpdateAsync(need.Id, new UpdateTransportNeedRequest
+        {
+            StartLocationId = newStart.Id,
+            DestinationLocationId = newDest.Id,
+            PersonCount = 2,
+            Price = 18m,
+            StartAt = now.AddDays(2)
+        }, ownerId);
+
+        result.IsSuccess.Should().BeTrue();
+        events.Should().Equal(
+            $"lock-location:{lowLocId}",
+            $"lock-location:{highLocId}",
+            $"lock-need:{need.Id}",
+            $"lock-offer:{linkedOffer.Id}");
+        need.StartLocationId.Should().Be(newStart.Id);
+        need.DestinationLocationId.Should().Be(newDest.Id);
+    }
+
     private sealed class FixedTimeProvider(DateTime utcNow) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() =>

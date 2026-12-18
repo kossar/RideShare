@@ -325,6 +325,15 @@ public class TransportNeedService : ITransportNeedService
     {
         var updateState = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
+            // Lock referenced saved Location(s) in deterministic ID order BEFORE locking TransportNeed
+            // to match CopyOnWriteSnapshotHelper's Location -> TransportNeed -> TransportOffer order.
+            var (preLockedStartLocation, preLockedDestLocation) = await AdReferenceHelper.TryLockActiveLocationsAsync(
+                _unitOfWork,
+                userId,
+                model.StartLocationId,
+                model.DestinationLocationId,
+                ct);
+
             var existing = await _unitOfWork.TransportNeeds.GetByIdForUpdateAsync(id, userId, ct);
             if (existing == null)
             {
@@ -399,27 +408,27 @@ public class TransportNeedService : ITransportNeedService
                 return UpdateFailure(ServiceResult.BadRequest("Departure time must be in the future."));
             }
 
-            var startResult = await AdReferenceHelper.ResolveUpdatedLocationAsync(
+            var startResult = AdReferenceHelper.ResolvePreLockedUpdatedLocation(
                 _unitOfWork,
                 userId,
                 existing.StartLocation,
                 existing.StartLocationId,
                 model.StartLocationId,
-                model.StartLocation,
-                ct);
+                preLockedStartLocation,
+                model.StartLocation);
             if (!startResult.Found)
             {
                 return UpdateFailure(ServiceResult.NotFound("Referenced start location was not found."));
             }
 
-            var destResult = await AdReferenceHelper.ResolveUpdatedLocationAsync(
+            var destResult = AdReferenceHelper.ResolvePreLockedUpdatedLocation(
                 _unitOfWork,
                 userId,
                 existing.DestinationLocation,
                 existing.DestinationLocationId,
                 model.DestinationLocationId,
-                model.DestinationLocation,
-                ct);
+                preLockedDestLocation,
+                model.DestinationLocation);
             if (!destResult.Found)
             {
                 return UpdateFailure(ServiceResult.NotFound("Referenced destination location was not found."));

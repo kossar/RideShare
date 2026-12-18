@@ -4197,4 +4197,243 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
             }
         }
     }
+
+    [Fact]
+    public async Task ConcurrentAdUpdateAndCopyOnWriteLocationVehicleUpdate_CompletesWithoutDeadlockOrLostReassignment()
+    {
+        var user = await CreateAuthenticatedClientAsync($"cow_deadlock_{Guid.NewGuid():N}@test.com");
+
+        var locA = await (await user.PostAsJsonAsync("api/v1/Locations", new CreateUpdateLocationModel
+        {
+            Country = "Estonia",
+            City = "Tallinn",
+            Address = "Viru 1"
+        })).Content.ReadFromJsonAsync<LocationModel>();
+        var locB = await (await user.PostAsJsonAsync("api/v1/Locations", new CreateUpdateLocationModel
+        {
+            Country = "Estonia",
+            City = "Tartu",
+            Address = "Riia 2"
+        })).Content.ReadFromJsonAsync<LocationModel>();
+        var locC = await (await user.PostAsJsonAsync("api/v1/Locations", new CreateUpdateLocationModel
+        {
+            Country = "Estonia",
+            City = "Parnu",
+            Address = "Ranna 3"
+        })).Content.ReadFromJsonAsync<LocationModel>();
+        var vehA = await (await user.PostAsJsonAsync("api/v1/Vehicles", new CreateUpdateVehicleModel
+        {
+            Make = "Skoda",
+            Model = "Octavia",
+            Number = "528AAA"
+        })).Content.ReadFromJsonAsync<VehicleModel>();
+        var vehB = await (await user.PostAsJsonAsync("api/v1/Vehicles", new CreateUpdateVehicleModel
+        {
+            Make = "Toyota",
+            Model = "Corolla",
+            Number = "528BBB"
+        })).Content.ReadFromJsonAsync<VehicleModel>();
+
+        var futureStart = DateTime.UtcNow.AddDays(5);
+
+        var createOfferResp = await user.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocationId = locA!.Id,
+            DestinationLocationId = locB!.Id,
+            VehicleId = vehA!.Id,
+            AvailableSeatCount = 3,
+            Price = 15m,
+            AcceptedPaymentMethods = ["Cash"],
+            IsAd = true,
+            StartAt = futureStart
+        });
+        createOfferResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var offer = await createOfferResp.Content.ReadFromJsonAsync<TransportOfferModel>();
+
+        var createNeedResp = await user.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            StartLocationId = locA.Id,
+            DestinationLocationId = locB.Id,
+            PersonCount = 1,
+            Price = 12m,
+            IsAd = true,
+            StartAt = futureStart
+        });
+        createNeedResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var need = await createNeedResp.Content.ReadFromJsonAsync<TransportNeedModel>();
+
+        // Run concurrent rounds of:
+        //  - Offer update referencing locA/locB/locC and vehA/vehB (alternating endpoint order)
+        //  - Need update referencing locA/locB/locC (alternating endpoint order)
+        //  - Copy-on-write Location update on locA and locB (which locks Location -> updates Need & Offer)
+        //  - Copy-on-write Vehicle update on vehA (which locks Vehicle -> updates Offer)
+        var rounds = IsPostgres() ? 10 : 3;
+        for (var i = 0; i < rounds; i++)
+        {
+            var swapEndpoints = i % 2 == 1;
+            var offerStartId = swapEndpoints ? locC!.Id : locA.Id;
+            var offerDestId = swapEndpoints ? locA.Id : locB.Id;
+            var needStartId = swapEndpoints ? locB.Id : locA.Id;
+            var needDestId = swapEndpoints ? locA.Id : locC!.Id;
+            var offerVehId = swapEndpoints ? vehB!.Id : vehA.Id;
+
+            var offerUpdateTask = user.PutAsJsonAsync($"api/v1/TransportOffers/{offer!.Id}", new UpdateTransportOfferRequest
+            {
+                StartLocationId = offerStartId,
+                DestinationLocationId = offerDestId,
+                VehicleId = offerVehId,
+                AvailableSeatCount = 3,
+                Price = 15m + i,
+                AcceptedPaymentMethods = ["Cash"],
+                StartAt = futureStart.AddHours(i)
+            });
+
+            var needUpdateTask = user.PutAsJsonAsync($"api/v1/TransportNeeds/{need!.Id}", new UpdateTransportNeedRequest
+            {
+                StartLocationId = needStartId,
+                DestinationLocationId = needDestId,
+                PersonCount = 1,
+                Price = 12m + i,
+                StartAt = futureStart.AddHours(i)
+            });
+
+            var locAUpdateTask = user.PutAsJsonAsync($"api/v1/Locations/{locA.Id}", new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                City = "Tallinn",
+                Address = $"Viru {10 + i}"
+            });
+
+            var locBUpdateTask = user.PutAsJsonAsync($"api/v1/Locations/{locB.Id}", new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                City = "Tartu",
+                Address = $"Riia {20 + i}"
+            });
+
+            var vehAUpdateTask = user.PutAsJsonAsync($"api/v1/Vehicles/{vehA.Id}", new CreateUpdateVehicleModel
+            {
+                Make = "Skoda",
+                Model = $"Octavia R{i}",
+                Number = "528AAA"
+            });
+
+            var responses = await Task.WhenAll(
+                offerUpdateTask,
+                needUpdateTask,
+                locAUpdateTask,
+                locBUpdateTask,
+                vehAUpdateTask);
+
+            foreach (var resp in responses)
+            {
+                resp.StatusCode.Should().Be(HttpStatusCode.NoContent,
+                    $"round {i} should never fail with 500/40P01 deadlock");
+            }
+        }
+
+        // Verify saved entities reflect the final round and ads retain valid non-deleted references.
+        var finalLocA = await (await user.GetAsync($"api/v1/Locations/{locA.Id}"))
+            .Content.ReadFromJsonAsync<LocationModel>();
+        var finalLocB = await (await user.GetAsync($"api/v1/Locations/{locB.Id}"))
+            .Content.ReadFromJsonAsync<LocationModel>();
+        var finalVehA = await (await user.GetAsync($"api/v1/Vehicles/{vehA.Id}"))
+            .Content.ReadFromJsonAsync<VehicleModel>();
+        var finalOffer = await (await user.GetAsync($"api/v1/TransportOffers/{offer!.Id}"))
+            .Content.ReadFromJsonAsync<TransportOfferModel>();
+        var finalNeed = await (await user.GetAsync($"api/v1/TransportNeeds/{need!.Id}"))
+            .Content.ReadFromJsonAsync<TransportNeedModel>();
+
+        finalLocA!.Address.Should().Be($"Viru {10 + rounds - 1}");
+        finalLocB!.Address.Should().Be($"Riia {20 + rounds - 1}");
+        finalVehA!.Model.Should().Be($"Octavia R{rounds - 1}");
+        finalOffer.Should().NotBeNull();
+        finalOffer!.StartLocation.Should().NotBeNull();
+        finalOffer.DestinationLocation.Should().NotBeNull();
+        finalOffer.Vehicle.Should().NotBeNull();
+        finalNeed.Should().NotBeNull();
+        finalNeed!.StartLocation.Should().NotBeNull();
+        finalNeed.DestinationLocation.Should().NotBeNull();
+
+        // Deterministic Postgres check: concurrent CoW snapshot reassignment while an ad update without
+        // location override waits on TransportOffer FOR UPDATE must NOT be overwritten.
+        if (IsPostgres())
+        {
+            var freshLocResp = await user.PostAsJsonAsync("api/v1/Locations", new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                City = "Viljandi",
+                Address = "Original Street 1"
+            });
+            freshLocResp.StatusCode.Should().Be(HttpStatusCode.Created);
+            var freshLoc = await freshLocResp.Content.ReadFromJsonAsync<LocationModel>();
+
+            var freshOfferResp = await user.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+            {
+                StartLocationId = freshLoc!.Id,
+                DestinationLocationId = locC!.Id,
+                VehicleId = vehB!.Id,
+                AvailableSeatCount = 2,
+                Price = 25m,
+                AcceptedPaymentMethods = ["Cash"],
+                IsAd = true,
+                StartAt = futureStart.AddDays(2)
+            });
+            freshOfferResp.StatusCode.Should().Be(HttpStatusCode.Created);
+            var freshOffer = await freshOfferResp.Content.ReadFromJsonAsync<TransportOfferModel>();
+
+            using var scope1 = _factory.Services.CreateScope();
+            using var scope2 = _factory.Services.CreateScope();
+            var db1 = scope1.ServiceProvider.GetRequiredService<AppDbContext>();
+            var offerService2 = scope2.ServiceProvider.GetRequiredService<ITransportOfferService>();
+            var ownerId = (await db1.TransportOffer.AsNoTracking().SingleAsync(o => o.Id == freshOffer!.Id)).UserId;
+
+            await using var tx1 = await db1.Database.BeginTransactionAsync();
+            await db1.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT 1 FROM \"Location\" WHERE \"Id\" = {freshLoc.Id} FOR UPDATE");
+
+            // Hold both Location and TransportOffer locks in Location -> TransportOffer order while the
+            // concurrent ad update (with no location override) waits on TransportOffer FOR UPDATE.
+            await db1.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT 1 FROM \"TransportOffer\" WHERE \"Id\" = {freshOffer!.Id} FOR UPDATE");
+
+            var updateTask = Task.Run(() => offerService2.UpdateAsync(
+                freshOffer.Id,
+                new UpdateTransportOfferRequest
+                {
+                    AvailableSeatCount = 2,
+                    Price = 30m,
+                    AcceptedPaymentMethods = ["Cash"],
+                    StartAt = futureStart.AddDays(2)
+                },
+                ownerId));
+            await WaitForPostgresLockWaiterAsync(db1, updateTask);
+
+            // Simulate CopyOnWriteSnapshotHelper.UpdateAsync: create snapshot, update saved location, reassign offer FK.
+            var trackedLoc = await db1.Location.SingleAsync(l => l.Id == freshLoc.Id);
+            var snapshot = trackedLoc.CreateSnapshotCopyForUser(ownerId);
+            db1.Location.Add(snapshot);
+            trackedLoc.Address = "Updated Street 99";
+            await db1.SaveChangesAsync();
+
+            await db1.TransportOffer
+                .Where(o => !o.IsDeleted && o.StartLocationId == freshLoc.Id)
+                .ExecuteUpdateAsync(s => s.SetProperty(o => o.StartLocationId, snapshot.Id));
+            await tx1.CommitAsync();
+
+            var updateResult = await updateTask;
+            updateResult.IsSuccess.Should().BeTrue();
+
+            using var verifyScope = _factory.Services.CreateScope();
+            var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var persistedOffer = await verifyDb.TransportOffer
+                .AsNoTracking()
+                .Include(o => o.StartLocation)
+                .SingleAsync(o => o.Id == freshOffer.Id);
+            persistedOffer.Price.Should().Be(30m);
+            persistedOffer.StartLocationId.Should().Be(snapshot.Id);
+            persistedOffer.StartLocation!.IsSnapshot.Should().BeTrue();
+            persistedOffer.StartLocation.Address.Should().Be("Original Street 1");
+        }
+    }
 }
