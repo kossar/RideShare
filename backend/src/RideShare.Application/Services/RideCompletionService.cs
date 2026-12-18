@@ -159,7 +159,7 @@ public class RideCompletionService : IRideCompletionService
             _logger,
             ride,
             nowUtc,
-            cancellationToken);
+            CancellationToken.None);
     }
 
     private async Task<int> CompleteDueAcceptedRidesAsync(
@@ -206,12 +206,12 @@ public class RideCompletionService : IRideCompletionService
                 await ExpireTripSharesSafelyAsync(
                     ride.TransportId,
                     nowUtc + TripShareService.PostTerminalGracePeriod,
-                    cancellationToken);
+                    CancellationToken.None);
 
                 await ClearLiveLocationSafelyAsync(
                     ride.TransportOfferId,
                     nowUtc,
-                    cancellationToken);
+                    CancellationToken.None);
 
                 await BroadcastMatchStatusChangedSafelyAsync(
                     [ride.PassengerUserId, ride.DriverUserId],
@@ -221,13 +221,13 @@ public class RideCompletionService : IRideCompletionService
                         ride.TransportOfferId,
                         ETransportStatus.Completed.ToString(),
                         nowUtc),
-                    cancellationToken);
+                    CancellationToken.None);
 
                 await ProcessReviewRemindersForCompletedRideAsync(
                     ride,
                     nowUtc,
                     alreadyClaimed: true,
-                    cancellationToken);
+                    CancellationToken.None);
             }
 
             if (dueRides.Count < effectiveBatchSize || transitionedInBatch == 0)
@@ -295,9 +295,9 @@ public class RideCompletionService : IRideCompletionService
                         match.TransportOfferId,
                         ETransportStatus.Expired.ToString(),
                         nowUtc),
-                    cancellationToken);
+                    CancellationToken.None);
 
-                await SendExpirationNotificationSafelyAsync(match, cancellationToken);
+                await SendExpirationNotificationSafelyAsync(match, CancellationToken.None);
             }
 
             if (overdueMatches.Count < effectiveBatchSize || transitionedInBatch == 0)
