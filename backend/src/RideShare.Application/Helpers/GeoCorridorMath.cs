@@ -217,8 +217,96 @@ public static class GeoCorridorMath
         return routePoints;
     }
 
+    /// <summary>
+    /// Evaluates whether a route prefix covers the searched origin within maxDetourKm.
+    /// When <paramref name="endsAtDestination"/> is true, the origin must lie strictly before
+    /// the final point of <paramref name="prefixPoints"/> (not at the destination itself).
+    /// When false, every point in <paramref name="prefixPoints"/> already precedes the destination stop.
+    /// </summary>
+    public static bool DoesPrefixCoverOriginPoint(
+        IReadOnlyList<(double Lat, double Lon)> prefixPoints,
+        bool endsAtDestination,
+        double originLat,
+        double originLon,
+        double maxDetourKm)
+    {
+        if (prefixPoints.Count == 0)
+        {
+            return false;
+        }
+
+        if (endsAtDestination)
+        {
+            if (prefixPoints.Count == 1)
+            {
+                return false;
+            }
+
+            return DoesRouteCoverOriginPoint(prefixPoints, originLat, originLon, maxDetourKm);
+        }
+
+        return IsPointNearPolyline(prefixPoints, originLat, originLon, maxDetourKm);
+    }
+
+    /// <summary>
+    /// Evaluates whether a route suffix covers the searched destination within maxDetourKm.
+    /// When <paramref name="startsAtOrigin"/> is true, the destination must lie strictly after
+    /// the first point of <paramref name="suffixPoints"/> (not at the origin itself).
+    /// When false, every point in <paramref name="suffixPoints"/> already follows the origin stop.
+    /// </summary>
+    public static bool DoesSuffixCoverDestPoint(
+        IReadOnlyList<(double Lat, double Lon)> suffixPoints,
+        bool startsAtOrigin,
+        double destLat,
+        double destLon,
+        double maxDetourKm)
+    {
+        if (suffixPoints.Count == 0)
+        {
+            return false;
+        }
+
+        if (startsAtOrigin)
+        {
+            if (suffixPoints.Count == 1)
+            {
+                return false;
+            }
+
+            return DoesRouteCoverDestPoint(suffixPoints, destLat, destLon, maxDetourKm);
+        }
+
+        return IsPointNearPolyline(suffixPoints, destLat, destLon, maxDetourKm);
+    }
+
+    private static bool IsPointNearPolyline(
+        IReadOnlyList<(double Lat, double Lon)> routePoints,
+        double pointLat,
+        double pointLon,
+        double maxDetourKm)
+    {
+        if (routePoints.Count == 0) return false;
+        if (routePoints.Count == 1)
+        {
+            return HaversineKm(pointLat, pointLon, routePoints[0].Lat, routePoints[0].Lon) <= maxDetourKm;
+        }
+
+        for (var i = 0; i < routePoints.Count - 1; i++)
+        {
+            var a = routePoints[i];
+            var b = routePoints[i + 1];
+            var (dist, _) = ProjectPointOntoSegment(pointLat, pointLon, a.Lat, a.Lon, b.Lat, b.Lon);
+            if (dist <= maxDetourKm)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static bool DoesRouteCoverOriginPoint(
-        List<(double Lat, double Lon)> routePoints,
+        IReadOnlyList<(double Lat, double Lon)> routePoints,
         double originLat,
         double originLon,
         double maxDetourKm)
@@ -256,7 +344,7 @@ public static class GeoCorridorMath
     }
 
     private static bool DoesRouteCoverDestPoint(
-        List<(double Lat, double Lon)> routePoints,
+        IReadOnlyList<(double Lat, double Lon)> routePoints,
         double destLat,
         double destLon,
         double maxDetourKm)
@@ -292,7 +380,7 @@ public static class GeoCorridorMath
         return false;
     }
 
-    private static double ComputeTotalRouteKm(List<(double Lat, double Lon)> routePoints)
+    private static double ComputeTotalRouteKm(IReadOnlyList<(double Lat, double Lon)> routePoints)
     {
         var total = 0.0;
         for (var i = 0; i < routePoints.Count - 1; i++)

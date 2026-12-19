@@ -416,6 +416,56 @@ public static class MultiStopRouteHelper
         };
     }
 
+    public static bool MatchesOriginCorridorWithDestinationCity(
+        RouteEndpointInfo start,
+        IReadOnlyList<RouteStopInfo> activeOrderedStops,
+        RouteEndpointInfo dest,
+        double originLat,
+        double originLng,
+        string destinationCity,
+        double maxDetourKm)
+    {
+        if (string.IsNullOrWhiteSpace(destinationCity))
+        {
+            return false;
+        }
+
+        var (cities, coords) = BuildRouteArrays(start, activeOrderedStops, dest);
+        var trimmedDest = destinationCity.Trim();
+        var maxDestIndex = FindLastMatchingCityIndex(cities, trimmedDest, startIndex: 1, endIndex: cities.Length - 1);
+        if (maxDestIndex < 1)
+        {
+            return false;
+        }
+
+        return CoversOriginBeforeIndex(coords, maxDestIndex, originLat, originLng, maxDetourKm);
+    }
+
+    public static bool MatchesOriginCityWithDestCorridor(
+        RouteEndpointInfo start,
+        IReadOnlyList<RouteStopInfo> activeOrderedStops,
+        RouteEndpointInfo dest,
+        string originCity,
+        double destLat,
+        double destLng,
+        double maxDetourKm)
+    {
+        if (string.IsNullOrWhiteSpace(originCity))
+        {
+            return false;
+        }
+
+        var (cities, coords) = BuildRouteArrays(start, activeOrderedStops, dest);
+        var trimmedOrigin = originCity.Trim();
+        var minOriginIndex = FindFirstMatchingCityIndex(cities, trimmedOrigin, startIndex: 0, endIndex: cities.Length - 2);
+        if (minOriginIndex < 0)
+        {
+            return false;
+        }
+
+        return CoversDestAfterIndex(coords, minOriginIndex, destLat, destLng, maxDetourKm);
+    }
+
     public static (int BoardIndex, int AlightIndex)? FindMatchedSegmentIndices(
         RouteEndpointInfo start,
         IReadOnlyList<RouteStopInfo> activeOrderedStops,
@@ -438,21 +488,8 @@ public static class MultiStopRouteHelper
             return null;
         }
 
-        var pointCount = activeOrderedStops.Count + 2;
-        var lastIndex = pointCount - 1;
-
-        var cities = new string[pointCount];
-        var coords = new (double Lat, double Lon)?[pointCount];
-        cities[0] = start.City;
-        coords[0] = HasValidCoords(start.Latitude, start.Longitude) ? (start.Latitude!.Value, start.Longitude!.Value) : null;
-        for (var i = 0; i < activeOrderedStops.Count; i++)
-        {
-            var s = activeOrderedStops[i];
-            cities[i + 1] = s.City;
-            coords[i + 1] = HasValidCoords(s.Latitude, s.Longitude) ? (s.Latitude!.Value, s.Longitude!.Value) : null;
-        }
-        cities[lastIndex] = dest.City;
-        coords[lastIndex] = HasValidCoords(dest.Latitude, dest.Longitude) ? (dest.Latitude!.Value, dest.Longitude!.Value) : null;
+        var (cities, coords) = BuildRouteArrays(start, activeOrderedStops, dest);
+        var lastIndex = cities.Length - 1;
 
         var trimmedOrigin = hasOriginText ? originCity!.Trim() : null;
         var trimmedDest = hasDestText ? destinationCity!.Trim() : null;
@@ -460,6 +497,48 @@ public static class MultiStopRouteHelper
         bool MatchesPointText(int idx, string? query) =>
             string.IsNullOrWhiteSpace(query)
             || cities[idx].Contains(query, StringComparison.OrdinalIgnoreCase);
+
+        if (hasOriginCoords && !hasDestCoords && hasDestText)
+        {
+            var maxDestIndex = FindLastMatchingCityIndex(cities, trimmedDest!, startIndex: 1, endIndex: lastIndex);
+            if (maxDestIndex < 1
+                || !CoversOriginBeforeIndex(coords, maxDestIndex, originLat!.Value, originLng!.Value, maxDetourKm))
+            {
+                return null;
+            }
+
+            var boardIndex = FindClosestBoardingIndex(
+                coords,
+                originLat.Value,
+                originLng.Value,
+                maxDetourKm,
+                maxExclusiveIndex: maxDestIndex);
+            if (!boardIndex.HasValue)
+            {
+                return null;
+            }
+
+            var alightIndex = FindFirstMatchingCityIndex(cities, trimmedDest!, startIndex: boardIndex.Value + 1, endIndex: lastIndex);
+            return alightIndex >= 0 ? (boardIndex.Value, alightIndex) : null;
+        }
+
+        if (!hasOriginCoords && hasDestCoords && hasOriginText)
+        {
+            var minOriginIndex = FindFirstMatchingCityIndex(cities, trimmedOrigin!, startIndex: 0, endIndex: lastIndex - 1);
+            if (minOriginIndex < 0
+                || !CoversDestAfterIndex(coords, minOriginIndex, destLat!.Value, destLng!.Value, maxDetourKm))
+            {
+                return null;
+            }
+
+            var alightIndex = FindClosestAlightingIndex(
+                coords,
+                destLat.Value,
+                destLng.Value,
+                minOriginIndex,
+                maxDetourKm);
+            return alightIndex.HasValue ? (minOriginIndex, alightIndex.Value) : null;
+        }
 
         if (hasOriginCoords || hasDestCoords)
         {
@@ -472,17 +551,6 @@ public static class MultiStopRouteHelper
                     originLng!.Value,
                     maxDetourKm) ?? 0;
             }
-            else if (hasOriginText)
-            {
-                for (var b = 0; b < lastIndex; b++)
-                {
-                    if (MatchesPointText(b, trimmedOrigin))
-                    {
-                        boardIndex = b;
-                        break;
-                    }
-                }
-            }
 
             var alightIndex = lastIndex;
             if (hasDestCoords)
@@ -493,17 +561,6 @@ public static class MultiStopRouteHelper
                     destLng!.Value,
                     boardIndex,
                     maxDetourKm) ?? lastIndex;
-            }
-            else if (hasDestText)
-            {
-                for (var a = boardIndex + 1; a <= lastIndex; a++)
-                {
-                    if (MatchesPointText(a, trimmedDest))
-                    {
-                        alightIndex = a;
-                        break;
-                    }
-                }
             }
 
             if (boardIndex >= alightIndex)
@@ -557,17 +614,116 @@ public static class MultiStopRouteHelper
         return null;
     }
 
+    private static (string[] Cities, (double Lat, double Lon)?[] Coords) BuildRouteArrays(
+        RouteEndpointInfo start,
+        IReadOnlyList<RouteStopInfo> activeOrderedStops,
+        RouteEndpointInfo dest)
+    {
+        var pointCount = activeOrderedStops.Count + 2;
+        var lastIndex = pointCount - 1;
+
+        var cities = new string[pointCount];
+        var coords = new (double Lat, double Lon)?[pointCount];
+        cities[0] = start.City;
+        coords[0] = HasValidCoords(start.Latitude, start.Longitude) ? (start.Latitude!.Value, start.Longitude!.Value) : null;
+        for (var i = 0; i < activeOrderedStops.Count; i++)
+        {
+            var s = activeOrderedStops[i];
+            cities[i + 1] = s.City;
+            coords[i + 1] = HasValidCoords(s.Latitude, s.Longitude) ? (s.Latitude!.Value, s.Longitude!.Value) : null;
+        }
+        cities[lastIndex] = dest.City;
+        coords[lastIndex] = HasValidCoords(dest.Latitude, dest.Longitude) ? (dest.Latitude!.Value, dest.Longitude!.Value) : null;
+
+        return (cities, coords);
+    }
+
+    private static int FindFirstMatchingCityIndex(string[] cities, string trimmedQuery, int startIndex, int endIndex)
+    {
+        for (var i = startIndex; i <= endIndex; i++)
+        {
+            if (cities[i].Contains(trimmedQuery, StringComparison.OrdinalIgnoreCase))
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    private static int FindLastMatchingCityIndex(string[] cities, string trimmedQuery, int startIndex, int endIndex)
+    {
+        for (var i = endIndex; i >= startIndex; i--)
+        {
+            if (cities[i].Contains(trimmedQuery, StringComparison.OrdinalIgnoreCase))
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    private static bool CoversOriginBeforeIndex(
+        (double Lat, double Lon)?[] coords,
+        int maxDestIndex,
+        double originLat,
+        double originLng,
+        double maxDetourKm)
+    {
+        var prefixPoints = new List<(double Lat, double Lon)>(maxDestIndex + 1);
+        for (var i = 0; i <= maxDestIndex; i++)
+        {
+            if (coords[i].HasValue)
+            {
+                prefixPoints.Add(coords[i]!.Value);
+            }
+        }
+
+        return GeoCorridorMath.DoesPrefixCoverOriginPoint(
+            prefixPoints,
+            endsAtDestination: coords[maxDestIndex].HasValue,
+            originLat,
+            originLng,
+            maxDetourKm);
+    }
+
+    private static bool CoversDestAfterIndex(
+        (double Lat, double Lon)?[] coords,
+        int minOriginIndex,
+        double destLat,
+        double destLng,
+        double maxDetourKm)
+    {
+        var suffixPoints = new List<(double Lat, double Lon)>(coords.Length - minOriginIndex);
+        for (var i = minOriginIndex; i < coords.Length; i++)
+        {
+            if (coords[i].HasValue)
+            {
+                suffixPoints.Add(coords[i]!.Value);
+            }
+        }
+
+        return GeoCorridorMath.DoesSuffixCoverDestPoint(
+            suffixPoints,
+            startsAtOrigin: coords[minOriginIndex].HasValue,
+            destLat,
+            destLng,
+            maxDetourKm);
+    }
+
     private static int? FindClosestBoardingIndex(
         (double Lat, double Lon)?[] coords,
         double targetLat,
         double targetLng,
-        double maxDetourKm)
+        double maxDetourKm,
+        int? maxExclusiveIndex = null)
     {
-        var lastIndex = coords.Length - 1;
+        var exclusiveEnd = Math.Min(maxExclusiveIndex ?? (coords.Length - 1), coords.Length - 1);
         var bestVertexIdx = -1;
         var bestVertexDist = double.PositiveInfinity;
 
-        for (var i = 0; i < lastIndex; i++)
+        for (var i = 0; i < exclusiveEnd; i++)
         {
             if (!coords[i].HasValue) continue;
             var dist = GeoCorridorMath.HaversineKm(targetLat, targetLng, coords[i]!.Value.Lat, coords[i]!.Value.Lon);
@@ -583,21 +739,26 @@ public static class MultiStopRouteHelper
             return bestVertexIdx;
         }
 
-        // Fall back to segment projection if target is between two route points
+        // Fall back to segment projection if target is between two route points.
         var bestSegStartIdx = -1;
         var bestSegDist = double.PositiveInfinity;
-        for (var i = 0; i < lastIndex; i++)
+        var prevIdx = -1;
+        for (var i = 0; i <= exclusiveEnd; i++)
         {
-            if (!coords[i].HasValue || !coords[i + 1].HasValue) continue;
-            var (dist, _) = GeoCorridorMath.ProjectPointOntoSegment(
-                targetLat, targetLng,
-                coords[i]!.Value.Lat, coords[i]!.Value.Lon,
-                coords[i + 1]!.Value.Lat, coords[i + 1]!.Value.Lon);
-            if (dist <= maxDetourKm && dist < bestSegDist)
+            if (!coords[i].HasValue) continue;
+            if (prevIdx >= 0 && prevIdx < exclusiveEnd)
             {
-                bestSegDist = dist;
-                bestSegStartIdx = i;
+                var (dist, _) = GeoCorridorMath.ProjectPointOntoSegment(
+                    targetLat, targetLng,
+                    coords[prevIdx]!.Value.Lat, coords[prevIdx]!.Value.Lon,
+                    coords[i]!.Value.Lat, coords[i]!.Value.Lon);
+                if (dist <= maxDetourKm && dist < bestSegDist)
+                {
+                    bestSegDist = dist;
+                    bestSegStartIdx = prevIdx;
+                }
             }
+            prevIdx = i;
         }
 
         return bestSegStartIdx >= 0 ? bestSegStartIdx : null;
@@ -632,18 +793,23 @@ public static class MultiStopRouteHelper
 
         var bestSegEndIdx = -1;
         var bestSegDist = double.PositiveInfinity;
-        for (var i = minExclusiveIndex; i < lastIndex; i++)
+        var prevIdx = -1;
+        for (var i = minExclusiveIndex; i <= lastIndex; i++)
         {
-            if (!coords[i].HasValue || !coords[i + 1].HasValue) continue;
-            var (dist, _) = GeoCorridorMath.ProjectPointOntoSegment(
-                targetLat, targetLng,
-                coords[i]!.Value.Lat, coords[i]!.Value.Lon,
-                coords[i + 1]!.Value.Lat, coords[i + 1]!.Value.Lon);
-            if (dist <= maxDetourKm && dist < bestSegDist)
+            if (!coords[i].HasValue) continue;
+            if (prevIdx >= 0 && i > minExclusiveIndex)
             {
-                bestSegDist = dist;
-                bestSegEndIdx = i + 1;
+                var (dist, _) = GeoCorridorMath.ProjectPointOntoSegment(
+                    targetLat, targetLng,
+                    coords[prevIdx]!.Value.Lat, coords[prevIdx]!.Value.Lon,
+                    coords[i]!.Value.Lat, coords[i]!.Value.Lon);
+                if (dist <= maxDetourKm && dist < bestSegDist)
+                {
+                    bestSegDist = dist;
+                    bestSegEndIdx = i;
+                }
             }
+            prevIdx = i;
         }
 
         return bestSegEndIdx >= 0 ? bestSegEndIdx : null;

@@ -244,6 +244,19 @@ internal static class TransportAdQueryHelper
 
         if (hasOrigin)
         {
+            if (!string.IsNullOrWhiteSpace(filter.DestinationCity))
+            {
+                var (start, stops, dest) = ToRouteInfo(c);
+                return MultiStopRouteHelper.MatchesOriginCorridorWithDestinationCity(
+                    start,
+                    stops,
+                    dest,
+                    filter.OriginLat!.Value,
+                    filter.OriginLng!.Value,
+                    filter.DestinationCity,
+                    maxDetourKm);
+            }
+
             return GeoCorridorMath.IsOfferOriginInCorridor(
                 c.StartLat,
                 c.StartLng,
@@ -252,6 +265,19 @@ internal static class TransportAdQueryHelper
                 stopCoords,
                 filter.OriginLat!.Value,
                 filter.OriginLng!.Value,
+                maxDetourKm);
+        }
+
+        if (!string.IsNullOrWhiteSpace(filter.OriginCity))
+        {
+            var (start, stops, dest) = ToRouteInfo(c);
+            return MultiStopRouteHelper.MatchesOriginCityWithDestCorridor(
+                start,
+                stops,
+                dest,
+                filter.OriginCity,
+                filter.DestLat!.Value,
+                filter.DestLng!.Value,
                 maxDetourKm);
         }
 
@@ -305,9 +331,8 @@ internal static class TransportAdQueryHelper
             maxDetourKm);
     }
 
-    private static (int RemainingSeats, decimal SegmentPrice) ComputeCandidateSegmentMetrics(
-        CorridorCandidate c,
-        AdFilterParams filter)
+    private static (RouteEndpointInfo Start, List<RouteStopInfo> Stops, RouteEndpointInfo Dest) ToRouteInfo(
+        CorridorCandidate c)
     {
         var stops = c.StopPoints?
             .OrderBy(s => s.OrderIndex)
@@ -322,13 +347,23 @@ internal static class TransportAdQueryHelper
                 s.PriceFromStart))
             .ToList() ?? [];
 
+        return (
+            new RouteEndpointInfo(c.StartCity, null, c.StartLat, c.StartLng),
+            stops,
+            new RouteEndpointInfo(c.DestCity, null, c.DestLat, c.DestLng));
+    }
+
+    private static (int RemainingSeats, decimal SegmentPrice) ComputeCandidateSegmentMetrics(
+        CorridorCandidate c,
+        AdFilterParams filter)
+    {
+        var (start, stops, dest) = ToRouteInfo(c);
+
         var legRemaining = MultiStopRouteHelper.ComputeLegRemainingSeats(
             c.AvailableSeatCount,
             stops,
             c.AcceptedSegments ?? []);
 
-        var start = new RouteEndpointInfo(c.StartCity, null, c.StartLat, c.StartLng);
-        var dest = new RouteEndpointInfo(c.DestCity, null, c.DestLat, c.DestLng);
         var bounds = MultiStopRouteHelper.FindMatchedSegmentIndices(
             start,
             stops,
