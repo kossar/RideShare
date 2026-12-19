@@ -579,4 +579,100 @@ public class CorridorSearchIntegrationTests : IClassFixture<RideShareWebApplicat
             "api/v1/TransportNeeds?originCity=Tallinn&destinationCity=Tartu&originLat=59.4370&originLng=24.7536&destLat=58.3780&destLng=26.7290&maxDetourKm=25");
         needsTallinnToTartu!.Items.Select(i => i.Id).Should().Contain(paideNeed!.Id);
     }
+
+    [Fact]
+    public async Task OneSidedCorridorWithCityText_EnforcesForwardStopOrder_OnMultiStopOffers()
+    {
+        var driverClient = CreateClient();
+        var driverJwt = await RegisterAsync(driverClient, $"driver-mixed-order-{Guid.NewGuid():N}@test.ee");
+        driverClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverJwt);
+
+        var anonClient = CreateClient();
+        var futureDate = DateTime.UtcNow.AddDays(16);
+
+        // Multi-stop offer A -> B -> C -> D: Tallinn -> Paide -> Põltsamaa -> Tartu
+        var offerResp = await driverClient.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                City = "Tallinn",
+                Address = "Viru 10",
+                Latitude = 59.4370,
+                Longitude = 24.7536
+            },
+            DestinationLocation = new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                City = "Tartu",
+                Address = "Raekoja plats 10",
+                Latitude = 58.3780,
+                Longitude = 26.7290
+            },
+            StopLocations =
+            [
+                new StopLocationModel
+                {
+                    OrderIndex = 0,
+                    City = "Paide",
+                    Address = "Keskväljak 10",
+                    Latitude = 58.8856,
+                    Longitude = 25.5572,
+                    EstimatedOffsetMinutes = 55,
+                    PriceFromStart = 7m
+                },
+                new StopLocationModel
+                {
+                    OrderIndex = 1,
+                    City = "Põltsamaa",
+                    Address = "Kesk 10",
+                    Latitude = 58.6525,
+                    Longitude = 25.9706,
+                    EstimatedOffsetMinutes = 85,
+                    PriceFromStart = 11m
+                }
+            ],
+            Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "XC60", Number = "555ORD" },
+            AvailableSeatCount = 3,
+            Price = 16m,
+            AcceptedPaymentMethods = ["Cash"],
+            IsAd = true,
+            StartAt = futureDate
+        });
+        offerResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var offer = await offerResp.Content.ReadFromJsonAsync<TransportOfferModel>();
+        offer.Should().NotBeNull();
+
+        // 1. Reverse: Origin = C (coords, Põltsamaa), DestinationCity = B (text, Paide) -> must NOT match
+        var reverseOriginCoordsDestText = await anonClient.GetFromJsonAsync<PagedResult<TransportAdListModel>>(
+            "api/v1/TransportOffers?originLat=58.6525&originLng=25.9706&destinationCity=Paide&maxDetourKm=25");
+        reverseOriginCoordsDestText!.Items.Select(i => i.Id).Should().NotContain(offer!.Id);
+
+        var reverseOriginCoordsWithOriginCity = await anonClient.GetFromJsonAsync<PagedResult<TransportAdListModel>>(
+            "api/v1/TransportOffers?originCity=P%C3%B5ltsamaa&originLat=58.6525&originLng=25.9706&destinationCity=Paide&maxDetourKm=25");
+        reverseOriginCoordsWithOriginCity!.Items.Select(i => i.Id).Should().NotContain(offer.Id);
+
+        // 2. Reverse: Dest = B (coords, Paide), OriginCity = C (text, Põltsamaa) -> must NOT match
+        var reverseOriginTextDestCoords = await anonClient.GetFromJsonAsync<PagedResult<TransportAdListModel>>(
+            "api/v1/TransportOffers?originCity=P%C3%B5ltsamaa&destLat=58.8856&destLng=25.5572&maxDetourKm=25");
+        reverseOriginTextDestCoords!.Items.Select(i => i.Id).Should().NotContain(offer.Id);
+
+        var reverseDestCoordsWithDestCity = await anonClient.GetFromJsonAsync<PagedResult<TransportAdListModel>>(
+            "api/v1/TransportOffers?originCity=P%C3%B5ltsamaa&destinationCity=Paide&destLat=58.8856&destLng=25.5572&maxDetourKm=25");
+        reverseDestCoordsWithDestCity!.Items.Select(i => i.Id).Should().NotContain(offer.Id);
+
+        // 3. Forward: Origin = B (coords, Paide), DestinationCity = C (text, Põltsamaa) -> MUST match with Paide -> Põltsamaa
+        var forwardOriginCoordsDestText = await anonClient.GetFromJsonAsync<PagedResult<TransportAdListModel>>(
+            "api/v1/TransportOffers?originLat=58.8856&originLng=25.5572&destinationCity=P%C3%B5ltsamaa&maxDetourKm=25");
+        var matchedForward1 = forwardOriginCoordsDestText!.Items.Should().ContainSingle(i => i.Id == offer.Id).Subject;
+        matchedForward1.MatchedPickupStop!.City.Should().Be("Paide");
+        matchedForward1.MatchedDropoffStop!.City.Should().Be("Põltsamaa");
+
+        // 4. Forward: OriginCity = B (text, Paide), Dest = C (coords, Põltsamaa) -> MUST match with Paide -> Põltsamaa
+        var forwardOriginTextDestCoords = await anonClient.GetFromJsonAsync<PagedResult<TransportAdListModel>>(
+            "api/v1/TransportOffers?originCity=Paide&destLat=58.6525&destLng=25.9706&maxDetourKm=25");
+        var matchedForward2 = forwardOriginTextDestCoords!.Items.Should().ContainSingle(i => i.Id == offer.Id).Subject;
+        matchedForward2.MatchedPickupStop!.City.Should().Be("Paide");
+        matchedForward2.MatchedDropoffStop!.City.Should().Be("Põltsamaa");
+    }
 }

@@ -213,4 +213,119 @@ public class MultiStopRouteHelperTests
         new AdFilterParams { OriginLat = 58.88, OriginLng = 25.55, MaxPrice = 10m }.HasSegmentSearch().Should().BeTrue();
         new AdFilterParams { DestLat = 58.37, DestLng = 26.72, MaxPrice = 10m }.HasSegmentSearch().Should().BeTrue();
     }
+
+    [Fact]
+    public void OneSidedCorridorWithCityText_EnforcesForwardOrder_AndRejectsReverseOrSameStop()
+    {
+        // Route A -> B -> C -> D: Tallinn -> Paide -> Põltsamaa -> Tartu
+        var start = new RouteEndpointInfo("Tallinn", null, TallinnLat, TallinnLon);
+        var dest = new RouteEndpointInfo("Tartu", null, TartuLat, TartuLon);
+        var stops = new List<RouteStopInfo>
+        {
+            new(Guid.NewGuid(), 0, "Paide", null, PaideLat, PaideLon, 60, null),
+            new(Guid.NewGuid(), 1, "Põltsamaa", null, PoltsamaaLat, PoltsamaaLon, 90, null)
+        };
+
+        // Reverse: Origin = C (coords), DestinationCity = B (text)
+        foreach (var detourKm in new[] { 25.0, 50.0 })
+        {
+            MultiStopRouteHelper.MatchesOriginCorridorWithDestinationCity(
+                start, stops, dest, PoltsamaaLat, PoltsamaaLon, "Paide", detourKm).Should().BeFalse();
+
+            MultiStopRouteHelper.FindMatchedSegmentIndices(
+                start, stops, dest,
+                originCity: null, destinationCity: "Paide",
+                originLat: PoltsamaaLat, originLng: PoltsamaaLon,
+                destLat: null, destLng: null,
+                maxDetourKm: detourKm).Should().BeNull();
+
+            MultiStopRouteHelper.FindMatchedSegmentIndices(
+                start, stops, dest,
+                originCity: "Põltsamaa", destinationCity: "Paide",
+                originLat: PoltsamaaLat, originLng: PoltsamaaLon,
+                destLat: null, destLng: null,
+                maxDetourKm: detourKm).Should().BeNull();
+        }
+
+        // Reverse: Dest = B (coords), OriginCity = C (text)
+        foreach (var detourKm in new[] { 25.0, 50.0 })
+        {
+            MultiStopRouteHelper.MatchesOriginCityWithDestCorridor(
+                start, stops, dest, "Põltsamaa", PaideLat, PaideLon, detourKm).Should().BeFalse();
+
+            MultiStopRouteHelper.FindMatchedSegmentIndices(
+                start, stops, dest,
+                originCity: "Põltsamaa", destinationCity: null,
+                originLat: null, originLng: null,
+                destLat: PaideLat, destLng: PaideLon,
+                maxDetourKm: detourKm).Should().BeNull();
+
+            MultiStopRouteHelper.FindMatchedSegmentIndices(
+                start, stops, dest,
+                originCity: "Põltsamaa", destinationCity: "Paide",
+                originLat: null, originLng: null,
+                destLat: PaideLat, destLng: PaideLon,
+                maxDetourKm: detourKm).Should().BeNull();
+        }
+
+        // Same-stop rejected in both directions
+        MultiStopRouteHelper.MatchesOriginCorridorWithDestinationCity(
+            start, stops, dest, PaideLat, PaideLon, "Paide", 25.0).Should().BeFalse();
+        MultiStopRouteHelper.FindMatchedSegmentIndices(
+            start, stops, dest, null, "Paide", PaideLat, PaideLon, null, null, 25.0).Should().BeNull();
+
+        MultiStopRouteHelper.MatchesOriginCityWithDestCorridor(
+            start, stops, dest, "Põltsamaa", PoltsamaaLat, PoltsamaaLon, 25.0).Should().BeFalse();
+        MultiStopRouteHelper.FindMatchedSegmentIndices(
+            start, stops, dest, "Põltsamaa", null, null, null, PoltsamaaLat, PoltsamaaLon, 25.0).Should().BeNull();
+
+        // Forward: Origin = B (coords), DestinationCity = C (text)
+        MultiStopRouteHelper.MatchesOriginCorridorWithDestinationCity(
+            start, stops, dest, PaideLat, PaideLon, "Põltsamaa", 25.0).Should().BeTrue();
+        MultiStopRouteHelper.FindMatchedSegmentIndices(
+            start, stops, dest, null, "Põltsamaa", PaideLat, PaideLon, null, null, 25.0).Should().Be((1, 2));
+
+        // Forward: OriginCity = B (text), Dest = C (coords)
+        MultiStopRouteHelper.MatchesOriginCityWithDestCorridor(
+            start, stops, dest, "Paide", PoltsamaaLat, PoltsamaaLon, 25.0).Should().BeTrue();
+        MultiStopRouteHelper.FindMatchedSegmentIndices(
+            start, stops, dest, "Paide", null, null, null, PoltsamaaLat, PoltsamaaLon, 25.0).Should().Be((1, 2));
+    }
+
+    [Fact]
+    public void OneSidedCorridorWithCityText_HandlesStopsWithoutCoordinates()
+    {
+        // Route A (coords) -> B (no coords) -> C (coords) -> D (coords)
+        var start = new RouteEndpointInfo("Tallinn", null, TallinnLat, TallinnLon);
+        var dest = new RouteEndpointInfo("Tartu", null, TartuLat, TartuLon);
+        var stops = new List<RouteStopInfo>
+        {
+            new(Guid.NewGuid(), 0, "Paide", null, null, null, 60, null),
+            new(Guid.NewGuid(), 1, "Põltsamaa", null, PoltsamaaLat, PoltsamaaLon, 90, null)
+        };
+
+        // Reverse: Origin = C (coords), DestinationCity = B (no coords)
+        MultiStopRouteHelper.MatchesOriginCorridorWithDestinationCity(
+            start, stops, dest, PoltsamaaLat, PoltsamaaLon, "Paide", 25.0).Should().BeFalse();
+        MultiStopRouteHelper.FindMatchedSegmentIndices(
+            start, stops, dest, null, "Paide", PoltsamaaLat, PoltsamaaLon, null, null, 25.0).Should().BeNull();
+
+        // Forward: Origin = A (coords), DestinationCity = B (no coords)
+        MultiStopRouteHelper.MatchesOriginCorridorWithDestinationCity(
+            start, stops, dest, TallinnLat, TallinnLon, "Paide", 25.0).Should().BeTrue();
+        MultiStopRouteHelper.FindMatchedSegmentIndices(
+            start, stops, dest, null, "Paide", TallinnLat, TallinnLon, null, null, 25.0).Should().Be((0, 1));
+
+        // Reverse: OriginCity = B (no coords), Dest = A (coords)
+        MultiStopRouteHelper.MatchesOriginCityWithDestCorridor(
+            start, stops, dest, "Paide", TallinnLat, TallinnLon, 25.0).Should().BeFalse();
+        MultiStopRouteHelper.FindMatchedSegmentIndices(
+            start, stops, dest, "Paide", null, null, null, TallinnLat, TallinnLon, 25.0).Should().BeNull();
+
+        // Forward: OriginCity = B (no coords), Dest = C (coords)
+        MultiStopRouteHelper.MatchesOriginCityWithDestCorridor(
+            start, stops, dest, "Paide", PoltsamaaLat, PoltsamaaLon, 25.0).Should().BeTrue();
+        MultiStopRouteHelper.FindMatchedSegmentIndices(
+            start, stops, dest, "Paide", null, null, null, PoltsamaaLat, PoltsamaaLon, 25.0).Should().Be((1, 2));
+    }
 }
