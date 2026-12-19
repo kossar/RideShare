@@ -388,7 +388,8 @@
       "matchedSegment": "Відрізок маршруту: {{from}} → {{to}}",
       "estimatedPickup": "Орієнт. посадка: {{time}}",
       "legSeatsRemaining": "{{remaining}} / {{total}} місць на цьому відрізку",
-      "fullRoutePriceHint": "Повний маршрут: {{price}} €"
+      "fullRoutePriceHint": "Повний маршрут: {{price}} €",
+      "selectRideAria": "Обрати поїздку: {{from}} — {{to}}, {{price}} €"
     },
     "filter": {
       "moreFilters": "Більше фільтрів",

@@ -3,6 +3,7 @@ import DirectionsCarRoundedIcon from "@mui/icons-material/DirectionsCarRounded";
 import PersonSearchRoundedIcon from "@mui/icons-material/PersonSearchRounded";
 import RouteRoundedIcon from "@mui/icons-material/RouteRounded";
 import ScheduleRoundedIcon from "@mui/icons-material/ScheduleRounded";
+import type { KeyboardEvent } from "react";
 import { Box, Button, Card, CardContent, Chip, Divider, Stack, Typography } from "@mui/material";
 import { useTranslation } from "react-i18next";
 import { Link as RouterLink } from "react-router-dom";
@@ -114,9 +115,31 @@ const CardContainer = (props: ITransportAdCardProps) => {
       }) || null
     : null;
 
+  const isSelectable = Boolean(props.onSelect);
+  const selectRideAriaLabel = t("ads.card.selectRideAria", {
+    from: props.transportAd.startLocationCity?.trim() || "-",
+    to: props.transportAd.destinationLocationCity?.trim() || "-",
+    price: displayPrice,
+  });
+
+  const handleCardKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (!props.onSelect || event.target !== event.currentTarget) {
+      return;
+    }
+    if (event.key === "Enter" || event.key === " " || event.key === "Spacebar") {
+      event.preventDefault();
+      props.onSelect();
+    }
+  };
+
   return (
     <Card
+      role={isSelectable ? "button" : undefined}
+      tabIndex={isSelectable ? 0 : undefined}
+      aria-pressed={isSelectable ? Boolean(props.selected) : undefined}
+      aria-label={isSelectable ? selectRideAriaLabel : undefined}
       onClick={props.onSelect}
+      onKeyDown={isSelectable ? handleCardKeyDown : undefined}
       onMouseEnter={props.onHoverStart}
       onMouseLeave={props.onHoverEnd}
       data-selected={props.selected ? "true" : undefined}
@@ -126,10 +149,19 @@ const CardContainer = (props: ITransportAdCardProps) => {
         borderLeftColor: accentColor,
         borderColor: props.selected || props.hovered ? accentColor : undefined,
         boxShadow: props.selected ? 4 : props.hovered ? 2 : undefined,
-        cursor: props.onSelect ? "pointer" : undefined,
+        cursor: isSelectable ? "pointer" : undefined,
         "&:hover": {
           borderColor: accentColor,
         },
+        ...(isSelectable
+          ? {
+              "&:focus-visible": {
+                outline: "2px solid",
+                outlineColor: accentColor,
+                outlineOffset: "2px",
+              },
+            }
+          : {}),
       }}
     >
       <CardContent sx={{ p: { xs: 2, sm: 2.5 }, "&:last-child": { pb: { xs: 2, sm: 2.5 } } }}>
@@ -345,6 +377,7 @@ const CardContainer = (props: ITransportAdCardProps) => {
               component={RouterLink}
               to={buildAdDetailPath(props.transportAd)}
               onClick={(e) => e.stopPropagation()}
+              onKeyDown={(e) => e.stopPropagation()}
               sx={{ px: 3 }}
             >
               {t("common.view")}

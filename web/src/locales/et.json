@@ -388,7 +388,8 @@
       "matchedSegment": "Sobiv lõik: {{from}} → {{to}}",
       "estimatedPickup": "Hinnanguline pealevõtmine: {{time}}",
       "legSeatsRemaining": "{{remaining}} / {{total}} kohta sel lõigul",
-      "fullRoutePriceHint": "Kogu marsruut: {{price}} €"
+      "fullRoutePriceHint": "Kogu marsruut: {{price}} €",
+      "selectRideAria": "Vali sõit: {{from}} – {{to}}, {{price}} €"
     },
     "filter": {
       "moreFilters": "Rohkem filtreid",

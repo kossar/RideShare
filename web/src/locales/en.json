@@ -388,7 +388,8 @@
       "matchedSegment": "Matched leg: {{from}} → {{to}}",
       "estimatedPickup": "Est. pickup: {{time}}",
       "legSeatsRemaining": "{{remaining}} / {{total}} seats on this leg",
-      "fullRoutePriceHint": "Full route: {{price}} €"
+      "fullRoutePriceHint": "Full route: {{price}} €",
+      "selectRideAria": "Select ride: {{from}} to {{to}}, {{price}} €"
     },
     "filter": {
       "moreFilters": "More filters",
