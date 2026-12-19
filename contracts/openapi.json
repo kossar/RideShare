@@ -14411,6 +14411,16 @@
           "requestedSeats": {
             "type": "integer",
             "format": "int32"
+          },
+          "pickupStopId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "dropoffStopId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -14440,6 +14450,16 @@
           "requestedSeats": {
             "type": "integer",
             "format": "int32"
+          },
+          "pickupStopId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "dropoffStopId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
           },
           "createdAt": {
             "type": "string",

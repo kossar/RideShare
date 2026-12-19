@@ -15,13 +15,24 @@ public class OfferWaitlistEntry : DomainEntity
     public User? User { get; set; }
 
     public int RequestedSeats { get; private set; } = MinRequestedSeats;
+    public Guid? PickupStopId { get; private set; }
+    public TransportOfferStop? PickupStop { get; set; }
+
+    public Guid? DropoffStopId { get; private set; }
+    public TransportOfferStop? DropoffStop { get; set; }
+
     public DateTime? NotifiedAt { get; private set; }
 
     private OfferWaitlistEntry()
     {
     }
 
-    public static OfferWaitlistEntry Create(Guid transportOfferId, Guid userId, int requestedSeats)
+    public static OfferWaitlistEntry Create(
+        Guid transportOfferId,
+        Guid userId,
+        int requestedSeats,
+        Guid? pickupStopId = null,
+        Guid? dropoffStopId = null)
     {
         if (transportOfferId == Guid.Empty)
         {
@@ -41,11 +52,28 @@ public class OfferWaitlistEntry : DomainEntity
                 $"RequestedSeats must be between {MinRequestedSeats} and {MaxRequestedSeats}.");
         }
 
+        if (pickupStopId == Guid.Empty)
+        {
+            throw new ArgumentException("PickupStopId cannot be empty.", nameof(pickupStopId));
+        }
+
+        if (dropoffStopId == Guid.Empty)
+        {
+            throw new ArgumentException("DropoffStopId cannot be empty.", nameof(dropoffStopId));
+        }
+
+        if (pickupStopId.HasValue && dropoffStopId.HasValue && pickupStopId.Value == dropoffStopId.Value)
+        {
+            throw new ArgumentException("PickupStopId and DropoffStopId cannot be the same stop.", nameof(dropoffStopId));
+        }
+
         return new OfferWaitlistEntry
         {
             TransportOfferId = transportOfferId,
             UserId = userId,
-            RequestedSeats = requestedSeats
+            RequestedSeats = requestedSeats,
+            PickupStopId = pickupStopId,
+            DropoffStopId = dropoffStopId
         };
     }
 

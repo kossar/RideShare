@@ -356,7 +356,7 @@ public class RideLifecycleService : IRideLifecycleService
                     && transport.TransportOffer.StartAt > utcNow;
 
                 OfferRouteData? waitlistRouteData = null;
-                var previousRemainingSeats = 0;
+                int[] previousLegRemainingSeats = [];
                 if (shouldCheckWaitlist)
                 {
                     waitlistRouteData = await _unitOfWork.TransportOffers.GetRouteDataForBookingAsync(
@@ -366,7 +366,7 @@ public class RideLifecycleService : IRideLifecycleService
                     var acceptedBefore = await _unitOfWork.Transports.GetAcceptedBookedSegmentsForOfferAsync(
                         transport.TransportOfferId,
                         ct);
-                    previousRemainingSeats = OfferWaitlistNotificationHelper.ComputeOfferRemainingSeats(
+                    previousLegRemainingSeats = MultiStopRouteHelper.ComputeLegRemainingSeats(
                         transport.TransportOffer!.AvailableSeatCount,
                         stops,
                         acceptedBefore);
@@ -409,18 +409,19 @@ public class RideLifecycleService : IRideLifecycleService
                     var acceptedAfter = await _unitOfWork.Transports.GetAcceptedBookedSegmentsForOfferAsync(
                         transport.TransportOfferId,
                         ct);
-                    var currentRemainingSeats = OfferWaitlistNotificationHelper.ComputeOfferRemainingSeats(
+                    var currentLegRemainingSeats = MultiStopRouteHelper.ComputeLegRemainingSeats(
                         transport.TransportOffer!.AvailableSeatCount,
                         stops,
                         acceptedAfter);
-                    if (currentRemainingSeats > previousRemainingSeats)
+                    if (OfferWaitlistNotificationHelper.HasAnyLegSeatIncrease(previousLegRemainingSeats, currentLegRemainingSeats))
                     {
                         waitlistBatch = await OfferWaitlistNotificationHelper.ClaimWaitlistBatchAsync(
                             _unitOfWork,
                             transport.TransportOffer,
                             waitlistRouteData?.StartLocation.City ?? string.Empty,
                             waitlistRouteData?.DestinationLocation.City ?? string.Empty,
-                            currentRemainingSeats,
+                            stops,
+                            currentLegRemainingSeats,
                             utcNow,
                             ct);
                     }

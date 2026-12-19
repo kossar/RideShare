@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using RideShare.Application.Helpers;
 using RideShare.Application.Interfaces;
 using RideShare.Domain.Entities;
 using RideShare.Infrastructure.Persistence;
@@ -43,11 +44,18 @@ public class OfferWaitlistRepository : BaseRepository<OfferWaitlistEntry>, IOffe
     public async Task<IReadOnlyList<WaitlistNotificationRecipient>> ClaimEligibleEntriesForNotificationAsync(
         Guid transportOfferId,
         Guid offerOwnerUserId,
-        int remainingSeats,
+        IReadOnlyList<RouteStopInfo> orderedStops,
+        int[] legRemainingSeats,
         DateTime utcNow,
         CancellationToken cancellationToken = default)
     {
-        if (remainingSeats <= 0)
+        if (legRemainingSeats.Length == 0)
+        {
+            return Array.Empty<WaitlistNotificationRecipient>();
+        }
+
+        var maxLegRemaining = legRemainingSeats.Max();
+        if (maxLegRemaining <= 0)
         {
             return Array.Empty<WaitlistNotificationRecipient>();
         }
@@ -57,7 +65,7 @@ public class OfferWaitlistRepository : BaseRepository<OfferWaitlistEntry>, IOffe
             .Include(w => w.User)
             .Where(w => w.TransportOfferId == transportOfferId
                         && w.NotifiedAt == null
-                        && w.RequestedSeats <= remainingSeats
+                        && w.RequestedSeats <= maxLegRemaining
                         && w.User != null
                         && !w.User.IsDeleted
                         && (!w.User.LockoutEnabled || w.User.LockoutEnd == null || w.User.LockoutEnd <= nowOffset)
@@ -78,6 +86,19 @@ public class OfferWaitlistRepository : BaseRepository<OfferWaitlistEntry>, IOffe
         var recipients = new List<WaitlistNotificationRecipient>(entries.Count);
         foreach (var entry in entries)
         {
+            var (boardIndex, alightIndex) = MultiStopRouteHelper.ResolvePersistedSegmentBounds(
+                orderedStops,
+                entry.PickupStopId,
+                entry.DropoffStopId);
+            var segmentRemainingSeats = MultiStopRouteHelper.GetSegmentRemainingSeats(
+                legRemainingSeats,
+                boardIndex,
+                alightIndex);
+            if (entry.RequestedSeats > segmentRemainingSeats)
+            {
+                continue;
+            }
+
             entry.MarkNotified(normalizedNow);
             var user = entry.User!;
             recipients.Add(new WaitlistNotificationRecipient(
@@ -85,7 +106,13 @@ public class OfferWaitlistRepository : BaseRepository<OfferWaitlistEntry>, IOffe
                 user.Email,
                 $"{user.FirstName} {user.LastName}".Trim(),
                 user.PreferredLocale,
-                entry.RequestedSeats));
+                entry.RequestedSeats,
+                segmentRemainingSeats));
+        }
+
+        if (recipients.Count == 0)
+        {
+            return Array.Empty<WaitlistNotificationRecipient>();
         }
 
         await DbContext.SaveChangesAsync(cancellationToken);

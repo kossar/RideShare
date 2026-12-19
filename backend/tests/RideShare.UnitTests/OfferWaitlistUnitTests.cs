@@ -15,12 +15,16 @@ public class OfferWaitlistUnitTests
     {
         var offerId = Guid.NewGuid();
         var userId = Guid.NewGuid();
+        var pickupStopId = Guid.NewGuid();
+        var dropoffStopId = Guid.NewGuid();
 
-        var entry = OfferWaitlistEntry.Create(offerId, userId, 2);
+        var entry = OfferWaitlistEntry.Create(offerId, userId, 2, pickupStopId, dropoffStopId);
 
         entry.TransportOfferId.Should().Be(offerId);
         entry.UserId.Should().Be(userId);
         entry.RequestedSeats.Should().Be(2);
+        entry.PickupStopId.Should().Be(pickupStopId);
+        entry.DropoffStopId.Should().Be(dropoffStopId);
         entry.NotifiedAt.Should().BeNull();
     }
 
@@ -29,16 +33,23 @@ public class OfferWaitlistUnitTests
     {
         var offerId = Guid.NewGuid();
         var userId = Guid.NewGuid();
+        var sameStopId = Guid.NewGuid();
 
         Action emptyOffer = () => OfferWaitlistEntry.Create(Guid.Empty, userId, 1);
         Action emptyUser = () => OfferWaitlistEntry.Create(offerId, Guid.Empty, 1);
         Action zeroSeats = () => OfferWaitlistEntry.Create(offerId, userId, 0);
         Action tooManySeats = () => OfferWaitlistEntry.Create(offerId, userId, 51);
+        Action emptyPickupStop = () => OfferWaitlistEntry.Create(offerId, userId, 1, pickupStopId: Guid.Empty);
+        Action emptyDropoffStop = () => OfferWaitlistEntry.Create(offerId, userId, 1, dropoffStopId: Guid.Empty);
+        Action sameStops = () => OfferWaitlistEntry.Create(offerId, userId, 1, sameStopId, sameStopId);
 
         emptyOffer.Should().Throw<ArgumentException>();
         emptyUser.Should().Throw<ArgumentException>();
         zeroSeats.Should().Throw<ArgumentOutOfRangeException>();
         tooManySeats.Should().Throw<ArgumentOutOfRangeException>();
+        emptyPickupStop.Should().Throw<ArgumentException>();
+        emptyDropoffStop.Should().Throw<ArgumentException>();
+        sameStops.Should().Throw<ArgumentException>();
     }
 
     [Fact]
@@ -122,5 +133,46 @@ public class OfferWaitlistUnitTests
             orderedStops: stops,
             acceptedSegments: [new BookedSegmentInfo(null, null, 3)]);
         allFull.Should().Be(0);
+    }
+
+    [Fact]
+    public void JoinOfferWaitlistRequestValidator_ShouldValidateSegmentStopIds()
+    {
+        var validator = new JoinOfferWaitlistRequestValidator();
+        var stopA = Guid.NewGuid();
+        var stopB = Guid.NewGuid();
+
+        validator.Validate(new JoinOfferWaitlistRequest { RequestedSeats = 1, PickupStopId = stopA, DropoffStopId = stopB })
+            .IsValid.Should().BeTrue();
+        validator.Validate(new JoinOfferWaitlistRequest { RequestedSeats = 1, PickupStopId = stopA })
+            .IsValid.Should().BeTrue();
+        validator.Validate(new JoinOfferWaitlistRequest { RequestedSeats = 1, DropoffStopId = stopB })
+            .IsValid.Should().BeTrue();
+
+        validator.Validate(new JoinOfferWaitlistRequest { RequestedSeats = 1, PickupStopId = Guid.Empty })
+            .IsValid.Should().BeFalse();
+        validator.Validate(new JoinOfferWaitlistRequest { RequestedSeats = 1, DropoffStopId = Guid.Empty })
+            .IsValid.Should().BeFalse();
+        validator.Validate(new JoinOfferWaitlistRequest { RequestedSeats = 1, PickupStopId = stopA, DropoffStopId = stopA })
+            .IsValid.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(new[] { 0, 0 }, new[] { 0, 3 }, true)]
+    [InlineData(new[] { 0, 1 }, new[] { 0, 3 }, true)]
+    [InlineData(new[] { 1, 0 }, new[] { 1, 3 }, true)]
+    [InlineData(new[] { 0, 0 }, new[] { 0, 0 }, false)]
+    [InlineData(new[] { 1, 2 }, new[] { 1, 2 }, false)]
+    [InlineData(new[] { 2, 2 }, new[] { 1, 2 }, false)]
+    [InlineData(new[] { 1, 2 }, new[] { 0, 0, 1 }, true)]
+    [InlineData(new[] { 1, 2 }, new[] { 0, 0, 0 }, false)]
+    public void HasAnyLegSeatIncrease_ShouldDetectPerLegIncreases(
+        int[] previousLegRemaining,
+        int[] currentLegRemaining,
+        bool expected)
+    {
+        OfferWaitlistNotificationHelper
+            .HasAnyLegSeatIncrease(previousLegRemaining, currentLegRemaining)
+            .Should().Be(expected);
     }
 }
