@@ -841,10 +841,10 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
     {
         return (filter?.SortBy?.Trim().ToLowerInvariant()) switch
         {
-            "startatasc" => query.OrderBy(to => to.StartAt).ThenByDescending(to => to.CreatedAt),
-            "priceasc" => query.OrderBy(to => to.Price).ThenByDescending(to => to.CreatedAt),
-            "pricedesc" => query.OrderByDescending(to => to.Price).ThenByDescending(to => to.CreatedAt),
-            _ => query.OrderByDescending(to => to.CreatedAt)
+            "startatasc" => query.OrderBy(to => to.StartAt).ThenByDescending(to => to.CreatedAt).ThenByDescending(to => to.Id),
+            "priceasc" => query.OrderBy(to => to.Price).ThenByDescending(to => to.CreatedAt).ThenByDescending(to => to.Id),
+            "pricedesc" => query.OrderByDescending(to => to.Price).ThenByDescending(to => to.CreatedAt).ThenByDescending(to => to.Id),
+            _ => query.OrderByDescending(to => to.CreatedAt).ThenByDescending(to => to.Id)
         };
     }
 
@@ -912,8 +912,8 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
         };
 
         return normalizedStatus is "past" or "all"
-            ? filtered.OrderByDescending(to => to.StartAt).ThenByDescending(to => to.CreatedAt)
-            : filtered.OrderByDescending(to => to.CreatedAt);
+            ? filtered.OrderByDescending(to => to.StartAt).ThenByDescending(to => to.CreatedAt).ThenByDescending(to => to.Id)
+            : filtered.OrderByDescending(to => to.CreatedAt).ThenByDescending(to => to.Id);
     }
 
     public async Task<IReadOnlyList<TransportAdListModel>> GetLatestActiveAdsAsync(
@@ -965,6 +965,7 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
 
         return query
             .OrderByDescending(to => to.CreatedAt)
+            .ThenByDescending(to => to.Id)
             .Take(count)
             .Select(ToListModel(canView));
     }
