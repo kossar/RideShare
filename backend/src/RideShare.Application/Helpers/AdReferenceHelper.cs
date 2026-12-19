@@ -54,7 +54,7 @@ public static class AdReferenceHelper
         Location sourceLocation,
         Guid userId)
     {
-        if (!sourceLocation.IsDeleted && !sourceLocation.IsSnapshot && sourceLocation.UserId == userId)
+        if (CanReuseClonedLocation(sourceLocation, userId))
         {
             return (sourceLocation.Id, null);
         }
@@ -66,12 +66,89 @@ public static class AdReferenceHelper
         Vehicle sourceVehicle,
         Guid userId)
     {
-        if (!sourceVehicle.IsDeleted && !sourceVehicle.IsSnapshot && sourceVehicle.UserId == userId)
+        if (CanReuseClonedVehicle(sourceVehicle, userId))
         {
             return (sourceVehicle.Id, null);
         }
 
         return (Guid.Empty, sourceVehicle.CreateSnapshotCopyForUser(userId));
+    }
+
+    public static async Task<((Guid LocationId, Location? SnapshotLocation) Start, (Guid LocationId, Location? SnapshotLocation) Destination)>
+        LockAndResolveClonedLocationsAsync(
+            IUnitOfWork unitOfWork,
+            Location sourceStartLocation,
+            Location sourceDestinationLocation,
+            Guid userId,
+            CancellationToken cancellationToken)
+    {
+        var candidateStartId = CanReuseClonedLocation(sourceStartLocation, userId)
+            ? sourceStartLocation.Id
+            : (Guid?)null;
+        var candidateDestId = CanReuseClonedLocation(sourceDestinationLocation, userId)
+            ? sourceDestinationLocation.Id
+            : (Guid?)null;
+
+        var (lockedStart, lockedDest) = await TryLockActiveLocationsAsync(
+            unitOfWork,
+            userId,
+            candidateStartId,
+            candidateDestId,
+            cancellationToken);
+
+        return (
+            ResolveLockedClonedLocation(sourceStartLocation, lockedStart, userId),
+            ResolveLockedClonedLocation(sourceDestinationLocation, lockedDest, userId));
+    }
+
+    public static async Task<(Guid VehicleId, Vehicle? SnapshotVehicle)> LockAndResolveClonedVehicleAsync(
+        IUnitOfWork unitOfWork,
+        Vehicle sourceVehicle,
+        Guid userId,
+        CancellationToken cancellationToken)
+    {
+        if (!CanReuseClonedVehicle(sourceVehicle, userId))
+        {
+            return (Guid.Empty, sourceVehicle.CreateSnapshotCopyForUser(userId));
+        }
+
+        var lockedVehicle = await LockActiveVehicleAsync(
+            unitOfWork,
+            sourceVehicle.Id,
+            userId,
+            cancellationToken);
+
+        if (lockedVehicle != null && !EntityComparisonHelper.HasVehicleChanged(sourceVehicle, lockedVehicle))
+        {
+            return (lockedVehicle.Id, null);
+        }
+
+        return (Guid.Empty, sourceVehicle.CreateSnapshotCopyForUser(userId));
+    }
+
+    private static bool CanReuseClonedLocation(Location sourceLocation, Guid userId) =>
+        sourceLocation.Id != Guid.Empty
+        && !sourceLocation.IsDeleted
+        && !sourceLocation.IsSnapshot
+        && sourceLocation.UserId == userId;
+
+    private static bool CanReuseClonedVehicle(Vehicle sourceVehicle, Guid userId) =>
+        sourceVehicle.Id != Guid.Empty
+        && !sourceVehicle.IsDeleted
+        && !sourceVehicle.IsSnapshot
+        && sourceVehicle.UserId == userId;
+
+    private static (Guid LocationId, Location? SnapshotLocation) ResolveLockedClonedLocation(
+        Location sourceLocation,
+        Location? lockedLocation,
+        Guid userId)
+    {
+        if (lockedLocation != null && !EntityComparisonHelper.HasLocationChanged(sourceLocation, lockedLocation))
+        {
+            return (lockedLocation.Id, null);
+        }
+
+        return (Guid.Empty, sourceLocation.CreateSnapshotCopyForUser(userId));
     }
     public static async Task<Location?> LockActiveLocationAsync(
         IUnitOfWork unitOfWork,

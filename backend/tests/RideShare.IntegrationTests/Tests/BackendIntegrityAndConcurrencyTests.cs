@@ -9,6 +9,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using RideShare.Application.Common;
+using RideShare.Application.DTOs.Ad;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Identity;
 using RideShare.Application.DTOs.Location;
@@ -5154,6 +5155,325 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
 
             t1.RevokedAt.Should().NotBeNull();
             d1.IsDeleted.Should().BeTrue();
+        }
+    }
+
+    [Fact]
+    public async Task CloneOfferAndNeed_ConcurrentWithCopyOnWriteLocationVehicleUpdateAndDelete_CompletesWithoutDeadlockOrMutatedReferences()
+    {
+        var user = await CreateAuthenticatedClientAsync($"clone_cow_{Guid.NewGuid():N}@test.com");
+
+        var locA = await (await user.PostAsJsonAsync("api/v1/Locations", new CreateUpdateLocationModel
+        {
+            Country = "Estonia",
+            City = "Tallinn",
+            Address = "Viru 1"
+        })).Content.ReadFromJsonAsync<LocationModel>();
+        var locB = await (await user.PostAsJsonAsync("api/v1/Locations", new CreateUpdateLocationModel
+        {
+            Country = "Estonia",
+            City = "Tartu",
+            Address = "Riia 2"
+        })).Content.ReadFromJsonAsync<LocationModel>();
+        var vehA = await (await user.PostAsJsonAsync("api/v1/Vehicles", new CreateUpdateVehicleModel
+        {
+            Make = "Skoda",
+            Model = "Octavia",
+            Number = "559AAA"
+        })).Content.ReadFromJsonAsync<VehicleModel>();
+
+        var futureStart = DateTime.UtcNow.AddDays(5);
+
+        var sourceOfferResp = await user.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocationId = locA!.Id,
+            DestinationLocationId = locB!.Id,
+            VehicleId = vehA!.Id,
+            AvailableSeatCount = 3,
+            Price = 15m,
+            AcceptedPaymentMethods = ["Cash"],
+            IsAd = true,
+            StartAt = futureStart
+        });
+        sourceOfferResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var sourceOffer = await sourceOfferResp.Content.ReadFromJsonAsync<TransportOfferModel>();
+
+        var sourceNeedResp = await user.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            StartLocationId = locA.Id,
+            DestinationLocationId = locB.Id,
+            PersonCount = 1,
+            Price = 12m,
+            IsAd = true,
+            StartAt = futureStart
+        });
+        sourceNeedResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var sourceNeed = await sourceNeedResp.Content.ReadFromJsonAsync<TransportNeedModel>();
+
+        // 1. Concurrent Clone (offer + need, alternating ReverseRoute) vs Copy-on-Write Update on saved Location/Vehicle.
+        var rounds = IsPostgres() ? 6 : 3;
+        var clonedOfferIds = new List<Guid>();
+        var clonedNeedIds = new List<Guid>();
+        for (var i = 0; i < rounds; i++)
+        {
+            var reverse = i % 2 == 1;
+            var cloneOfferTask = user.PostAsJsonAsync(
+                $"api/v1/TransportOffers/{sourceOffer!.Id}/clone",
+                new CloneTransportAdRequest
+                {
+                    StartAt = futureStart.AddDays(1 + i),
+                    ReverseRoute = reverse,
+                    CopyStopLocations = false
+                });
+            var cloneNeedTask = user.PostAsJsonAsync(
+                $"api/v1/TransportNeeds/{sourceNeed!.Id}/clone",
+                new CloneTransportAdRequest
+                {
+                    StartAt = futureStart.AddDays(1 + i),
+                    ReverseRoute = reverse
+                });
+            var locAUpdateTask = user.PutAsJsonAsync($"api/v1/Locations/{locA.Id}", new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                City = "Tallinn",
+                Address = $"Viru Mutated {i}"
+            });
+            var locBUpdateTask = user.PutAsJsonAsync($"api/v1/Locations/{locB.Id}", new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                City = "Tartu",
+                Address = $"Riia Mutated {i}"
+            });
+            var vehAUpdateTask = user.PutAsJsonAsync($"api/v1/Vehicles/{vehA.Id}", new CreateUpdateVehicleModel
+            {
+                Make = "Skoda",
+                Model = $"Octavia Mutated {i}",
+                Number = "559AAA"
+            });
+
+            await Task.WhenAll(cloneOfferTask, cloneNeedTask, locAUpdateTask, locBUpdateTask, vehAUpdateTask);
+
+            var cloneOfferResp = await cloneOfferTask;
+            var cloneNeedResp = await cloneNeedTask;
+            (await locAUpdateTask).StatusCode.Should().Be(HttpStatusCode.NoContent);
+            (await locBUpdateTask).StatusCode.Should().Be(HttpStatusCode.NoContent);
+            (await vehAUpdateTask).StatusCode.Should().Be(HttpStatusCode.NoContent);
+            cloneOfferResp.StatusCode.Should().Be(HttpStatusCode.Created);
+            cloneNeedResp.StatusCode.Should().Be(HttpStatusCode.Created);
+
+            var clonedOffer = await cloneOfferResp.Content.ReadFromJsonAsync<TransportOfferModel>();
+            var clonedNeed = await cloneNeedResp.Content.ReadFromJsonAsync<TransportNeedModel>();
+            clonedOfferIds.Add(clonedOffer!.Id);
+            clonedNeedIds.Add(clonedNeed!.Id);
+        }
+
+        // Every cloned offer/need must still have original source route/vehicle details (never mutated saved row!).
+        using (var verifyScope = _factory.Services.CreateScope())
+        {
+            var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var offers = await verifyDb.TransportOffer
+                .AsNoTracking()
+                .Include(o => o.StartLocation)
+                .Include(o => o.DestinationLocation)
+                .Include(o => o.Vehicle)
+                .Where(o => clonedOfferIds.Contains(o.Id))
+                .ToListAsync();
+            offers.Should().HaveCount(rounds);
+            foreach (var offer in offers)
+            {
+                offer.StartLocation.Should().NotBeNull();
+                offer.StartLocation!.IsDeleted.Should().BeFalse();
+                offer.StartLocation.Address.Should().BeOneOf("Viru 1", "Riia 2");
+                offer.DestinationLocation.Should().NotBeNull();
+                offer.DestinationLocation!.IsDeleted.Should().BeFalse();
+                offer.DestinationLocation.Address.Should().BeOneOf("Viru 1", "Riia 2");
+                offer.Vehicle.Should().NotBeNull();
+                offer.Vehicle!.IsDeleted.Should().BeFalse();
+                offer.Vehicle.Model.Should().Be("Octavia");
+            }
+
+            var needs = await verifyDb.TransportNeed
+                .AsNoTracking()
+                .Include(n => n.StartLocation)
+                .Include(n => n.DestinationLocation)
+                .Where(n => clonedNeedIds.Contains(n.Id))
+                .ToListAsync();
+            needs.Should().HaveCount(rounds);
+            foreach (var need in needs)
+            {
+                need.StartLocation.Should().NotBeNull();
+                need.StartLocation!.IsDeleted.Should().BeFalse();
+                need.StartLocation.Address.Should().BeOneOf("Viru 1", "Riia 2");
+                need.DestinationLocation.Should().NotBeNull();
+                need.DestinationLocation!.IsDeleted.Should().BeFalse();
+                need.DestinationLocation.Address.Should().BeOneOf("Viru 1", "Riia 2");
+            }
+        }
+
+        // 2. Concurrent Clone vs Copy-on-Write Delete on saved Location and Vehicle.
+        var delLocStart = await (await user.PostAsJsonAsync("api/v1/Locations", new CreateUpdateLocationModel
+        {
+            Country = "Estonia",
+            City = "Parnu",
+            Address = "Delete Start 1"
+        })).Content.ReadFromJsonAsync<LocationModel>();
+        var delLocDest = await (await user.PostAsJsonAsync("api/v1/Locations", new CreateUpdateLocationModel
+        {
+            Country = "Estonia",
+            City = "Narva",
+            Address = "Delete Dest 2"
+        })).Content.ReadFromJsonAsync<LocationModel>();
+        var delVeh = await (await user.PostAsJsonAsync("api/v1/Vehicles", new CreateUpdateVehicleModel
+        {
+            Make = "Toyota",
+            Model = "Corolla",
+            Number = "559DEL"
+        })).Content.ReadFromJsonAsync<VehicleModel>();
+
+        var delOffer = await (await user.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocationId = delLocStart!.Id,
+            DestinationLocationId = delLocDest!.Id,
+            VehicleId = delVeh!.Id,
+            AvailableSeatCount = 2,
+            Price = 18m,
+            AcceptedPaymentMethods = ["Cash"],
+            IsAd = true,
+            StartAt = futureStart.AddDays(10)
+        })).Content.ReadFromJsonAsync<TransportOfferModel>();
+        var delNeed = await (await user.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            StartLocationId = delLocStart.Id,
+            DestinationLocationId = delLocDest.Id,
+            PersonCount = 1,
+            Price = 14m,
+            IsAd = true,
+            StartAt = futureStart.AddDays(10)
+        })).Content.ReadFromJsonAsync<TransportNeedModel>();
+
+        var cloneDelOfferTask = user.PostAsJsonAsync(
+            $"api/v1/TransportOffers/{delOffer!.Id}/clone",
+            new CloneTransportAdRequest { StartAt = futureStart.AddDays(12), ReverseRoute = false, CopyStopLocations = false });
+        var cloneDelNeedTask = user.PostAsJsonAsync(
+            $"api/v1/TransportNeeds/{delNeed!.Id}/clone",
+            new CloneTransportAdRequest { StartAt = futureStart.AddDays(12), ReverseRoute = false });
+        var deleteLocTask = user.DeleteAsync($"api/v1/Locations/{delLocStart.Id}");
+        var deleteVehTask = user.DeleteAsync($"api/v1/Vehicles/{delVeh.Id}");
+
+        await Task.WhenAll(cloneDelOfferTask, cloneDelNeedTask, deleteLocTask, deleteVehTask);
+        var cloneDelOfferResp = await cloneDelOfferTask;
+        var cloneDelNeedResp = await cloneDelNeedTask;
+        cloneDelOfferResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        cloneDelNeedResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        (await deleteLocTask).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await deleteVehTask).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var clonedDelOffer = await cloneDelOfferResp.Content.ReadFromJsonAsync<TransportOfferModel>();
+        var clonedDelNeed = await cloneDelNeedResp.Content.ReadFromJsonAsync<TransportNeedModel>();
+
+        using (var verifyDelScope = _factory.Services.CreateScope())
+        {
+            var verifyDb = verifyDelScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var persistedDelOffer = await verifyDb.TransportOffer
+                .AsNoTracking()
+                .Include(o => o.StartLocation)
+                .Include(o => o.DestinationLocation)
+                .Include(o => o.Vehicle)
+                .SingleAsync(o => o.Id == clonedDelOffer!.Id);
+            persistedDelOffer.StartLocation!.IsDeleted.Should().BeFalse();
+            persistedDelOffer.StartLocation.Address.Should().Be("Delete Start 1");
+            persistedDelOffer.Vehicle!.IsDeleted.Should().BeFalse();
+            persistedDelOffer.Vehicle.Model.Should().Be("Corolla");
+
+            var persistedDelNeed = await verifyDb.TransportNeed
+                .AsNoTracking()
+                .Include(n => n.StartLocation)
+                .Include(n => n.DestinationLocation)
+                .SingleAsync(n => n.Id == clonedDelNeed!.Id);
+            persistedDelNeed.StartLocation!.IsDeleted.Should().BeFalse();
+            persistedDelNeed.StartLocation.Address.Should().Be("Delete Start 1");
+        }
+
+        // 3. Deterministic Postgres lock-contention check: CloneAsync waits on Location FOR UPDATE while
+        // CopyOnWriteSnapshotHelper.UpdateAsync mutates the saved Location in place and reassigns the source ad.
+        // CloneAsync MUST detect the concurrent mutation and fall back to a snapshot copy preserving the original address.
+        if (IsPostgres())
+        {
+            var detLocStart = await (await user.PostAsJsonAsync("api/v1/Locations", new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                City = "Viljandi",
+                Address = "Clone Original 1"
+            })).Content.ReadFromJsonAsync<LocationModel>();
+            var detLocDest = await (await user.PostAsJsonAsync("api/v1/Locations", new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                City = "Haapsalu",
+                Address = "Clone Original 2"
+            })).Content.ReadFromJsonAsync<LocationModel>();
+            var detVeh = await (await user.PostAsJsonAsync("api/v1/Vehicles", new CreateUpdateVehicleModel
+            {
+                Make = "Volkswagen",
+                Model = "Golf",
+                Number = "559DET"
+            })).Content.ReadFromJsonAsync<VehicleModel>();
+
+            var detOffer = await (await user.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+            {
+                StartLocationId = detLocStart!.Id,
+                DestinationLocationId = detLocDest!.Id,
+                VehicleId = detVeh!.Id,
+                AvailableSeatCount = 2,
+                Price = 20m,
+                AcceptedPaymentMethods = ["Cash"],
+                IsAd = true,
+                StartAt = futureStart.AddDays(15)
+            })).Content.ReadFromJsonAsync<TransportOfferModel>();
+
+            using var scope1 = _factory.Services.CreateScope();
+            using var scope2 = _factory.Services.CreateScope();
+            var db1 = scope1.ServiceProvider.GetRequiredService<AppDbContext>();
+            var offerService2 = scope2.ServiceProvider.GetRequiredService<ITransportOfferService>();
+            var ownerId = (await db1.TransportOffer.AsNoTracking().SingleAsync(o => o.Id == detOffer!.Id)).UserId;
+
+            await using var tx1 = await db1.Database.BeginTransactionAsync();
+            await db1.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT 1 FROM \"Location\" WHERE \"Id\" = {detLocStart.Id} FOR UPDATE");
+
+            var cloneTask = Task.Run(() => offerService2.CloneAsync(
+                detOffer!.Id,
+                new CloneTransportAdRequest
+                {
+                    StartAt = futureStart.AddDays(20),
+                    ReverseRoute = false,
+                    CopyStopLocations = false
+                },
+                ownerId));
+            await WaitForPostgresLockWaiterAsync(db1, cloneTask);
+
+            // Simulate CopyOnWriteSnapshotHelper.UpdateAsync: snapshot + mutate saved location + reassign source offer.
+            var trackedLoc = await db1.Location.SingleAsync(l => l.Id == detLocStart.Id);
+            var snapshot = trackedLoc.CreateSnapshotCopyForUser(ownerId);
+            db1.Location.Add(snapshot);
+            trackedLoc.Address = "Clone Mutated 99";
+            await db1.SaveChangesAsync();
+            await db1.TransportOffer
+                .Where(o => !o.IsDeleted && o.StartLocationId == detLocStart.Id)
+                .ExecuteUpdateAsync(s => s.SetProperty(o => o.StartLocationId, snapshot.Id));
+            await tx1.CommitAsync();
+
+            var cloneResult = await cloneTask;
+            cloneResult.IsSuccess.Should().BeTrue();
+
+            using var verifyDetScope = _factory.Services.CreateScope();
+            var verifyDb = verifyDetScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var persistedClone = await verifyDb.TransportOffer
+                .AsNoTracking()
+                .Include(o => o.StartLocation)
+                .SingleAsync(o => o.Id == cloneResult.Data!.Id);
+            persistedClone.StartLocationId.Should().NotBe(detLocStart.Id);
+            persistedClone.StartLocation!.IsSnapshot.Should().BeTrue();
+            persistedClone.StartLocation.Address.Should().Be("Clone Original 1");
         }
     }
 
