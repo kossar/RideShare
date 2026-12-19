@@ -263,6 +263,191 @@ public class NotificationServiceTests
         uow.DetachedEntities.Should().HaveCount(3);
     }
 
+    [Fact]
+    public void SerializeParams_With500CharEstonianValues_ProducesCompactValidJsonWithinLimit()
+    {
+        var estonian500 = BuildRepeatedText("äöüõšžÄÖÜÕŠŽ ", 500);
+        estonian500.Length.Should().Be(500);
+
+        var testCases = new[]
+        {
+            new Dictionary<string, string> { ["reason"] = estonian500 },
+            new Dictionary<string, string> { ["note"] = estonian500 },
+            new Dictionary<string, string> { ["reason"] = estonian500, ["originCity"] = "Pärnu", ["destinationCity"] = "Võru" }
+        };
+
+        foreach (var parameters in testCases)
+        {
+            var json = NotificationTemplate.SerializeParams(parameters);
+
+            json.Should().NotBeNull();
+            json!.Length.Should().BeLessThanOrEqualTo(NotificationTemplate.MaxSerializedParamsLength);
+            json.Should().NotContain(@"\u00e4");
+            json.Should().Contain("äöüõšž");
+
+            var roundTripped = NotificationTemplate.DeserializeParams(json);
+            roundTripped.Should().NotBeNull();
+            roundTripped.Should().BeEquivalentTo(parameters);
+        }
+    }
+
+    [Fact]
+    public void SerializeParams_WhenPayloadExceedsMaxLength_TruncatesSafelyWithoutCorruptingJsonOrSurrogatePairs()
+    {
+        // 1. Oversized multi-kilobyte Estonian text
+        var oversizedEstonian = BuildRepeatedText("Tere õhtust! Üks äge sõit Pärnust Võrru. ", 3500);
+        var boundedEstonian = NotificationTemplate.SerializeParams(new Dictionary<string, string>
+        {
+            ["reason"] = oversizedEstonian
+        });
+
+        boundedEstonian.Should().NotBeNull();
+        boundedEstonian!.Length.Should().BeLessThanOrEqualTo(NotificationTemplate.MaxSerializedParamsLength);
+        var parsedEstonian = NotificationTemplate.DeserializeParams(boundedEstonian);
+        parsedEstonian.Should().NotBeNull();
+        parsedEstonian!["reason"].Should().NotBeEmpty();
+        oversizedEstonian.Should().StartWith(parsedEstonian["reason"]);
+
+        // 2. 500 control characters (each escapes to 6 chars \u0001 -> 3000+ chars raw)
+        var controlChars = new string('\u0001', 500);
+        var boundedControls = NotificationTemplate.SerializeParams(new Dictionary<string, string>
+        {
+            ["reason"] = controlChars
+        });
+
+        boundedControls.Should().NotBeNull();
+        boundedControls!.Length.Should().BeLessThanOrEqualTo(NotificationTemplate.MaxSerializedParamsLength);
+        var parsedControls = NotificationTemplate.DeserializeParams(boundedControls);
+        parsedControls.Should().NotBeNull();
+        parsedControls!["reason"].Should().NotBeEmpty();
+        controlChars.Should().StartWith(parsedControls["reason"]);
+
+        // 3. Surrogate-pair emojis near truncation boundary must never leave an unpaired surrogate
+        var emojis = string.Concat(Enumerable.Repeat("🚗", 1500));
+        var boundedEmojis = NotificationTemplate.SerializeParams(new Dictionary<string, string>
+        {
+            ["note"] = emojis
+        });
+
+        boundedEmojis.Should().NotBeNull();
+        boundedEmojis!.Length.Should().BeLessThanOrEqualTo(NotificationTemplate.MaxSerializedParamsLength);
+        var parsedEmojis = NotificationTemplate.DeserializeParams(boundedEmojis);
+        parsedEmojis.Should().NotBeNull();
+        var note = parsedEmojis!["note"];
+        note.Should().NotBeEmpty();
+        char.IsHighSurrogate(note[^1]).Should().BeFalse();
+        char.IsLowSurrogate(note[0]).Should().BeFalse();
+
+        // 4. Keys alone exceeding maxLength drop keys gracefully and stay valid JSON or null
+        var manyKeys = Enumerable.Range(1, 10)
+            .ToDictionary(i => $"veryLongParameterKeyName_{i:00}", _ => "value");
+        var boundedKeys = NotificationTemplate.SerializeParams(manyKeys, maxLength: 64);
+        boundedKeys.Should().NotBeNull();
+        boundedKeys!.Length.Should().BeLessThanOrEqualTo(64);
+        NotificationTemplate.DeserializeParams(boundedKeys).Should().NotBeNull();
+
+        var impossibleKey = new Dictionary<string, string> { [new string('k', 80)] = "v" };
+        NotificationTemplate.SerializeParams(impossibleKey, maxLength: 32).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task NotifyTemplatedAsync_With500CharEstonianReasonAndNote_PersistsBoundedParamsAndDeliversAllChannels()
+    {
+        var userId = Guid.NewGuid();
+        var uow = new StubUnitOfWork { EnforceTemplateParamsMaxLength = true };
+        uow.NotificationRepo.Recipients[userId] = new NotificationRecipientInfo(userId, "user@test.ee", "Kati Kask", "et");
+        uow.DeviceRepo.Targets[userId] = [new UserPushTarget(userId, "Android", "fcm-token-1", "et")];
+
+        var emailSender = new StubEmailSender();
+        var realtimeNotifier = new RecordingRealtimeNotifier();
+        var pushSender = new RecordingPushNotificationSender();
+
+        var service = new NotificationService(
+            uow,
+            emailSender,
+            NullLogger<NotificationService>.Instance,
+            realtimeNotifier,
+            pushSender);
+
+        var estonian500 = BuildRepeatedText("äöüõšžÄÖÜÕŠŽ Pärnu-Võru ", 500);
+        var oversized3000 = BuildRepeatedText("äöüõšž ", 3000);
+
+        await service.NotifyTemplatedAsync(
+            userId,
+            ENotificationType.MatchCancelled,
+            new NotificationTemplate(NotificationContentKey.NoShowDisputed, new Dictionary<string, string> { ["reason"] = estonian500 }));
+
+        await service.NotifyTemplatedAsync(
+            userId,
+            ENotificationType.MatchCancelled,
+            new NotificationTemplate(NotificationContentKey.NoShowDismissed, new Dictionary<string, string> { ["note"] = estonian500 }));
+
+        await service.NotifyTemplatedAsync(
+            userId,
+            ENotificationType.MatchCancelled,
+            new NotificationTemplate(NotificationContentKey.MatchCancelled, new Dictionary<string, string> { ["reason"] = estonian500 }));
+
+        await service.NotifyManyTemplatedAsync(
+            ENotificationType.MatchCancelled,
+            [
+                new NotificationRecipientPayload(
+                    userId,
+                    "user@test.ee",
+                    "Kati Kask",
+                    "Cancelled",
+                    "Cancelled",
+                    Template: new NotificationTemplate(NotificationContentKey.MatchCancelled, new Dictionary<string, string> { ["reason"] = oversized3000 }),
+                    PreferredLocale: "et")
+            ]);
+
+        uow.NotificationRepo.Persisted.Should().HaveCount(4);
+        uow.NotificationRepo.Persisted.Should().OnlyContain(n =>
+            n.TemplateParamsJson != null && n.TemplateParamsJson.Length <= NotificationTemplate.MaxSerializedParamsLength);
+
+        realtimeNotifier.Created.Should().HaveCount(4);
+        realtimeNotifier.Created[0].Notification.TemplateParams!["reason"].Should().Be(estonian500);
+        realtimeNotifier.Created[1].Notification.TemplateParams!["note"].Should().Be(estonian500);
+        realtimeNotifier.Created[2].Notification.TemplateParams!["reason"].Should().Be(estonian500);
+        realtimeNotifier.Created[3].Notification.TemplateParams!["reason"].Should().NotBeEmpty();
+
+        emailSender.Sent.Should().HaveCount(4);
+        pushSender.Sent.Should().HaveCount(4);
+    }
+
+    private static string BuildRepeatedText(string seed, int targetLength)
+    {
+        var repeated = string.Concat(Enumerable.Repeat(seed, (targetLength / seed.Length) + 1));
+        return repeated[..targetLength];
+    }
+
+    private sealed class RecordingRealtimeNotifier : IRealtimeNotifier
+    {
+        public List<(Guid RecipientUserId, NotificationModel Notification)> Created { get; } = [];
+
+        public Task NotifyChatMessageReceivedAsync(Guid transportId, ChatMessageModel message, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+
+        public Task NotifyNotificationCreatedAsync(Guid recipientUserId, NotificationModel notification, CancellationToken cancellationToken = default)
+        {
+            Created.Add((recipientUserId, notification));
+            return Task.CompletedTask;
+        }
+
+        public Task NotifyMatchStatusChangedAsync(IReadOnlyCollection<Guid> participantUserIds, MatchStatusChangedEvent matchStatusChanged, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+    }
+
+    private sealed class RecordingPushNotificationSender : IPushNotificationSender
+    {
+        public List<PushNotificationMessage> Sent { get; } = [];
+
+        public Task SendAsync(PushNotificationMessage message, CancellationToken cancellationToken = default)
+        {
+            Sent.Add(message);
+            return Task.CompletedTask;
+        }
+    }
+
     private sealed class ThrowingRealtimeNotifier : IRealtimeNotifier
     {
         public Task NotifyChatMessageReceivedAsync(Guid transportId, ChatMessageModel message, CancellationToken cancellationToken = default) =>
@@ -289,6 +474,7 @@ public class NotificationServiceTests
     private sealed class StubUnitOfWork : IUnitOfWork
     {
         public bool ThrowOnNextSave { get; set; }
+        public bool EnforceTemplateParamsMaxLength { get; set; }
         public int SaveAttempts { get; private set; }
         public Queue<Action> BeforeSaveActions { get; } = new();
         public List<object> DetachedEntities { get; } = [];
@@ -360,6 +546,16 @@ public class NotificationServiceTests
                     throw new UniqueConstraintViolationException(
                         "IX_UserNotificationPreferences_Active_User_Type",
                         new InvalidOperationException("Duplicate notification preference."));
+                }
+            }
+
+            foreach (var pendingNotif in NotificationRepo.Pending)
+            {
+                if (EnforceTemplateParamsMaxLength
+                    && pendingNotif.TemplateParamsJson is { Length: > NotificationTemplate.MaxSerializedParamsLength })
+                {
+                    throw new InvalidOperationException(
+                        $"22001: value too long for type character varying({NotificationTemplate.MaxSerializedParamsLength}).");
                 }
             }
 
@@ -478,11 +674,14 @@ public class NotificationServiceTests
 
     private sealed class StubUserDeviceRepository : IUserDeviceRepository
     {
+        public Dictionary<Guid, IReadOnlyList<UserPushTarget>> Targets { get; } = [];
+
         public Task<IReadOnlyList<UserPushTarget>> GetPushTargetsForUserAsync(Guid userId, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<UserPushTarget>>([]);
+            Task.FromResult(Targets.GetValueOrDefault(userId) ?? []);
 
         public Task<IReadOnlyList<UserPushTarget>> GetPushTargetsForUsersAsync(IReadOnlyCollection<Guid> userIds, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<UserPushTarget>>([]);
+            Task.FromResult<IReadOnlyList<UserPushTarget>>(
+                userIds.SelectMany(id => Targets.GetValueOrDefault(id) ?? []).ToList());
 
         public Task<PagedResult<UserDeviceModel>> GetPagedForUserAsync(Guid userId, int page, int pageSize, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<UserDevice?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
