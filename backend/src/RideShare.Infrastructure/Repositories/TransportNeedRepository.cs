@@ -669,7 +669,7 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
         return Queryable
             .Include(tn => tn.StartLocation)
             .Include(tn => tn.DestinationLocation)
-            .FirstOrDefaultAsync(tn => tn.Id == id, cancellationToken);
+            .FirstOrDefaultAsync(tn => tn.IsAd && tn.Id == id, cancellationToken);
     }
 
     public Task<TransportNeed?> GetByIdForUpdateAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)

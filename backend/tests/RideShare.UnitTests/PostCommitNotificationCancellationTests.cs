@@ -247,6 +247,41 @@ public class PostCommitNotificationCancellationTests
         AssertCascadeCancellationDispatched(harness, match.TransportId, counterpartId);
     }
 
+    [Theory]
+    [InlineData("Need")]
+    [InlineData("Offer")]
+    public async Task ModerationService_HideAdAsync_ReturnsNotFound_ForNonAdCounterRecord(string adType)
+    {
+        var ownerId = Guid.NewGuid();
+        var counterpartId = Guid.NewGuid();
+        var need = adType == "Need" ? CreateNeed(ownerId) : null;
+        if (need != null)
+        {
+            need.IsAd = false;
+        }
+
+        var offer = adType == "Offer" ? CreateOffer(ownerId) : null;
+        if (offer != null)
+        {
+            offer.IsAd = false;
+        }
+
+        var entityId = need?.Id ?? offer!.Id;
+        var match = adType == "Need"
+            ? CreateActiveMatch(entityId, Guid.NewGuid(), isNeedAd: false, ownerId, counterpartId)
+            : CreateActiveMatch(Guid.NewGuid(), entityId, isNeedAd: true, counterpartId, ownerId);
+
+        var harness = CreateHarness(need: need, offer: offer, activeMatches: [match]);
+
+        var result = await harness.ModerationService.HideAdAsync(adType, entityId);
+
+        result.Outcome.Should().Be(ServiceOutcome.NotFound);
+        (need?.IsDeleted ?? offer!.IsDeleted).Should().BeFalse();
+        harness.NotificationService.ManyCalls.Should().BeEmpty();
+        harness.NotificationService.TemplatedCalls.Should().BeEmpty();
+        harness.RealtimeNotifier.StatusEvents.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task ModerationService_LockUserAsync_CompletesSessionRevocationNotificationsAndBroadcasts_WhenCallerCancelsAfterCommit()
     {

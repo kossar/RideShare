@@ -1665,7 +1665,7 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
             .Include(to => to.StartLocation)
             .Include(to => to.DestinationLocation)
             .Include(to => to.StopLocations!.Where(s => !s.IsDeleted))
-            .FirstOrDefaultAsync(to => to.Id == id, cancellationToken);
+            .FirstOrDefaultAsync(to => to.IsAd && to.Id == id, cancellationToken);
     }
 
     public Task<TransportOffer?> GetByIdForUpdateAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)

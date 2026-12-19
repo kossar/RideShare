@@ -16,6 +16,7 @@ using RideShare.Application.DTOs.Transport;
 using RideShare.Application.DTOs.TransportNeed;
 using RideShare.Application.DTOs.TransportOffer;
 using RideShare.Application.DTOs.Vehicle;
+using RideShare.Domain.Enums;
 using RideShare.Domain.Identity;
 using RideShare.Infrastructure.Persistence;
 using RideShare.IntegrationTests.Factories;
@@ -766,5 +767,105 @@ public class ModerationAndAdminIntegrationTests : IClassFixture<RideShareWebAppl
         }
 
         (await anonClient.GetAsync($"api/v1/TripShares/{share.Token}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task HideAd_NonAdCounterRecords_ReturnsNotFoundWithoutModifyingRecordsOrMatches()
+    {
+        var (factory, timeProvider) = CreateTimeControlledFactory();
+        using var _ = factory;
+
+        using var adminClient = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var driverClient = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var passengerClient = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        var adminToken = await CreateAdminOnFactoryAsync(factory, adminClient, $"admin-nonad-{Guid.NewGuid():N}@rideshare.ee");
+        var driverToken = await RegisterOnFactoryAsync(factory, driverClient, $"drv-nonad-{Guid.NewGuid():N}@rideshare.ee", "Driver", "NonAd");
+        var passengerToken = await RegisterOnFactoryAsync(factory, passengerClient, $"pas-nonad-{Guid.NewGuid():N}@rideshare.ee", "Passenger", "NonAd");
+
+        adminClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", adminToken);
+        driverClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverToken);
+        passengerClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", passengerToken);
+
+        var startAt = timeProvider.GetUtcNow().UtcDateTime.AddHours(4);
+
+        // 1. Booking a driver's offer ad creates a non-ad TransportNeed counter-record (IsAd == false).
+        var (_, offerBookedMatch) = await CreateAcceptedOfferMatchAsync(driverClient, passengerClient, startAt, "558OFF");
+
+        // 2. Offering a ride for a passenger's need ad creates a non-ad TransportOffer counter-record (IsAd == false).
+        var needResp = await passengerClient.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 2", Latitude = 59.437, Longitude = 24.7536 },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Pärnu", Address = "Rüütli 2", Latitude = 58.3859, Longitude = 24.4971 },
+            PersonCount = 1,
+            Price = 10m,
+            IsAd = true,
+            StartAt = startAt.AddDays(1)
+        });
+        needResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var needAd = (await needResp.Content.ReadFromJsonAsync<TransportNeedModel>())!;
+
+        var offerForNeedResp = await driverClient.PostAsJsonAsync(
+            $"api/v1/Transports/offer-for-need/{needAd.Id}",
+            new OfferForNeedRequest
+            {
+                Vehicle = new CreateUpdateVehicleModel { Make = "VW", Model = "Golf", Color = "Silver", Number = "558NED" },
+                AvailableSeatCount = 2,
+                Price = 10m
+            });
+        offerForNeedResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var needBookedMatch = (await offerForNeedResp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        (await passengerClient.PostAsync($"api/v1/Transports/{needBookedMatch.Id}/accept", null))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Advance time past both departures and mark both matches as Completed to represent historical rides.
+        timeProvider.SetUtcNow(startAt.AddDays(1).AddHours(6));
+        (await driverClient.PostAsync($"api/v1/Transports/{offerBookedMatch.Id}/complete", null))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+        (await driverClient.PostAsync($"api/v1/Transports/{needBookedMatch.Id}/complete", null))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Admin attempts to hide the non-ad TransportNeed counter-record -> 404 NotFound.
+        var hideNeedCounterResp = await adminClient.DeleteAsync($"api/v1/Admin/ads/need/{offerBookedMatch.TransportNeedId}");
+        hideNeedCounterResp.StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+        // Admin attempts to hide the non-ad TransportOffer counter-record -> 404 NotFound.
+        var hideOfferCounterResp = await adminClient.DeleteAsync($"api/v1/Admin/ads/offer/{needBookedMatch.TransportOfferId}");
+        hideOfferCounterResp.StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+        // Verify counter-records and related historical matches remain intact and unmodified.
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+            var nonAdNeed = await db.TransportNeed.IgnoreQueryFilters()
+                .SingleAsync(tn => tn.Id == offerBookedMatch.TransportNeedId);
+            nonAdNeed.IsAd.Should().BeFalse();
+            nonAdNeed.IsDeleted.Should().BeFalse();
+
+            var nonAdOffer = await db.TransportOffer.IgnoreQueryFilters()
+                .SingleAsync(to => to.Id == needBookedMatch.TransportOfferId);
+            nonAdOffer.IsAd.Should().BeFalse();
+            nonAdOffer.IsDeleted.Should().BeFalse();
+
+            var match1 = await db.Transports.IgnoreQueryFilters()
+                .SingleAsync(t => t.Id == offerBookedMatch.Id);
+            match1.IsDeleted.Should().BeFalse();
+            match1.Status.Should().Be(ETransportStatus.Completed);
+
+            var match2 = await db.Transports.IgnoreQueryFilters()
+                .SingleAsync(t => t.Id == needBookedMatch.Id);
+            match2.IsDeleted.Should().BeFalse();
+            match2.Status.Should().Be(ETransportStatus.Completed);
+        }
+
+        // Historical matches remain retrievable via participant match queries.
+        var match1Resp = await passengerClient.GetAsync($"api/v1/Transports/{offerBookedMatch.Id}");
+        match1Resp.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await match1Resp.Content.ReadFromJsonAsync<TransportMatchModel>())!.Status.Should().Be("Completed");
+
+        var match2Resp = await passengerClient.GetAsync($"api/v1/Transports/{needBookedMatch.Id}");
+        match2Resp.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await match2Resp.Content.ReadFromJsonAsync<TransportMatchModel>())!.Status.Should().Be("Completed");
     }
 }

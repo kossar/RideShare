@@ -505,6 +505,7 @@ public class ModerationService : IModerationService
                 ct => _unitOfWork.TransportNeeds.GetActiveEntityForDeleteAsync(adId, ct),
                 (need, ct) => _unitOfWork.TransportNeeds.LockForUpdateAsync(need, ct),
                 need => need.IsDeleted,
+                need => need.IsAd,
                 need => need.UserId,
                 (id, utcNow, ct) => _unitOfWork.Transports.GetCancellableMatchInfosForNeedAsync(id, utcNow, ct),
                 need => _unitOfWork.TransportNeeds.Remove(need),
@@ -519,6 +520,7 @@ public class ModerationService : IModerationService
                 ct => _unitOfWork.TransportOffers.GetActiveEntityForDeleteAsync(adId, ct),
                 (offer, ct) => _unitOfWork.TransportOffers.LockForUpdateAsync(offer, ct),
                 offer => offer.IsDeleted,
+                offer => offer.IsAd,
                 offer => offer.UserId,
                 (id, utcNow, ct) => _unitOfWork.Transports.GetCancellableMatchInfosForOfferAsync(id, utcNow, ct),
                 offer => _unitOfWork.TransportOffers.Remove(offer),
@@ -534,6 +536,7 @@ public class ModerationService : IModerationService
         Func<CancellationToken, Task<TAd?>> loadForDeleteAsync,
         Func<TAd, CancellationToken, Task> lockForUpdateAsync,
         Func<TAd, bool> isDeleted,
+        Func<TAd, bool> isAd,
         Func<TAd, Guid> getOwnerUserId,
         Func<Guid, DateTime, CancellationToken, Task<IReadOnlyList<ActiveMatchCascadeInfo>>> getCancellableMatchesAsync,
         Action<TAd> removeEntity,
@@ -544,13 +547,13 @@ public class ModerationService : IModerationService
         var outcome = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
             var entity = await loadForDeleteAsync(ct);
-            if (entity == null)
+            if (entity == null || !isAd(entity))
             {
                 return (Found: false, Cascade: MatchCascadeResult.Empty);
             }
 
             await lockForUpdateAsync(entity, ct);
-            if (isDeleted(entity))
+            if (isDeleted(entity) || !isAd(entity))
             {
                 return (Found: false, Cascade: MatchCascadeResult.Empty);
             }
