@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 
 namespace RideShare.Application.Common;
@@ -66,8 +67,112 @@ public sealed record NotificationTemplate(
         _ => "notification.generic"
     };
 
-    public static string? SerializeParams(IReadOnlyDictionary<string, string>? parameters) =>
-        parameters is { Count: > 0 } ? JsonSerializer.Serialize(parameters) : null;
+    public const int MaxSerializedParamsLength = 2048;
+
+    private static readonly JsonSerializerOptions ParamsJsonOptions = new()
+    {
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    };
+
+    public static string? SerializeParams(
+        IReadOnlyDictionary<string, string>? parameters,
+        int maxLength = MaxSerializedParamsLength)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxLength, 2);
+
+        if (parameters is not { Count: > 0 })
+        {
+            return null;
+        }
+
+        var serialized = JsonSerializer.Serialize(parameters, ParamsJsonOptions);
+        if (serialized.Length <= maxLength)
+        {
+            return serialized;
+        }
+
+        var bounded = new Dictionary<string, string>(parameters.Count, StringComparer.Ordinal);
+        foreach (var (key, value) in parameters)
+        {
+            bounded[key] = value ?? string.Empty;
+        }
+
+        while (serialized.Length > maxLength && bounded.Count > 0)
+        {
+            string? longestKey = null;
+            var longestValueLength = 0;
+            foreach (var (key, value) in bounded)
+            {
+                if (value.Length > longestValueLength)
+                {
+                    longestKey = key;
+                    longestValueLength = value.Length;
+                }
+            }
+
+            if (longestKey != null)
+            {
+                var currentValue = bounded[longestKey];
+                bounded[longestKey] = string.Empty;
+                var withEmpty = JsonSerializer.Serialize(bounded, ParamsJsonOptions);
+                if (withEmpty.Length > maxLength)
+                {
+                    serialized = withEmpty;
+                    continue;
+                }
+
+                var low = 0;
+                var high = currentValue.Length - 1;
+                var bestLength = 0;
+                var bestSerialized = withEmpty;
+
+                while (low <= high)
+                {
+                    var mid = low + ((high - low) / 2);
+                    var safeMid = AdjustForSurrogateBoundary(currentValue, mid);
+                    bounded[longestKey] = currentValue[..safeMid];
+                    var candidate = JsonSerializer.Serialize(bounded, ParamsJsonOptions);
+                    if (candidate.Length <= maxLength)
+                    {
+                        bestLength = safeMid;
+                        bestSerialized = candidate;
+                        low = mid + 1;
+                    }
+                    else
+                    {
+                        high = mid - 1;
+                    }
+                }
+
+                bounded[longestKey] = currentValue[..bestLength];
+                return bestSerialized;
+            }
+
+            var keyToRemove = bounded.Keys
+                .OrderByDescending(k => k.Length)
+                .ThenByDescending(k => k, StringComparer.Ordinal)
+                .First();
+            bounded.Remove(keyToRemove);
+            if (bounded.Count == 0)
+            {
+                return null;
+            }
+
+            serialized = JsonSerializer.Serialize(bounded, ParamsJsonOptions);
+        }
+
+        return bounded.Count > 0 && serialized.Length <= maxLength ? serialized : null;
+    }
+
+    private static int AdjustForSurrogateBoundary(string value, int length)
+    {
+        if (length > 0 && length < value.Length && char.IsHighSurrogate(value[length - 1]))
+        {
+            return length - 1;
+        }
+
+        return length;
+    }
 
     public static Dictionary<string, string>? DeserializeParams(string? json)
     {

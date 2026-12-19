@@ -11,6 +11,8 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using RideShare.Application.Common;
+using RideShare.Application.DTOs.Device;
 using RideShare.Application.DTOs.Identity;
 using RideShare.Application.DTOs.Location;
 using RideShare.Application.DTOs.Notification;
@@ -19,6 +21,7 @@ using RideShare.Application.DTOs.TransportNeed;
 using RideShare.Application.DTOs.TransportOffer;
 using RideShare.Application.DTOs.Vehicle;
 using RideShare.Application.Interfaces;
+using RideShare.Application.Services;
 using RideShare.Domain.Entities;
 using RideShare.Domain.Enums;
 using RideShare.Infrastructure.Persistence;
@@ -380,6 +383,212 @@ public class NotificationIntegrationTests : IClassFixture<RideShareWebApplicatio
             .Where(n => n.RelatedTransportId == match.Id)
             .ToListAsync();
         dbNotifications.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task LongEstonianTemplateParams_PersistNotificationsAndDeliverRealtimeEmailAndPush()
+    {
+        var emailRecorder = new RecordingEmailSender();
+        var realtimeRecorder = new RecordingRealtimeNotifier();
+        var pushRecorder = new RecordingPushNotificationSender();
+        var maxLengthInterceptor = new EnforceNotificationTemplateParamsMaxLengthInterceptor();
+
+        using var factory = _baseFactory.WithWebHostBuilder(builder =>
+        {
+            builder.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<IEmailSender>();
+                services.AddSingleton<IEmailSender>(emailRecorder);
+                services.RemoveAll<IRealtimeNotifier>();
+                services.AddSingleton<IRealtimeNotifier>(realtimeRecorder);
+                services.RemoveAll<IPushNotificationSender>();
+                services.AddSingleton<IPushNotificationSender>(pushRecorder);
+                services.AddSingleton<IDbContextOptionsConfiguration<AppDbContext>>(
+                    new AddSaveChangesInterceptorConfiguration(maxLengthInterceptor));
+            });
+        });
+
+        using var passenger = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var driver = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        var passengerEmail = $"est-pas-{Guid.NewGuid():N}@rideshare.ee";
+        var driverEmail = $"est-drv-{Guid.NewGuid():N}@rideshare.ee";
+
+        var passengerToken = await RegisterAsync(factory, passenger, passengerEmail, "+372 5330 0001", "Kärt", "Kõiv");
+        var driverToken = await RegisterAsync(factory, driver, driverEmail, "+372 5330 0002", "Jüri", "Ööbik");
+        passenger.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", passengerToken);
+        driver.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverToken);
+
+        // Register a push device for driver so push notifications are delivered too
+        var deviceResp = await driver.PostAsJsonAsync("api/v1/Devices", new RegisterDeviceRequest
+        {
+            Platform = "Android",
+            PushToken = $"fcm-est-{Guid.NewGuid():N}",
+            DeviceName = "Jüri Telefon"
+        });
+        deviceResp.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Create ride need -> offer -> accept
+        var needResp = await passenger.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Pärnu", Address = "Rüütli 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Võru", Address = "Jüri 1" },
+            PersonCount = 1,
+            Price = 15m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(3)
+        });
+        needResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var need = await needResp.Content.ReadFromJsonAsync<TransportNeedModel>();
+
+        var offerResp = await driver.PostAsJsonAsync($"api/v1/Transports/offer-for-need/{need!.Id}", new OfferForNeedRequest
+        {
+            Vehicle = new CreateUpdateVehicleModel { Make = "Škoda", Model = "Octavia", Number = "789EST" },
+            AvailableSeatCount = 2,
+            Price = 15m
+        });
+        offerResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var match = await offerResp.Content.ReadFromJsonAsync<TransportMatchModel>();
+
+        (await passenger.PostAsync($"api/v1/Transports/{match!.Id}/accept", null)).StatusCode
+            .Should().Be(HttpStatusCode.OK);
+
+        var estonianSeed = "äöüõšžÄÖÜÕŠŽ Pärnu-Võru sõit ";
+        var estonian300 = string.Concat(Enumerable.Repeat(estonianSeed, (300 / estonianSeed.Length) + 1))[..300];
+        var estonian500 = string.Concat(Enumerable.Repeat(estonianSeed, (500 / estonianSeed.Length) + 1))[..500];
+        var oversizedEstonian3000 = string.Concat(Enumerable.Repeat(estonianSeed, (3000 / estonianSeed.Length) + 1))[..3000];
+
+        // 1. Real cancel endpoint at max allowed length (300 Estonian chars) -> MatchCancelled notification
+        var cancelResp = await passenger.PostAsJsonAsync(
+            $"api/v1/Transports/{match.Id}/cancel",
+            new CancelTransportRequest { Reason = estonian300 });
+        cancelResp.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // 2. Direct templated notifications for NoShowDisputed (500-char reason), NoShowDismissed (500-char note), and oversized 3000-char reason
+        Guid driverUserId;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            driverUserId = await db.Users.Where(u => u.Email == driverEmail).Select(u => u.Id).SingleAsync();
+            var notificationService = scope.ServiceProvider.GetRequiredService<INotificationService>();
+
+            await notificationService.NotifyTemplatedAsync(
+                driverUserId,
+                ENotificationType.MatchCancelled,
+                new NotificationTemplate(
+                    NotificationContentKey.NoShowDisputed,
+                    new Dictionary<string, string> { ["reason"] = estonian500 }),
+                linkUrl: $"/transports/{match.Id}",
+                relatedTransportId: match.Id);
+
+            await notificationService.NotifyTemplatedAsync(
+                driverUserId,
+                ENotificationType.MatchCancelled,
+                new NotificationTemplate(
+                    NotificationContentKey.NoShowDismissed,
+                    new Dictionary<string, string> { ["note"] = estonian500 }),
+                linkUrl: $"/transports/{match.Id}",
+                relatedTransportId: match.Id);
+
+            await notificationService.NotifyTemplatedAsync(
+                driverUserId,
+                ENotificationType.MatchCancelled,
+                new NotificationTemplate(
+                    NotificationContentKey.NoShowDisputed,
+                    new Dictionary<string, string> { ["reason"] = oversizedEstonian3000 }),
+                linkUrl: $"/transports/{match.Id}",
+                relatedTransportId: match.Id);
+        }
+
+        // Verify all persisted DB rows respect the 2048-char column bound
+        using (var verifyScope = factory.Services.CreateScope())
+        {
+            var db = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var dbNotifications = await db.Notifications.AsNoTracking()
+                .Where(n => n.UserId == driverUserId && n.RelatedTransportId == match.Id)
+                .ToListAsync();
+
+            dbNotifications.Should().HaveCount(5); // MatchAccepted + MatchCancelled + 2x NoShowDisputed + NoShowDismissed
+            dbNotifications.Should().OnlyContain(n =>
+                n.TemplateParamsJson == null || n.TemplateParamsJson.Length <= NotificationTemplate.MaxSerializedParamsLength);
+        }
+
+        // Verify API returns deserialized TemplateParams cleanly
+        var driverNotifs = await (await driver.GetAsync("api/v1/Notifications?page=1&pageSize=10"))
+            .Content.ReadFromJsonAsync<NotificationsResponse>();
+        driverNotifs.Should().NotBeNull();
+
+        var cancelled = driverNotifs!.Items.Single(n => n.TemplateKey == "notification.matchCancelled");
+        cancelled.TemplateParams.Should().ContainKey("reason").WhoseValue.Should().Be(estonian300);
+
+        var dismissed = driverNotifs.Items.Single(n => n.TemplateKey == "notification.noShowDismissed");
+        dismissed.TemplateParams.Should().ContainKey("note").WhoseValue.Should().Be(estonian500);
+
+        var disputed = driverNotifs.Items.Where(n => n.TemplateKey == "notification.noShowDisputed").ToList();
+        disputed.Should().HaveCount(2);
+        disputed.Should().Contain(n => n.TemplateParams != null && n.TemplateParams["reason"] == estonian500);
+        disputed.Should().Contain(n =>
+            n.TemplateParams != null
+            && n.TemplateParams["reason"].Length > 0
+            && oversizedEstonian3000.StartsWith(n.TemplateParams["reason"], StringComparison.Ordinal));
+
+        // Verify SignalR realtime, email, and push deliveries all succeeded for the driver's notifications
+        realtimeRecorder.Created.Where(x => x.RecipientUserId == driverUserId).Should().HaveCount(5);
+        emailRecorder.Sent
+            .Where(e => e.ToEmail == driverEmail && !e.Body.Contains("/identity/confirm-email?", StringComparison.Ordinal))
+            .Should().HaveCount(5);
+        pushRecorder.Sent.Where(p => p.UserId == driverUserId).Should().HaveCount(5);
+    }
+
+    private sealed class RecordingRealtimeNotifier : IRealtimeNotifier
+    {
+        public ConcurrentQueue<(Guid RecipientUserId, NotificationModel Notification)> Created { get; } = new();
+
+        public Task NotifyChatMessageReceivedAsync(Guid transportId, ChatMessageModel message, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+
+        public Task NotifyNotificationCreatedAsync(Guid recipientUserId, NotificationModel notification, CancellationToken cancellationToken = default)
+        {
+            Created.Enqueue((recipientUserId, notification));
+            return Task.CompletedTask;
+        }
+
+        public Task NotifyMatchStatusChangedAsync(IReadOnlyCollection<Guid> participantUserIds, MatchStatusChangedEvent matchStatusChanged, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+    }
+
+    private sealed class RecordingPushNotificationSender : IPushNotificationSender
+    {
+        public ConcurrentQueue<PushNotificationMessage> Sent { get; } = new();
+
+        public Task SendAsync(PushNotificationMessage message, CancellationToken cancellationToken = default)
+        {
+            Sent.Enqueue(message);
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class EnforceNotificationTemplateParamsMaxLengthInterceptor : SaveChangesInterceptor
+    {
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData,
+            InterceptionResult<int> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (eventData.Context != null)
+            {
+                var oversized = eventData.Context.ChangeTracker.Entries<Notification>()
+                    .Any(e => (e.State == EntityState.Added || e.State == EntityState.Modified)
+                              && e.Entity.TemplateParamsJson is { Length: > NotificationTemplate.MaxSerializedParamsLength });
+                if (oversized)
+                {
+                    throw new DbUpdateException(
+                        $"22001: value too long for type character varying({NotificationTemplate.MaxSerializedParamsLength}).");
+                }
+            }
+
+            return base.SavingChangesAsync(eventData, result, cancellationToken);
+        }
     }
 
     private sealed class AddSaveChangesInterceptorConfiguration(IInterceptor interceptor)
