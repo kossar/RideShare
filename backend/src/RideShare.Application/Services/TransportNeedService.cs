@@ -19,6 +19,7 @@ public class TransportNeedService : ITransportNeedService
     private readonly IMatchLifecycleService _matchLifecycleService;
     private readonly ILogger<TransportNeedService> _logger;
     private readonly TimeProvider _timeProvider;
+    private readonly INotificationService? _notificationService;
     private readonly TimeSpan _scheduleConflictWindow;
 
     public TransportNeedService(
@@ -27,13 +28,15 @@ public class TransportNeedService : ITransportNeedService
         IMatchLifecycleService matchLifecycleService,
         ILogger<TransportNeedService> logger,
         TimeProvider? timeProvider = null,
-        ScheduleConflictOptions? scheduleConflictOptions = null)
+        ScheduleConflictOptions? scheduleConflictOptions = null,
+        INotificationService? notificationService = null)
     {
         _unitOfWork = unitOfWork;
         _savedAlertService = savedAlertService;
         _matchLifecycleService = matchLifecycleService;
         _logger = logger;
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _notificationService = notificationService;
         _scheduleConflictWindow = (scheduleConflictOptions ?? new ScheduleConflictOptions()).ResolveDepartureWindow();
     }
 
@@ -384,6 +387,7 @@ public class TransportNeedService : ITransportNeedService
             }
 
             var acceptedMatch = await _unitOfWork.Transports.GetAcceptedMatchForNeedAsync(existing.Id, ct);
+            TransportOffer? lockedLinkedOffer = null;
             if (acceptedMatch != null)
             {
                 int? maxAllowedSeats = acceptedMatch.OfferAvailableSeatCount;
@@ -397,6 +401,7 @@ public class TransportNeedService : ITransportNeedService
                         await _unitOfWork.TransportOffers.LockForUpdateAsync(linkedOffer, ct);
                         if (!linkedOffer.IsDeleted)
                         {
+                            lockedLinkedOffer = linkedOffer;
                             var (segmentRemaining, _) = await RideMatchHelper.EvaluatePersistedOfferSegmentAsync(
                                 _unitOfWork,
                                 linkedOffer,
@@ -518,6 +523,28 @@ public class TransportNeedService : ITransportNeedService
                 changedFields.Add("passengerCount");
             }
 
+            var shouldCheckWaitlist = model.PersonCount < existing.PersonCount
+                && lockedLinkedOffer != null
+                && lockedLinkedOffer.IsAd
+                && !lockedLinkedOffer.IsDeleted
+                && lockedLinkedOffer.StartAt > utcNow;
+            OfferRouteData? waitlistRouteData = null;
+            int[] previousLegRemainingSeats = [];
+            if (shouldCheckWaitlist)
+            {
+                waitlistRouteData = await _unitOfWork.TransportOffers.GetRouteDataForBookingAsync(
+                    lockedLinkedOffer!.Id,
+                    ct);
+                var stops = waitlistRouteData?.Stops ?? [];
+                var acceptedBefore = await _unitOfWork.Transports.GetAcceptedBookedSegmentsForOfferAsync(
+                    lockedLinkedOffer.Id,
+                    ct);
+                previousLegRemainingSeats = MultiStopRouteHelper.ComputeLegRemainingSeats(
+                    lockedLinkedOffer.AvailableSeatCount,
+                    stops,
+                    acceptedBefore);
+            }
+
             existing.PersonCount = model.PersonCount;
             existing.Price = model.Price;
             existing.Description = model.Description;
@@ -541,6 +568,31 @@ public class TransportNeedService : ITransportNeedService
 
             await _unitOfWork.SaveChangesAsync(ct);
 
+            WaitlistDispatchBatch? waitlistBatch = null;
+            if (shouldCheckWaitlist)
+            {
+                var stops = waitlistRouteData?.Stops ?? [];
+                var acceptedAfter = await _unitOfWork.Transports.GetAcceptedBookedSegmentsForOfferAsync(
+                    lockedLinkedOffer!.Id,
+                    ct);
+                var currentLegRemainingSeats = MultiStopRouteHelper.ComputeLegRemainingSeats(
+                    lockedLinkedOffer.AvailableSeatCount,
+                    stops,
+                    acceptedAfter);
+                if (OfferWaitlistNotificationHelper.HasAnyLegSeatIncrease(previousLegRemainingSeats, currentLegRemainingSeats))
+                {
+                    waitlistBatch = await OfferWaitlistNotificationHelper.ClaimWaitlistBatchAsync(
+                        _unitOfWork,
+                        lockedLinkedOffer,
+                        waitlistRouteData?.StartLocation.City ?? string.Empty,
+                        waitlistRouteData?.DestinationLocation.City ?? string.Empty,
+                        stops,
+                        currentLegRemainingSeats,
+                        utcNow,
+                        ct);
+                }
+            }
+
             var activeMatches = changedFields.Count > 0
                 ? await _unitOfWork.Transports.GetActiveMatchInfosForNeedAsync(existing.Id, ct)
                 : (IReadOnlyList<ActiveMatchCascadeInfo>)[];
@@ -556,7 +608,8 @@ public class TransportNeedService : ITransportNeedService
                 MaterialChanged: changedFields.Count > 0,
                 RouteLabel: routeLabel,
                 ChangedFieldsSummary: string.Join(", ", changedFields),
-                ActiveMatches: activeMatches);
+                ActiveMatches: activeMatches,
+                WaitlistBatch: waitlistBatch);
         }, cancellationToken);
 
         if (!updateState.Result.IsSuccess)
@@ -575,6 +628,11 @@ public class TransportNeedService : ITransportNeedService
                 CancellationToken.None);
         }
 
+        await OfferWaitlistNotificationHelper.DispatchWaitlistNotificationsSafelyAsync(
+            _notificationService,
+            _logger,
+            updateState.WaitlistBatch);
+
         return updateState.Result;
     }
 
@@ -583,8 +641,9 @@ public class TransportNeedService : ITransportNeedService
         bool MaterialChanged,
         string RouteLabel,
         string ChangedFieldsSummary,
-        IReadOnlyList<ActiveMatchCascadeInfo> ActiveMatches) UpdateFailure(ServiceResult result) =>
-        (result, false, string.Empty, string.Empty, []);
+        IReadOnlyList<ActiveMatchCascadeInfo> ActiveMatches,
+        WaitlistDispatchBatch? WaitlistBatch) UpdateFailure(ServiceResult result) =>
+        (result, false, string.Empty, string.Empty, [], null);
 
     public Task<ServiceResult> DeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) =>
         DeleteAsync(id, userId, request: null, cancellationToken);

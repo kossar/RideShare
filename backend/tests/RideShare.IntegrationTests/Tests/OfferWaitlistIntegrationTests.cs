@@ -13,6 +13,7 @@ using RideShare.Application.DTOs.Identity;
 using RideShare.Application.DTOs.Location;
 using RideShare.Application.DTOs.Notification;
 using RideShare.Application.DTOs.Transport;
+using RideShare.Application.DTOs.TransportNeed;
 using RideShare.Application.DTOs.TransportOffer;
 using RideShare.Application.DTOs.Vehicle;
 using RideShare.Domain.Entities;
@@ -824,5 +825,124 @@ public class OfferWaitlistIntegrationTests : IClassFixture<RideShareWebApplicati
 
         var waitLeg1NotifsAfter = await waitLeg1Client.GetFromJsonAsync<NotificationsResponse>("api/v1/Notifications?page=1&pageSize=20");
         waitLeg1NotifsAfter!.Items.Count(n => n.TemplateKey == "notification.waitlistSeatOpened").Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Waitlist_NotifiesFittingEntriesAndConsumesOnce_WhenLinkedNeedPersonCountReduced()
+    {
+        var (factory, timeProvider) = CreateConfiguredFactory();
+        using var _ = factory;
+        var startAt = DateTime.UtcNow.AddDays(2);
+        timeProvider.SetUtcNow(startAt.AddDays(-2));
+
+        using var anonClient = factory.CreateClient();
+        var (driverToken, _) = await RegisterAsync(factory, anonClient, "wl-need-driver@test.ee", "Driver");
+        var (passengerToken, _) = await RegisterAsync(factory, anonClient, "wl-need-pax@test.ee", "Passenger");
+        var (wait1Token, wait1UserId) = await RegisterAsync(factory, anonClient, "wl-need-w1@test.ee", "Wait1");
+        var (wait2Token, wait2UserId) = await RegisterAsync(factory, anonClient, "wl-need-w2@test.ee", "Wait2");
+        var (waitBlockedToken, waitBlockedUserId) = await RegisterAsync(factory, anonClient, "wl-need-wb@test.ee", "WaitBlocked");
+
+        using var driverClient = CreateAuthenticatedClient(factory, driverToken);
+        using var passengerClient = CreateAuthenticatedClient(factory, passengerToken);
+        using var wait1Client = CreateAuthenticatedClient(factory, wait1Token);
+        using var wait2Client = CreateAuthenticatedClient(factory, wait2Token);
+        using var waitBlockedClient = CreateAuthenticatedClient(factory, waitBlockedToken);
+
+        var offer = await CreateOfferAsync(driverClient, startAt, availableSeatCount: 3);
+
+        var createNeedResp = await passengerClient.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            StartLocation = new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                City = "Tallinn",
+                Address = "Viru 1"
+            },
+            DestinationLocation = new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                City = "Tartu",
+                Address = "Raekoja 1"
+            },
+            PersonCount = 3,
+            Price = 36,
+            IsAd = true,
+            StartAt = startAt
+        });
+        createNeedResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var need = (await createNeedResp.Content.ReadFromJsonAsync<TransportNeedModel>())!;
+
+        // Driver links the public offer to the passenger's need and passenger accepts
+        var offerForNeedResp = await driverClient.PostAsJsonAsync(
+            $"api/v1/Transports/offer-for-need/{need.Id}",
+            new OfferForNeedRequest { ExistingOfferId = offer.Id });
+        offerForNeedResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var match = (await offerForNeedResp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+
+        var acceptResp = await passengerClient.PostAsJsonAsync($"api/v1/Transports/{match.Id}/accept", new { });
+        acceptResp.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Offer now has 0 remaining seats; Wait1 wants 1 seat, Wait2 wants 2 seats, WaitBlocked wants 1 seat then gets blocked
+        (await wait1Client.PostAsJsonAsync($"api/v1/TransportOffers/{offer.Id}/waitlist", new JoinOfferWaitlistRequest { RequestedSeats = 1 }))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+        (await wait2Client.PostAsJsonAsync($"api/v1/TransportOffers/{offer.Id}/waitlist", new JoinOfferWaitlistRequest { RequestedSeats = 2 }))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+        (await waitBlockedClient.PostAsJsonAsync($"api/v1/TransportOffers/{offer.Id}/waitlist", new JoinOfferWaitlistRequest { RequestedSeats = 1 }))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+
+        (await driverClient.PostAsJsonAsync("api/v1/Account/blocks", new CreateUserBlockRequest { BlockedUserId = waitBlockedUserId }))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+
+        // First reduction: PersonCount 3 -> 2 (frees 1 seat -> RemainingSeatCount = 1) -> only Wait1 is notified
+        var update1Resp = await passengerClient.PutAsJsonAsync($"api/v1/TransportNeeds/{need.Id}", new UpdateTransportNeedRequest
+        {
+            Id = need.Id,
+            StartLocationId = need.StartLocationId,
+            DestinationLocationId = need.DestinationLocationId,
+            PersonCount = 2,
+            Price = need.Price,
+            StartAt = startAt
+        });
+        update1Resp.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var wait1Notifs = await wait1Client.GetFromJsonAsync<NotificationsResponse>("api/v1/Notifications?page=1&pageSize=20");
+        wait1Notifs!.Items.Should().ContainSingle(n =>
+            n.TemplateKey == "notification.waitlistSeatOpened"
+            && n.LinkUrl == $"/transportoffers/{offer.Id}");
+
+        var wait2NotifsBefore = await wait2Client.GetFromJsonAsync<NotificationsResponse>("api/v1/Notifications?page=1&pageSize=20");
+        wait2NotifsBefore!.Items.Should().NotContain(n => n.TemplateKey == "notification.waitlistSeatOpened");
+
+        var blockedNotifs = await waitBlockedClient.GetFromJsonAsync<NotificationsResponse>("api/v1/Notifications?page=1&pageSize=20");
+        blockedNotifs!.Items.Should().NotContain(n => n.TemplateKey == "notification.waitlistSeatOpened");
+
+        // Second reduction: PersonCount 2 -> 1 (frees 2nd seat -> RemainingSeatCount = 2) -> Wait2 is notified, Wait1 is NOT notified again
+        var update2Resp = await passengerClient.PutAsJsonAsync($"api/v1/TransportNeeds/{need.Id}", new UpdateTransportNeedRequest
+        {
+            Id = need.Id,
+            StartLocationId = need.StartLocationId,
+            DestinationLocationId = need.DestinationLocationId,
+            PersonCount = 1,
+            Price = need.Price,
+            StartAt = startAt
+        });
+        update2Resp.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var wait1NotifsAfter = await wait1Client.GetFromJsonAsync<NotificationsResponse>("api/v1/Notifications?page=1&pageSize=20");
+        wait1NotifsAfter!.Items.Count(n => n.TemplateKey == "notification.waitlistSeatOpened").Should().Be(1);
+
+        var wait2NotifsAfter = await wait2Client.GetFromJsonAsync<NotificationsResponse>("api/v1/Notifications?page=1&pageSize=20");
+        wait2NotifsAfter!.Items.Should().ContainSingle(n =>
+            n.TemplateKey == "notification.waitlistSeatOpened"
+            && n.LinkUrl == $"/transportoffers/{offer.Id}");
+
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var entries = await db.OfferWaitlistEntries
+            .IgnoreQueryFilters()
+            .Where(w => w.TransportOfferId == offer.Id && (w.UserId == wait1UserId || w.UserId == wait2UserId))
+            .ToListAsync();
+        entries.Should().HaveCount(2);
+        entries.Should().OnlyContain(e => e.NotifiedAt != null && !e.IsDeleted);
     }
 }
