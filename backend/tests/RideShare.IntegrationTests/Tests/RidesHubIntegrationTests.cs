@@ -623,7 +623,7 @@ public partial class RidesHubIntegrationTests : IClassFixture<RideShareWebApplic
         (await Assert.ThrowsAsync<HttpRequestException>(() => ws6Reconnect.StartAsync()))
             .StatusCode.Should().Be(HttpStatusCode.Unauthorized);
 
-        // 7. Failed-login lockout disconnects active WebSocket
+        // 7. Unauthenticated failed-login lockout does NOT disconnect active WebSocket, while new connections are blocked during lockout
         (await adminClient.PostAsync($"api/v1/Admin/users/{passengerUserId}/unlock", null)).StatusCode.Should().Be(HttpStatusCode.OK);
         var session7 = (await (await passengerClient.PostAsJsonAsync("api/v1/Account/Login", new Login { Email = passengerEmail, Password = "Password3!" }))
             .Content.ReadFromJsonAsync<JwtResponse>())!;
@@ -640,7 +640,12 @@ public partial class RidesHubIntegrationTests : IClassFixture<RideShareWebApplic
             lastStatus = resp.StatusCode;
         }
         lastStatus.Should().Be(HttpStatusCode.Locked);
-        await WaitForDisconnectedAsync(ws7, ws7Closed);
+        ws7Closed.Task.IsCompleted.Should().BeFalse();
+        ws7.State.Should().Be(HubConnectionState.Connected);
+
+        await using var ws7Reconnect = CreateHubConnectionForServer(factory.Server, session7.Token);
+        (await Assert.ThrowsAsync<HttpRequestException>(() => ws7Reconnect.StartAsync()))
+            .StatusCode.Should().Be(HttpStatusCode.Unauthorized);
     }
 
     [Fact]

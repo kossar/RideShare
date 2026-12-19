@@ -961,7 +961,7 @@ public partial class NotificationPreferencesAndDevicesTests : IClassFixture<Ride
         (await adminClient.PostAsync($"api/v1/Admin/users/{userId}/unlock", null)).StatusCode.Should().Be(HttpStatusCode.OK);
         (await DispatchNotificationAndCollectTokensAsync("After Admin Unlock")).Should().BeEmpty();
 
-        // 7. Failed-login lockout (5x wrong password) -> soft-deletes registered devices
+        // 7. Unauthenticated failed-login lockout (5x wrong password) -> does NOT soft-delete registered devices
         var session7 = await (await client1.PostAsJsonAsync("api/v1/Account/Login", new Login { Email = userEmail, Password = "Password3!" }))
             .Content.ReadFromJsonAsync<JwtResponse>();
         client1.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session7!.Token);
@@ -981,8 +981,10 @@ public partial class NotificationPreferencesAndDevicesTests : IClassFixture<Ride
         using (var scope = factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var activeDevices = await db.UserDevices.CountAsync(d => d.UserId == userId && !d.IsDeleted);
-            activeDevices.Should().Be(0);
+            var activeDevices = await db.UserDevices
+                .Where(d => d.UserId == userId && !d.IsDeleted)
+                .ToListAsync();
+            activeDevices.Should().ContainSingle(d => d.PushToken == push7);
         }
     }
 

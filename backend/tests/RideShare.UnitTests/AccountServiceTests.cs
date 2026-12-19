@@ -52,17 +52,28 @@ public class AccountServiceTests
     }
 
     [Fact]
-    public async Task LoginAsync_ReturnsLockedOut_WhenAccountIsLocked()
+    public async Task LoginAsync_ReturnsLockedOut_WhenAccountIsLocked_WithoutRevokingExistingSessionsOrDevices()
     {
         var user = CreateUser("locked@rideshare.ee");
         var harness = CreateHarness(user);
+        var existingToken = RefreshToken.Create(
+            Guid.NewGuid(),
+            user.Id,
+            Guid.NewGuid(),
+            HashToken("existing-rt"),
+            DateTime.UtcNow.AddDays(30));
+        harness.UnitOfWork.RefreshTokenRepo.Tokens.Add(existingToken);
         harness.SignInManager.SignInResultOverride = SignInResult.LockedOut;
 
         var result = await harness.AuthService.LoginAsync(new Login { Email = user.Email!, Password = "Password1!" });
 
         result.Outcome.Should().Be(ServiceOutcome.LockedOut);
+        result.ErrorCode.Should().Be(ApiErrorCodes.AccountLocked);
         result.Errors.Should().ContainSingle().Which.Should().Contain("locked");
-        harness.UnitOfWork.RefreshTokenRepo.Tokens.Should().BeEmpty();
+        harness.UnitOfWork.RefreshTokenRepo.Tokens.Should().ContainSingle().Which.RevokedAt.Should().BeNull();
+        harness.UnitOfWork.RefreshTokenRepo.RevokedAllUsers.Should().BeEmpty();
+        harness.UnitOfWork.UserDeviceRepo.SoftDeletedUsers.Should().BeEmpty();
+        harness.RealtimeRevoker.DisconnectedUsers.Should().BeEmpty();
     }
 
     [Fact]
@@ -1515,16 +1526,17 @@ public class AccountServiceTests
         harness.UnitOfWork.UserDeviceRepo.SoftDeletedUsers.Should().Contain(user.Id);
         harness.RealtimeRevoker.DisconnectedUsers.Should().Contain(user.Id);
 
-        // 6. LoginAsync lockout
+        // 6. Unauthenticated LoginAsync lockout must NOT revoke sessions, push devices, or SignalR connections
         harness.UnitOfWork.UserDeviceRepo.SoftDeletedUsers.Clear();
         harness.RealtimeRevoker.DisconnectedUsers.Clear();
         harness.UnitOfWork.RefreshTokenRepo.RevokedAllUsers.Clear();
         harness.SignInManager.SignInResultOverride = SignInResult.LockedOut;
-        (await harness.AuthService.LoginAsync(new Login { Email = user.Email!, Password = "Wrong" }))
-            .Outcome.Should().Be(ServiceOutcome.LockedOut);
-        harness.UnitOfWork.RefreshTokenRepo.RevokedAllUsers.Should().Contain(user.Id);
-        harness.UnitOfWork.UserDeviceRepo.SoftDeletedUsers.Should().Contain(user.Id);
-        harness.RealtimeRevoker.DisconnectedUsers.Should().Contain(user.Id);
+        var loginLockoutResult = await harness.AuthService.LoginAsync(new Login { Email = user.Email!, Password = "Wrong" });
+        loginLockoutResult.Outcome.Should().Be(ServiceOutcome.LockedOut);
+        loginLockoutResult.ErrorCode.Should().Be(ApiErrorCodes.AccountLocked);
+        harness.UnitOfWork.RefreshTokenRepo.RevokedAllUsers.Should().BeEmpty();
+        harness.UnitOfWork.UserDeviceRepo.SoftDeletedUsers.Should().BeEmpty();
+        harness.RealtimeRevoker.DisconnectedUsers.Should().BeEmpty();
     }
 
     private static User CreateUser(
