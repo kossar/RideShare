@@ -5,14 +5,19 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using FluentAssertions;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using RideShare.API.Configuration;
+using RideShare.Application.Common;
 using RideShare.Application.DTOs.Common;
+using RideShare.Application.DTOs.Device;
 using RideShare.Application.DTOs.Identity;
+using RideShare.Domain.Identity;
 using RideShare.Infrastructure.Persistence;
 using RideShare.IntegrationTests.Factories;
 using Xunit;
@@ -642,6 +647,99 @@ public class RefreshTokenTests : IClassFixture<RideShareWebApplicationFactory>
         (await client.PostAsJsonAsync("api/v1/Account/Refresh", payload)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         (await client.PostAsJsonAsync("api/v1/Account/Refresh", payload)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         (await client.PostAsJsonAsync("api/v1/Account/Refresh", payload)).StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
+    }
+
+    [Fact]
+    public async Task FailedLoginLockout_Returns423WithoutRevokingExistingSessionsOrDevices()
+    {
+        using var factory = CreateIsolatedFactory();
+        using var authClient = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var attackerClient = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var email = $"rt_lockout_{Guid.NewGuid():N}@test.ee";
+
+        var firstSession = await RegisterUserAsync(authClient, email, deviceName: "Phone");
+        var secondSession = await LoginUserAsync(authClient, email, deviceName: "Laptop");
+
+        authClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", firstSession.Token);
+        var pushToken = $"fcm-token-{Guid.NewGuid():N}";
+        var registerDeviceResp = await authClient.PostAsJsonAsync("api/v1/Devices", new RegisterDeviceRequest
+        {
+            Platform = "iOS",
+            PushToken = pushToken,
+            DeviceName = "Phone"
+        });
+        registerDeviceResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var registeredDevice = await registerDeviceResp.Content.ReadFromJsonAsync<UserDeviceModel>();
+        registeredDevice.Should().NotBeNull();
+
+        // 4 failed login attempts -> 401 Unauthorized; 5th triggers Identity lockout -> 423 Locked (account_locked)
+        for (var i = 0; i < 4; i++)
+        {
+            var failedResp = await attackerClient.PostAsJsonAsync("api/v1/Account/Login", new Login
+            {
+                Email = email,
+                Password = "WrongPassword1!"
+            });
+            failedResp.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        }
+
+        var lockoutResp = await attackerClient.PostAsJsonAsync("api/v1/Account/Login", new Login
+        {
+            Email = email,
+            Password = "WrongPassword1!"
+        });
+        lockoutResp.StatusCode.Should().Be(HttpStatusCode.Locked);
+        using (var lockoutDoc = JsonDocument.Parse(await lockoutResp.Content.ReadAsStringAsync()))
+        {
+            lockoutDoc.RootElement.GetProperty("code").GetString().Should().Be(ApiErrorCodes.AccountLocked);
+        }
+
+        // Subsequent attempt while locked also returns 423 Locked
+        var lockedRetryResp = await attackerClient.PostAsJsonAsync("api/v1/Account/Login", new Login
+        {
+            Email = email,
+            Password = "Password1!"
+        });
+        lockedRetryResp.StatusCode.Should().Be(HttpStatusCode.Locked);
+
+        // Active JWT access is still blocked during the lockout window via TokenSessionValidator
+        (await authClient.GetAsync("api/v1/Devices")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        // Pre-existing RefreshToken and UserDevice records must NOT have been revoked or soft-deleted
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<User>>();
+            var user = (await userManager.FindByEmailAsync(email))!;
+            (await userManager.IsLockedOutAsync(user)).Should().BeTrue();
+
+            var activeTokens = await db.RefreshTokens
+                .Where(t => t.UserId == user.Id && !t.IsDeleted && t.RevokedAt == null)
+                .ToListAsync();
+            activeTokens.Should().HaveCount(2);
+
+            var activeDevices = await db.UserDevices
+                .Where(d => d.UserId == user.Id && !d.IsDeleted)
+                .ToListAsync();
+            activeDevices.Should().ContainSingle(d => d.PushToken == pushToken);
+
+            // Simulate lockout window expiring
+            (await userManager.SetLockoutEndDateAsync(user, null)).Succeeded.Should().BeTrue();
+        }
+
+        // After lockout expires, existing refresh tokens and registered push devices still work
+        var refreshResp = await attackerClient.PostAsJsonAsync("api/v1/Account/Refresh", new RefreshTokenRequest
+        {
+            RefreshToken = secondSession.RefreshToken
+        });
+        refreshResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var refreshedJwt = (await refreshResp.Content.ReadFromJsonAsync<JwtResponse>())!;
+
+        authClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", refreshedJwt.Token);
+        var devicesAfterResp = await authClient.GetAsync("api/v1/Devices");
+        devicesAfterResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var devicesAfter = await devicesAfterResp.Content.ReadFromJsonAsync<PagedResult<UserDeviceModel>>();
+        devicesAfter!.Items.Should().ContainSingle(d => d.Id == registeredDevice!.Id);
     }
 
     private sealed class MutableTimeProvider : TimeProvider

@@ -65,7 +65,6 @@ public sealed class AuthService : IAuthService
             cancellationToken);
         if (outcome == PasswordSignInOutcome.LockedOut)
         {
-            await _sessionRevocationService.RevokeAllUserSessionsAsync(appUser.Id, cancellationToken);
             _logger.LogWarning("WebApi login blocked: user {UserId} is locked out", appUser.Id);
             return ServiceResult.LockedOut<JwtResponse>(
                 "Account is temporarily locked due to multiple failed login attempts.",
