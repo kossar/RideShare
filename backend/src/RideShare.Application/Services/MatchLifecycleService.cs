@@ -4,6 +4,7 @@ using RideShare.Application.Common;
 using RideShare.Application.DTOs.Transport;
 using RideShare.Application.Helpers;
 using RideShare.Application.Interfaces;
+using RideShare.Domain.Entities;
 using RideShare.Domain.Enums;
 
 namespace RideShare.Application.Services;
@@ -12,9 +13,17 @@ public class MatchLifecycleService : IMatchLifecycleService
 {
     private const int MaxCancellationReasonLength = 300;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly INotificationService _notificationService;
     private readonly IPostCommitDispatcher _postCommitDispatcher;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<MatchLifecycleService> _logger;
+
+    private sealed record SurvivingOfferWaitlistCandidate(
+        TransportOffer Offer,
+        string OriginCity,
+        string DestinationCity,
+        IReadOnlyList<RouteStopInfo> Stops,
+        int[] PreviousLegRemainingSeats);
 
     public MatchLifecycleService(
         IUnitOfWork unitOfWork,
@@ -25,6 +34,7 @@ public class MatchLifecycleService : IMatchLifecycleService
         IPostCommitDispatcher? postCommitDispatcher = null)
     {
         _unitOfWork = unitOfWork;
+        _notificationService = notificationService;
         _logger = logger ?? NullLogger<MatchLifecycleService>.Instance;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _postCommitDispatcher = postCommitDispatcher
@@ -74,6 +84,8 @@ public class MatchLifecycleService : IMatchLifecycleService
             cancelledByUserId: attributeToOwner ? ownerUserId : null,
             cancelledAtUtc: attributeToOwner ? effectiveUtcNow : null,
             customNotificationReason: trimmedCustomReason,
+            deletedOfferIds: null,
+            waitlistEvaluationUtcNow: null,
             cancellationToken);
     }
 
@@ -131,6 +143,7 @@ public class MatchLifecycleService : IMatchLifecycleService
             .Concat(matchesOnFutureNeeds)
             .ToList();
 
+        var normalizedUtcNow = DateTime.SpecifyKind(utcNow, DateTimeKind.Utc);
         return await CancelMatchesCoreAsync(
             allMatches,
             userId,
@@ -150,6 +163,8 @@ public class MatchLifecycleService : IMatchLifecycleService
             cancelledByUserId: null,
             cancelledAtUtc: null,
             customNotificationReason: null,
+            deletedOfferIds: deletedOfferIds,
+            waitlistEvaluationUtcNow: normalizedUtcNow,
             cancellationToken);
     }
 
@@ -162,6 +177,8 @@ public class MatchLifecycleService : IMatchLifecycleService
         Guid? cancelledByUserId,
         DateTime? cancelledAtUtc,
         string? customNotificationReason,
+        HashSet<Guid>? deletedOfferIds,
+        DateTime? waitlistEvaluationUtcNow,
         CancellationToken cancellationToken)
     {
         if (activeMatches.Count == 0)
@@ -180,6 +197,51 @@ public class MatchLifecycleService : IMatchLifecycleService
             {
                 uniqueMatches.Add(match);
                 uniqueIds.Add(match.TransportId);
+            }
+        }
+
+        var waitlistCandidates = new List<SurvivingOfferWaitlistCandidate>();
+        if (waitlistEvaluationUtcNow.HasValue)
+        {
+            var effectiveWaitlistUtcNow = waitlistEvaluationUtcNow.Value;
+            var survivingAcceptedOfferIds = uniqueMatches
+                .Where(m => m.Status == ETransportStatus.Accepted
+                            && (deletedOfferIds == null || !deletedOfferIds.Contains(m.TransportOfferId)))
+                .Select(m => m.TransportOfferId)
+                .Distinct()
+                .OrderBy(id => id)
+                .ToArray();
+
+            foreach (var offerId in survivingAcceptedOfferIds)
+            {
+                var offer = await _unitOfWork.TransportOffers.GetActiveEntityForUpdateAsync(offerId, cancellationToken);
+                if (offer == null || !offer.IsAd || offer.IsDeleted || offer.StartAt <= effectiveWaitlistUtcNow)
+                {
+                    continue;
+                }
+
+                await _unitOfWork.TransportOffers.LockForUpdateAsync(offer, cancellationToken);
+                if (offer.IsDeleted || !offer.IsAd || offer.StartAt <= effectiveWaitlistUtcNow)
+                {
+                    continue;
+                }
+
+                var routeData = await _unitOfWork.TransportOffers.GetRouteDataForBookingAsync(offer.Id, cancellationToken);
+                var stops = routeData?.Stops ?? [];
+                var acceptedBefore = await _unitOfWork.Transports.GetAcceptedBookedSegmentsForOfferAsync(
+                    offer.Id,
+                    cancellationToken);
+                var previousLegRemainingSeats = MultiStopRouteHelper.ComputeLegRemainingSeats(
+                    offer.AvailableSeatCount,
+                    stops,
+                    acceptedBefore);
+
+                waitlistCandidates.Add(new SurvivingOfferWaitlistCandidate(
+                    offer,
+                    routeData?.StartLocation.City ?? string.Empty,
+                    routeData?.DestinationLocation.City ?? string.Empty,
+                    stops,
+                    previousLegRemainingSeats));
             }
         }
 
@@ -274,6 +336,49 @@ public class MatchLifecycleService : IMatchLifecycleService
                 cancellationToken);
         }
 
+        List<WaitlistDispatchBatch>? waitlistBatches = null;
+        if (waitlistEvaluationUtcNow.HasValue && waitlistCandidates.Count > 0 && cancelledAcceptedOfferIds.Length > 0)
+        {
+            var effectiveWaitlistUtcNow = waitlistEvaluationUtcNow.Value;
+            var cancelledAcceptedOfferIdSet = cancelledAcceptedOfferIds.ToHashSet();
+            foreach (var candidate in waitlistCandidates)
+            {
+                if (!cancelledAcceptedOfferIdSet.Contains(candidate.Offer.Id))
+                {
+                    continue;
+                }
+
+                var acceptedAfter = await _unitOfWork.Transports.GetAcceptedBookedSegmentsForOfferAsync(
+                    candidate.Offer.Id,
+                    cancellationToken);
+                var currentLegRemainingSeats = MultiStopRouteHelper.ComputeLegRemainingSeats(
+                    candidate.Offer.AvailableSeatCount,
+                    candidate.Stops,
+                    acceptedAfter);
+                if (!OfferWaitlistNotificationHelper.HasAnyLegSeatIncrease(
+                        candidate.PreviousLegRemainingSeats,
+                        currentLegRemainingSeats))
+                {
+                    continue;
+                }
+
+                var batch = await OfferWaitlistNotificationHelper.ClaimWaitlistBatchAsync(
+                    _unitOfWork,
+                    candidate.Offer,
+                    candidate.OriginCity,
+                    candidate.DestinationCity,
+                    candidate.Stops,
+                    currentLegRemainingSeats,
+                    effectiveWaitlistUtcNow,
+                    cancellationToken);
+                if (batch != null)
+                {
+                    waitlistBatches ??= [];
+                    waitlistBatches.Add(batch);
+                }
+            }
+        }
+
         MatchCooldownNotification? cooldownNotification = null;
         if (cancelledByUserId.HasValue && cancelledAtUtc.HasValue)
         {
@@ -306,7 +411,7 @@ public class MatchLifecycleService : IMatchLifecycleService
             }
         }
 
-        return new MatchCascadeResult(notifications, realtimeEvents, cooldownNotification);
+        return new MatchCascadeResult(notifications, realtimeEvents, cooldownNotification, waitlistBatches);
     }
 
     public async Task DispatchCancellationNotificationsAsync(
@@ -341,6 +446,17 @@ public class MatchLifecycleService : IMatchLifecycleService
                 evt,
                 _logger,
                 cancellationToken);
+        }
+
+        if (cascade.WaitlistBatches is { Count: > 0 })
+        {
+            foreach (var waitlistBatch in cascade.WaitlistBatches)
+            {
+                await OfferWaitlistNotificationHelper.DispatchWaitlistNotificationsSafelyAsync(
+                    _notificationService,
+                    _logger,
+                    waitlistBatch);
+            }
         }
     }
 

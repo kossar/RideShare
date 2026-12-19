@@ -1,5 +1,6 @@
 using RideShare.Application.Common;
 using RideShare.Application.DTOs.Transport;
+using RideShare.Application.Helpers;
 using RideShare.Application.Interfaces;
 
 namespace RideShare.Application.Services;
@@ -13,9 +14,10 @@ public sealed record MatchCooldownNotification(
 public sealed record MatchCascadeResult(
     IReadOnlyList<NotificationRecipientPayload> Notifications,
     IReadOnlyList<(Guid PassengerUserId, Guid DriverUserId, MatchStatusChangedEvent Event)> RealtimeEvents,
-    MatchCooldownNotification? CooldownNotification = null)
+    MatchCooldownNotification? CooldownNotification = null,
+    IReadOnlyList<WaitlistDispatchBatch>? WaitlistBatches = null)
 {
-    public static readonly MatchCascadeResult Empty = new([], [], null);
+    public static readonly MatchCascadeResult Empty = new([], [], null, []);
 }
 
 public interface IMatchLifecycleService
