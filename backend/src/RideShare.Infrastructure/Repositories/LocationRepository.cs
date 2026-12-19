@@ -33,6 +33,7 @@ public class LocationRepository : BaseRepository<Location>, ILocationRepository
 
         var items = await query
             .OrderByDescending(l => l.CreatedAt)
+            .ThenByDescending(l => l.Id)
             .Skip(skip)
             .Take(normalizedPageSize)
             .Select(l => new LocationModel

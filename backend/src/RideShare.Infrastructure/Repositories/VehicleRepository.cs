@@ -33,6 +33,7 @@ public class VehicleRepository : BaseRepository<Vehicle>, IVehicleRepository
 
         var items = await query
             .OrderByDescending(v => v.CreatedAt)
+            .ThenByDescending(v => v.Id)
             .Skip(skip)
             .Take(normalizedPageSize)
             .Select(v => new VehicleModel
