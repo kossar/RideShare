@@ -3022,6 +3022,301 @@ public class ConcurrencyLockingUnitTests
         need.DestinationLocationId.Should().Be(newDest.Id);
     }
 
+    [Fact]
+    public async Task TransportOfferService_CloneAsync_LocksReusedLocationsInDeterministicOrderVehicleAndUserBeforeSaving()
+    {
+        var ownerId = Guid.NewGuid();
+        var now = new DateTime(2027, 3, 1, 10, 0, 0, DateTimeKind.Utc);
+        var lowLocId = new Guid("00000000-0000-0000-0000-000000000101");
+        var highLocId = new Guid("00000000-0000-0000-0000-000000000202");
+
+        // Source uses highLocId as StartLocation and lowLocId as DestinationLocation so locking must sort them ascending.
+        var sourceStart = new Location { Id = highLocId, UserId = ownerId, Country = "Estonia", City = "Tallinn", Address = "Viru 1", IsSnapshot = false };
+        var sourceDest = new Location { Id = lowLocId, UserId = ownerId, Country = "Estonia", City = "Tartu", Address = "Riia 2", IsSnapshot = false };
+        var sourceVehicle = new Vehicle { Id = Guid.NewGuid(), UserId = ownerId, Make = "Skoda", Model = "Octavia", Number = "559AAA", IsSnapshot = false };
+
+        var trackedStart = new Location { Id = highLocId, UserId = ownerId, Country = "Estonia", City = "Tallinn", Address = "Viru 1", IsSnapshot = false };
+        var trackedDest = new Location { Id = lowLocId, UserId = ownerId, Country = "Estonia", City = "Tartu", Address = "Riia 2", IsSnapshot = false };
+        var trackedVehicle = new Vehicle { Id = sourceVehicle.Id, UserId = ownerId, Make = "Skoda", Model = "Octavia", Number = "559AAA", IsSnapshot = false };
+
+        var sourceOffer = new TransportOffer
+        {
+            Id = Guid.NewGuid(),
+            UserId = ownerId,
+            IsAd = true,
+            StartLocationId = sourceStart.Id,
+            StartLocation = sourceStart,
+            DestinationLocationId = sourceDest.Id,
+            DestinationLocation = sourceDest,
+            VehicleId = sourceVehicle.Id,
+            Vehicle = sourceVehicle,
+            AvailableSeatCount = 3,
+            Price = 15m,
+            StartAt = now.AddDays(-2)
+        };
+        sourceOffer.ConfigurePayment(15m, [EPaymentMethod.Cash], null);
+
+        var events = new List<string>();
+        var uow = new LockingTestUnitOfWork
+        {
+            OnSaveChanges = () => events.Add("save"),
+            OfferRepo = { Offer = sourceOffer },
+            LocationRepo =
+            {
+                OnLock = l => events.Add($"lock-location:{l.Id}")
+            },
+            VehicleRepo =
+            {
+                Vehicle = trackedVehicle,
+                OnLock = v => events.Add($"lock-vehicle:{v.Id}")
+            },
+            UserRepo =
+            {
+                OnLockUsers = ids => events.Add($"lock-user:{string.Join(',', ids)}")
+            }
+        };
+        uow.LocationRepo.Locations[trackedStart.Id] = trackedStart;
+        uow.LocationRepo.Locations[trackedDest.Id] = trackedDest;
+
+        var service = new TransportOfferService(
+            uow,
+            new NoOpSavedAlertService(),
+            new NoOpMatchLifecycleService(),
+            NullLogger<TransportOfferService>.Instance,
+            timeProvider: new FixedTimeProvider(now));
+
+        var result = await service.CloneAsync(
+            sourceOffer.Id,
+            new CloneTransportAdRequest { StartAt = now.AddDays(3), ReverseRoute = false, CopyStopLocations = false },
+            ownerId);
+
+        result.IsSuccess.Should().BeTrue();
+        events.Should().Equal(
+            $"lock-location:{lowLocId}",
+            $"lock-location:{highLocId}",
+            $"lock-vehicle:{sourceVehicle.Id}",
+            $"lock-user:{ownerId}",
+            "save");
+
+        var added = uow.OfferRepo.AddedOffer;
+        added.Should().NotBeNull();
+        added!.StartLocationId.Should().Be(highLocId);
+        added.StartLocation.Should().BeNull();
+        added.DestinationLocationId.Should().Be(lowLocId);
+        added.DestinationLocation.Should().BeNull();
+        added.VehicleId.Should().Be(sourceVehicle.Id);
+        added.Vehicle.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task TransportOfferService_CloneAsync_WhenLockedLocationOrVehicleBecomesDeletedSnapshotOrMutated_FallsBackToSnapshotCopy()
+    {
+        var ownerId = Guid.NewGuid();
+        var now = new DateTime(2027, 3, 1, 10, 0, 0, DateTimeKind.Utc);
+        var startId = new Guid("00000000-0000-0000-0000-000000000101");
+        var destId = new Guid("00000000-0000-0000-0000-000000000202");
+
+        var sourceStart = new Location { Id = startId, UserId = ownerId, Country = "Estonia", City = "Tallinn", Address = "Viru 1", IsSnapshot = false };
+        var sourceDest = new Location { Id = destId, UserId = ownerId, Country = "Estonia", City = "Tartu", Address = "Riia 2", IsSnapshot = false };
+        var sourceVehicle = new Vehicle { Id = Guid.NewGuid(), UserId = ownerId, Make = "Skoda", Model = "Octavia", Number = "559BBB", IsSnapshot = false };
+
+        var trackedStart = new Location { Id = startId, UserId = ownerId, Country = "Estonia", City = "Tallinn", Address = "Viru 1", IsSnapshot = false };
+        var trackedDest = new Location { Id = destId, UserId = ownerId, Country = "Estonia", City = "Tartu", Address = "Riia 2", IsSnapshot = false };
+        var trackedVehicle = new Vehicle { Id = sourceVehicle.Id, UserId = ownerId, Make = "Skoda", Model = "Octavia", Number = "559BBB", IsSnapshot = false };
+
+        var sourceOffer = new TransportOffer
+        {
+            Id = Guid.NewGuid(),
+            UserId = ownerId,
+            IsAd = true,
+            StartLocationId = sourceStart.Id,
+            StartLocation = sourceStart,
+            DestinationLocationId = sourceDest.Id,
+            DestinationLocation = sourceDest,
+            VehicleId = sourceVehicle.Id,
+            Vehicle = sourceVehicle,
+            AvailableSeatCount = 2,
+            Price = 15m,
+            StartAt = now.AddDays(-2)
+        };
+        sourceOffer.ConfigurePayment(15m, [EPaymentMethod.Cash], null);
+
+        var uow = new LockingTestUnitOfWork
+        {
+            OfferRepo = { Offer = sourceOffer },
+            LocationRepo =
+            {
+                OnLock = l =>
+                {
+                    if (l.Id == startId)
+                    {
+                        // Concurrent DeleteAsync soft-deleted the location before lock reload.
+                        l.SoftDelete(now);
+                    }
+                    else if (l.Id == destId)
+                    {
+                        // Concurrent DeleteAsync converted referenced location to a snapshot before lock reload.
+                        l.IsSnapshot = true;
+                    }
+                }
+            },
+            VehicleRepo =
+            {
+                Vehicle = trackedVehicle,
+                OnLock = v =>
+                {
+                    // Concurrent CopyOnWriteSnapshotHelper.UpdateAsync mutated the saved vehicle in place.
+                    v.Model = "Superb (Mutated)";
+                }
+            }
+        };
+        uow.LocationRepo.Locations[trackedStart.Id] = trackedStart;
+        uow.LocationRepo.Locations[trackedDest.Id] = trackedDest;
+
+        var service = new TransportOfferService(
+            uow,
+            new NoOpSavedAlertService(),
+            new NoOpMatchLifecycleService(),
+            NullLogger<TransportOfferService>.Instance,
+            timeProvider: new FixedTimeProvider(now));
+
+        var result = await service.CloneAsync(
+            sourceOffer.Id,
+            new CloneTransportAdRequest { StartAt = now.AddDays(3), ReverseRoute = false, CopyStopLocations = false },
+            ownerId);
+
+        result.IsSuccess.Should().BeTrue();
+        uow.LocationRepo.LockCalls.Should().Be(2);
+        uow.VehicleRepo.LockCalls.Should().Be(1);
+
+        var added = uow.OfferRepo.AddedOffer;
+        added.Should().NotBeNull();
+        added!.StartLocationId.Should().Be(Guid.Empty);
+        added.StartLocation.Should().NotBeNull();
+        added.StartLocation!.IsSnapshot.Should().BeTrue();
+        added.StartLocation.IsDeleted.Should().BeFalse();
+        added.StartLocation.Address.Should().Be("Viru 1");
+
+        added.DestinationLocationId.Should().Be(Guid.Empty);
+        added.DestinationLocation.Should().NotBeNull();
+        added.DestinationLocation!.IsSnapshot.Should().BeTrue();
+        added.DestinationLocation.IsDeleted.Should().BeFalse();
+        added.DestinationLocation.Address.Should().Be("Riia 2");
+
+        added.VehicleId.Should().Be(Guid.Empty);
+        added.Vehicle.Should().NotBeNull();
+        added.Vehicle!.IsSnapshot.Should().BeTrue();
+        added.Vehicle.IsDeleted.Should().BeFalse();
+        added.Vehicle.Model.Should().Be("Octavia");
+    }
+
+    [Fact]
+    public async Task TransportNeedService_CloneAsync_LocksReusedLocationsInDeterministicOrderAndFallsBackToSnapshotOnConcurrentMutationOrDelete()
+    {
+        var ownerId = Guid.NewGuid();
+        var now = new DateTime(2027, 3, 1, 10, 0, 0, DateTimeKind.Utc);
+        var lowLocId = new Guid("00000000-0000-0000-0000-000000000101");
+        var highLocId = new Guid("00000000-0000-0000-0000-000000000202");
+
+        var sourceStart = new Location { Id = highLocId, UserId = ownerId, Country = "Estonia", City = "Tallinn", Address = "Viru 1", IsSnapshot = false };
+        var sourceDest = new Location { Id = lowLocId, UserId = ownerId, Country = "Estonia", City = "Tartu", Address = "Riia 2", IsSnapshot = false };
+
+        var sourceNeed = new TransportNeed
+        {
+            Id = Guid.NewGuid(),
+            UserId = ownerId,
+            IsAd = true,
+            StartLocationId = sourceStart.Id,
+            StartLocation = sourceStart,
+            DestinationLocationId = sourceDest.Id,
+            DestinationLocation = sourceDest,
+            PersonCount = 2,
+            Price = 12m,
+            StartAt = now.AddDays(-1)
+        };
+
+        // Case 1: Active unchanged locations are locked in ascending ID order (even when ReverseRoute = true) and reused.
+        var events = new List<string>();
+        var uow1 = new LockingTestUnitOfWork
+        {
+            OnSaveChanges = () => events.Add("save"),
+            NeedRepo = { Need = sourceNeed },
+            LocationRepo = { OnLock = l => events.Add($"lock-location:{l.Id}") },
+            UserRepo = { OnLockUsers = ids => events.Add($"lock-user:{string.Join(',', ids)}") }
+        };
+        uow1.LocationRepo.Locations[highLocId] = new Location { Id = highLocId, UserId = ownerId, Country = "Estonia", City = "Tallinn", Address = "Viru 1", IsSnapshot = false };
+        uow1.LocationRepo.Locations[lowLocId] = new Location { Id = lowLocId, UserId = ownerId, Country = "Estonia", City = "Tartu", Address = "Riia 2", IsSnapshot = false };
+
+        var needService1 = new TransportNeedService(
+            uow1,
+            new NoOpSavedAlertService(),
+            new NoOpMatchLifecycleService(),
+            NullLogger<TransportNeedService>.Instance,
+            timeProvider: new FixedTimeProvider(now));
+
+        var reuseResult = await needService1.CloneAsync(
+            sourceNeed.Id,
+            new CloneTransportAdRequest { StartAt = now.AddDays(4), ReverseRoute = true },
+            ownerId);
+
+        reuseResult.IsSuccess.Should().BeTrue();
+        events.Should().Equal(
+            $"lock-location:{lowLocId}",
+            $"lock-location:{highLocId}",
+            $"lock-user:{ownerId}",
+            "save");
+        uow1.NeedRepo.AddedNeed!.StartLocationId.Should().Be(lowLocId);
+        uow1.NeedRepo.AddedNeed.StartLocation.Should().BeNull();
+        uow1.NeedRepo.AddedNeed.DestinationLocationId.Should().Be(highLocId);
+        uow1.NeedRepo.AddedNeed.DestinationLocation.Should().BeNull();
+
+        // Case 2: Concurrent CoW mutation on start + CoW delete (IsSnapshot = true) on dest fall back to snapshot copies.
+        var uow2 = new LockingTestUnitOfWork
+        {
+            NeedRepo = { Need = sourceNeed },
+            LocationRepo =
+            {
+                OnLock = l =>
+                {
+                    if (l.Id == highLocId)
+                    {
+                        l.Address = "Mutated Address 99";
+                    }
+                    else if (l.Id == lowLocId)
+                    {
+                        l.IsSnapshot = true;
+                    }
+                }
+            }
+        };
+        uow2.LocationRepo.Locations[highLocId] = new Location { Id = highLocId, UserId = ownerId, Country = "Estonia", City = "Tallinn", Address = "Viru 1", IsSnapshot = false };
+        uow2.LocationRepo.Locations[lowLocId] = new Location { Id = lowLocId, UserId = ownerId, Country = "Estonia", City = "Tartu", Address = "Riia 2", IsSnapshot = false };
+
+        var needService2 = new TransportNeedService(
+            uow2,
+            new NoOpSavedAlertService(),
+            new NoOpMatchLifecycleService(),
+            NullLogger<TransportNeedService>.Instance,
+            timeProvider: new FixedTimeProvider(now));
+
+        var fallbackResult = await needService2.CloneAsync(
+            sourceNeed.Id,
+            new CloneTransportAdRequest { StartAt = now.AddDays(4), ReverseRoute = false },
+            ownerId);
+
+        fallbackResult.IsSuccess.Should().BeTrue();
+        uow2.LocationRepo.LockCalls.Should().Be(2);
+        var fallbackNeed = uow2.NeedRepo.AddedNeed!;
+        fallbackNeed.StartLocationId.Should().Be(Guid.Empty);
+        fallbackNeed.StartLocation.Should().NotBeNull();
+        fallbackNeed.StartLocation!.IsSnapshot.Should().BeTrue();
+        fallbackNeed.StartLocation.Address.Should().Be("Viru 1");
+        fallbackNeed.DestinationLocationId.Should().Be(Guid.Empty);
+        fallbackNeed.DestinationLocation.Should().NotBeNull();
+        fallbackNeed.DestinationLocation!.IsSnapshot.Should().BeTrue();
+        fallbackNeed.DestinationLocation.Address.Should().Be("Riia 2");
+    }
+
     private sealed class FixedTimeProvider(DateTime utcNow) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() =>
@@ -3212,6 +3507,7 @@ public class ConcurrencyLockingUnitTests
     private sealed class StubTransportNeedRepository : ITransportNeedRepository
     {
         public TransportNeed? Need { get; set; }
+        public TransportNeed? AddedNeed { get; private set; }
         public List<TransportNeed> FutureOpenAds { get; set; } = [];
         public List<TransportNeed> RemovedNeeds { get; } = [];
         public int LockCalls { get; private set; }
@@ -3219,6 +3515,9 @@ public class ConcurrencyLockingUnitTests
 
         public Task<TransportNeed?> GetActiveEntityForUpdateAsync(Guid id, CancellationToken cancellationToken = default) =>
             Task.FromResult(Need != null && Need.Id == id && !Need.IsDeleted ? Need : null);
+
+        public Task<TransportNeed?> GetByIdForCloneAsync(Guid id, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Need != null && Need.Id == id && Need.IsAd && !Need.IsDeleted ? Need : null);
 
         public Task LockForUpdateAsync(TransportNeed need, CancellationToken cancellationToken = default)
         {
@@ -3230,7 +3529,11 @@ public class ConcurrencyLockingUnitTests
         public Task<IReadOnlyList<TransportNeed>> GetFutureOpenAdsForUserAsync(Guid userId, DateTime utcNow, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<TransportNeed>>(FutureOpenAds);
 
-        public TransportNeed Add(TransportNeed transportNeed) => transportNeed;
+        public TransportNeed Add(TransportNeed transportNeed)
+        {
+            AddedNeed = transportNeed;
+            return transportNeed;
+        }
         public void RemoveRange(IEnumerable<TransportNeed> transportNeeds) => RemovedNeeds.AddRange(transportNeeds);
 
         public Task<PagedResult<TransportAdListModel>> GetPagedActiveAdsAsync(Guid? filterUserId, Guid? viewerUserId, int page, int pageSize, AdFilterParams? filter = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
@@ -3239,7 +3542,9 @@ public class ConcurrencyLockingUnitTests
         public Task<IReadOnlyDictionary<Guid, int>> CountActiveAdsByAlertIdsAsync(Guid viewerUserId, IReadOnlyCollection<Guid> alertIds, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<PagedResult<TransportAdListModel>> GetPagedUserAdsAsync(Guid userId, int page, int pageSize, string? status = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<IReadOnlyList<TransportAdListModel>> GetLatestActiveAdsAsync(int count, Guid? viewerUserId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<TransportNeedModel?> GetDtoByIdAsync(Guid id, Guid? viewerUserId = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public TransportNeedModel? NeedDto { get; set; }
+        public Task<TransportNeedModel?> GetDtoByIdAsync(Guid id, Guid? viewerUserId = null, CancellationToken cancellationToken = default) =>
+            Task.FromResult(NeedDto != null && NeedDto.Id == id ? NeedDto : null);
         public Task<TransportNeed?> GetActiveEntityByIdAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<TransportNeed?> GetActiveEntityForDeleteAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<TransportNeed?> GetByIdForUpdateAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) =>
@@ -3254,6 +3559,7 @@ public class ConcurrencyLockingUnitTests
     private sealed class StubTransportOfferRepository : ITransportOfferRepository
     {
         public TransportOffer? Offer { get; set; }
+        public TransportOffer? AddedOffer { get; private set; }
         public List<TransportOffer> ScheduleOffers { get; set; } = [];
         public List<TransportOffer> FutureOpenAds { get; set; } = [];
         public List<TransportOffer> RemovedOffers { get; } = [];
@@ -3290,6 +3596,9 @@ public class ConcurrencyLockingUnitTests
         public Task<TransportOffer?> GetActiveEntityForUpdateAsync(Guid id, CancellationToken cancellationToken = default) =>
             Task.FromResult(Offer != null && Offer.Id == id && !Offer.IsDeleted ? Offer : null);
 
+        public Task<TransportOffer?> GetByIdForCloneAsync(Guid id, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Offer != null && Offer.Id == id && Offer.IsAd && !Offer.IsDeleted ? Offer : null);
+
         public Task LockForUpdateAsync(TransportOffer offer, CancellationToken cancellationToken = default)
         {
             LockCalls++;
@@ -3303,7 +3612,11 @@ public class ConcurrencyLockingUnitTests
         public Task<IReadOnlyList<TransportOffer>> GetFutureOpenAdsForUserAsync(Guid userId, DateTime utcNow, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<TransportOffer>>(FutureOpenAds);
 
-        public TransportOffer Add(TransportOffer transportOffer) => transportOffer;
+        public TransportOffer Add(TransportOffer transportOffer)
+        {
+            AddedOffer = transportOffer;
+            return transportOffer;
+        }
         public void RemoveRange(IEnumerable<TransportOffer> transportOffers) => RemovedOffers.AddRange(transportOffers);
         public void RemoveStopLocations(IEnumerable<TransportOfferStop> stopLocations) { }
 

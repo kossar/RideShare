@@ -324,6 +324,22 @@ public class TransportOfferService : ITransportOfferService
                     Error: ServiceResult.BadRequest<TransportOfferModel>("Source listing is missing required route or vehicle details."));
             }
 
+            var targetSourceStart = request.ReverseRoute ? source.DestinationLocation : source.StartLocation;
+            var targetSourceDest = request.ReverseRoute ? source.StartLocation : source.DestinationLocation;
+
+            var ((startLocationId, startLocationSnapshot), (destLocationId, destLocationSnapshot)) =
+                await AdReferenceHelper.LockAndResolveClonedLocationsAsync(
+                    _unitOfWork,
+                    targetSourceStart,
+                    targetSourceDest,
+                    userId,
+                    ct);
+            var (vehicleId, vehicleSnapshot) = await AdReferenceHelper.LockAndResolveClonedVehicleAsync(
+                _unitOfWork,
+                source.Vehicle,
+                userId,
+                ct);
+
             var userInactiveError = await AdReferenceHelper.LockAndEnsureActingUserActiveAsync<TransportOfferModel>(
                 _unitOfWork,
                 userId,
@@ -334,13 +350,6 @@ public class TransportOfferService : ITransportOfferService
                     Dto: (TransportOfferModel?)null,
                     Error: userInactiveError);
             }
-
-            var targetSourceStart = request.ReverseRoute ? source.DestinationLocation : source.StartLocation;
-            var targetSourceDest = request.ReverseRoute ? source.StartLocation : source.DestinationLocation;
-
-            var (startLocationId, startLocationSnapshot) = AdReferenceHelper.ResolveClonedLocation(targetSourceStart, userId);
-            var (destLocationId, destLocationSnapshot) = AdReferenceHelper.ResolveClonedLocation(targetSourceDest, userId);
-            var (vehicleId, vehicleSnapshot) = AdReferenceHelper.ResolveClonedVehicle(source.Vehicle, userId);
 
             var entity = source.CloneAsActiveAd(
                 userId,

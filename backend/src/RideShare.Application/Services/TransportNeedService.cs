@@ -266,6 +266,17 @@ public class TransportNeedService : ITransportNeedService
                     Error: ServiceResult.BadRequest<TransportNeedModel>("Source listing is missing required route details."));
             }
 
+            var targetSourceStart = request.ReverseRoute ? source.DestinationLocation : source.StartLocation;
+            var targetSourceDest = request.ReverseRoute ? source.StartLocation : source.DestinationLocation;
+
+            var ((startLocationId, startLocationSnapshot), (destLocationId, destLocationSnapshot)) =
+                await AdReferenceHelper.LockAndResolveClonedLocationsAsync(
+                    _unitOfWork,
+                    targetSourceStart,
+                    targetSourceDest,
+                    userId,
+                    ct);
+
             var userInactiveError = await AdReferenceHelper.LockAndEnsureActingUserActiveAsync<TransportNeedModel>(
                 _unitOfWork,
                 userId,
@@ -276,12 +287,6 @@ public class TransportNeedService : ITransportNeedService
                     Dto: (TransportNeedModel?)null,
                     Error: userInactiveError);
             }
-
-            var targetSourceStart = request.ReverseRoute ? source.DestinationLocation : source.StartLocation;
-            var targetSourceDest = request.ReverseRoute ? source.StartLocation : source.DestinationLocation;
-
-            var (startLocationId, startLocationSnapshot) = AdReferenceHelper.ResolveClonedLocation(targetSourceStart, userId);
-            var (destLocationId, destLocationSnapshot) = AdReferenceHelper.ResolveClonedLocation(targetSourceDest, userId);
 
             var entity = source.CloneAsActiveAd(
                 userId,
