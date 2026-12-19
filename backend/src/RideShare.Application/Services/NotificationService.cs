@@ -119,50 +119,77 @@ public class NotificationService : INotificationService
         CancellationToken cancellationToken = default)
     {
         const int maxAttempts = 3;
-        Dictionary<ENotificationType, UserNotificationPreference> savedByType;
 
         for (var attempt = 1; ; attempt++)
         {
-            var existing = await _unitOfWork.NotificationPreferences.GetAllForUserForUpdateAsync(userId, cancellationToken);
-            var byType = existing.ToDictionary(p => p.NotificationType);
-
-            foreach (var item in request.Preferences)
-            {
-                var type = Enum.Parse<ENotificationType>(item.Type.Trim(), ignoreCase: true);
-                if (byType.TryGetValue(type, out var pref))
-                {
-                    pref.EmailEnabled = item.EmailEnabled;
-                    pref.PushEnabled = item.PushEnabled;
-                    pref.InAppEnabled = item.InAppEnabled;
-                }
-                else
-                {
-                    pref = new UserNotificationPreference
-                    {
-                        Id = Guid.NewGuid(),
-                        UserId = userId,
-                        NotificationType = type,
-                        EmailEnabled = item.EmailEnabled,
-                        PushEnabled = item.PushEnabled,
-                        InAppEnabled = item.InAppEnabled
-                    };
-                    _unitOfWork.NotificationPreferences.Add(pref);
-                    byType[type] = pref;
-                }
-            }
+            Dictionary<ENotificationType, UserNotificationPreference>? trackedByType = null;
 
             try
             {
-                await _unitOfWork.SaveChangesAsync(cancellationToken);
-                savedByType = byType;
-                break;
+                return await _unitOfWork.ExecuteInTransactionAsync(async ct =>
+                {
+                    var existing = await _unitOfWork.NotificationPreferences.GetAllForUserForUpdateAsync(userId, ct);
+                    var byType = existing.ToDictionary(p => p.NotificationType);
+                    trackedByType = byType;
+
+                    foreach (var item in request.Preferences)
+                    {
+                        var type = Enum.Parse<ENotificationType>(item.Type.Trim(), ignoreCase: true);
+                        if (byType.TryGetValue(type, out var pref))
+                        {
+                            pref.EmailEnabled = item.EmailEnabled;
+                            pref.PushEnabled = item.PushEnabled;
+                            pref.InAppEnabled = item.InAppEnabled;
+                        }
+                        else
+                        {
+                            pref = new UserNotificationPreference
+                            {
+                                Id = Guid.NewGuid(),
+                                UserId = userId,
+                                NotificationType = type,
+                                EmailEnabled = item.EmailEnabled,
+                                PushEnabled = item.PushEnabled,
+                                InAppEnabled = item.InAppEnabled
+                            };
+                            _unitOfWork.NotificationPreferences.Add(pref);
+                            byType[type] = pref;
+                        }
+                    }
+
+                    await _unitOfWork.SaveChangesAsync(ct);
+
+                    IReadOnlyList<int> effectiveLeadMinutes;
+                    if (request.DepartureReminderMinutes != null)
+                    {
+                        var serialized = DepartureReminderSchedule.Serialize(request.DepartureReminderMinutes);
+                        await _unitOfWork.NotificationPreferences.UpdateDepartureReminderMinutesRawAsync(
+                            userId,
+                            serialized,
+                            DateTime.UtcNow,
+                            ct);
+                        effectiveLeadMinutes = DepartureReminderSchedule.Normalize(request.DepartureReminderMinutes);
+                    }
+                    else
+                    {
+                        var rawLeadMinutes = await _unitOfWork.NotificationPreferences.GetDepartureReminderMinutesRawAsync(
+                            userId,
+                            ct);
+                        effectiveLeadMinutes = DepartureReminderSchedule.Parse(rawLeadMinutes);
+                    }
+
+                    return BuildPreferencesResponse(byType, effectiveLeadMinutes);
+                }, cancellationToken);
             }
             catch (UniqueConstraintViolationException)
             {
-                // Detach both failed inserts and any stale tracked rows before reloading committed preferences.
-                foreach (var entity in byType.Values)
+                // Detach both failed inserts and any stale tracked rows before retrying in a fresh transaction.
+                if (trackedByType != null)
                 {
-                    _unitOfWork.Detach(entity);
+                    foreach (var entity in trackedByType.Values)
+                    {
+                        _unitOfWork.Detach(entity);
+                    }
                 }
 
                 if (attempt >= maxAttempts)
@@ -171,28 +198,6 @@ public class NotificationService : INotificationService
                 }
             }
         }
-
-        IReadOnlyList<int> effectiveLeadMinutes;
-        if (request.DepartureReminderMinutes != null)
-        {
-            var serialized = DepartureReminderSchedule.Serialize(request.DepartureReminderMinutes);
-            await _unitOfWork.NotificationPreferences.UpdateDepartureReminderMinutesRawAsync(
-                userId,
-                serialized,
-                DateTime.UtcNow,
-                cancellationToken);
-            await _unitOfWork.SaveChangesAsync(cancellationToken);
-            effectiveLeadMinutes = DepartureReminderSchedule.Normalize(request.DepartureReminderMinutes);
-        }
-        else
-        {
-            var rawLeadMinutes = await _unitOfWork.NotificationPreferences.GetDepartureReminderMinutesRawAsync(
-                userId,
-                cancellationToken);
-            effectiveLeadMinutes = DepartureReminderSchedule.Parse(rawLeadMinutes);
-        }
-
-        return BuildPreferencesResponse(savedByType, effectiveLeadMinutes);
     }
 
     public Task NotifyAsync(

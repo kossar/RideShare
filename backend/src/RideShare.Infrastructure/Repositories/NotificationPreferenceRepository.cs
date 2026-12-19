@@ -130,6 +130,7 @@ public class NotificationPreferenceRepository
         {
             user.DepartureReminderMinutes = serializedMinutes;
             user.ModifiedAt = modifiedAtUtc;
+            await DbContext.SaveChangesAsync(cancellationToken);
         }
     }
 }

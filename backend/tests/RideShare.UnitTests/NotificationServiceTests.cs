@@ -264,6 +264,153 @@ public class NotificationServiceTests
     }
 
     [Fact]
+    public async Task UpdatePreferencesAsync_WhenDepartureReminderUpdateFails_RollsBackPreferenceChangesAtomically()
+    {
+        var userId = Guid.NewGuid();
+        var uow = new StubUnitOfWork();
+        uow.PreferenceRepo.Persisted.Add(new UserNotificationPreference
+        {
+            Id = Guid.NewGuid(),
+            UserId = userId,
+            NotificationType = ENotificationType.OfferReceived,
+            EmailEnabled = true,
+            PushEnabled = true,
+            InAppEnabled = true
+        });
+        uow.PreferenceRepo.DepartureReminderMinutes = "1440,60";
+        uow.PreferenceRepo.ThrowOnUpdateDepartureReminder = true;
+
+        var service = new NotificationService(
+            uow,
+            new StubEmailSender(),
+            NullLogger<NotificationService>.Instance);
+
+        var act = () => service.UpdatePreferencesAsync(userId, new UpdateNotificationPreferencesRequest
+        {
+            Preferences =
+            [
+                new NotificationPreferenceItemRequest
+                {
+                    Type = nameof(ENotificationType.OfferReceived),
+                    EmailEnabled = false,
+                    PushEnabled = false,
+                    InAppEnabled = true
+                },
+                new NotificationPreferenceItemRequest
+                {
+                    Type = nameof(ENotificationType.ChatMessageReceived),
+                    EmailEnabled = false,
+                    PushEnabled = true,
+                    InAppEnabled = false
+                }
+            ],
+            DepartureReminderMinutes = [30]
+        });
+
+        await act.Should().ThrowAsync<InvalidOperationException>();
+
+        uow.TransactionCount.Should().Be(1);
+        uow.CommittedTransactions.Should().Be(0);
+        uow.RolledBackTransactions.Should().Be(1);
+        uow.SaveAttempts.Should().Be(1);
+
+        uow.PreferenceRepo.Persisted.Should().ContainSingle();
+        var persistedOffer = uow.PreferenceRepo.Persisted.Single();
+        persistedOffer.NotificationType.Should().Be(ENotificationType.OfferReceived);
+        persistedOffer.EmailEnabled.Should().BeTrue();
+        persistedOffer.PushEnabled.Should().BeTrue();
+        persistedOffer.InAppEnabled.Should().BeTrue();
+        uow.PreferenceRepo.DepartureReminderMinutes.Should().Be("1440,60");
+    }
+
+    [Fact]
+    public async Task UpdatePreferencesAsync_WithDepartureReminderMinutes_CommitsInSingleTransactionWithoutRedundantSave()
+    {
+        var userId = Guid.NewGuid();
+        var uow = new StubUnitOfWork();
+        var service = new NotificationService(
+            uow,
+            new StubEmailSender(),
+            NullLogger<NotificationService>.Instance);
+
+        var result = await service.UpdatePreferencesAsync(userId, new UpdateNotificationPreferencesRequest
+        {
+            Preferences =
+            [
+                new NotificationPreferenceItemRequest
+                {
+                    Type = nameof(ENotificationType.OfferReceived),
+                    EmailEnabled = false,
+                    PushEnabled = true,
+                    InAppEnabled = true
+                }
+            ],
+            DepartureReminderMinutes = [30, 120]
+        });
+
+        uow.TransactionCount.Should().Be(1);
+        uow.CommittedTransactions.Should().Be(1);
+        uow.RolledBackTransactions.Should().Be(0);
+        uow.SaveAttempts.Should().Be(1);
+        uow.PreferenceRepo.UpdateDepartureReminderCallCount.Should().Be(1);
+        uow.PreferenceRepo.DepartureReminderMinutes.Should().Be("120,30");
+
+        result.DepartureReminderMinutes.Should().Equal([120, 30]);
+        result.Preferences.Single(p => p.Type == nameof(ENotificationType.OfferReceived)).EmailEnabled.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task UpdatePreferencesAsync_WhenUniqueViolationOccursWithDepartureReminderMinutes_RetriesTransactionAtomically()
+    {
+        var userId = Guid.NewGuid();
+        var uow = new StubUnitOfWork();
+        uow.BeforeSaveActions.Enqueue(() =>
+        {
+            uow.PreferenceRepo.Persisted.Add(new UserNotificationPreference
+            {
+                Id = Guid.NewGuid(),
+                UserId = userId,
+                NotificationType = ENotificationType.OfferReceived,
+                EmailEnabled = true,
+                PushEnabled = true,
+                InAppEnabled = true
+            });
+            throw new UniqueConstraintViolationException(
+                "IX_UserNotificationPreferences_Active_User_Type",
+                new InvalidOperationException("Duplicate notification preference."));
+        });
+
+        var service = new NotificationService(
+            uow,
+            new StubEmailSender(),
+            NullLogger<NotificationService>.Instance);
+
+        var result = await service.UpdatePreferencesAsync(userId, new UpdateNotificationPreferencesRequest
+        {
+            Preferences =
+            [
+                new NotificationPreferenceItemRequest
+                {
+                    Type = nameof(ENotificationType.OfferReceived),
+                    EmailEnabled = false,
+                    PushEnabled = true,
+                    InAppEnabled = false
+                }
+            ],
+            DepartureReminderMinutes = [60]
+        });
+
+        uow.TransactionCount.Should().Be(2);
+        uow.RolledBackTransactions.Should().Be(1);
+        uow.CommittedTransactions.Should().Be(1);
+        uow.SaveAttempts.Should().Be(2);
+        uow.PreferenceRepo.UpdateDepartureReminderCallCount.Should().Be(1);
+        uow.PreferenceRepo.DepartureReminderMinutes.Should().Be("60");
+        result.DepartureReminderMinutes.Should().Equal([60]);
+        result.Preferences.Single(p => p.Type == nameof(ENotificationType.OfferReceived)).EmailEnabled.Should().BeFalse();
+    }
+
+    [Fact]
     public void SerializeParams_With500CharEstonianValues_ProducesCompactValidJsonWithinLimit()
     {
         var estonian500 = BuildRepeatedText("äöüõšžÄÖÜÕŠŽ ", 500);
@@ -473,14 +620,26 @@ public class NotificationServiceTests
 
     private sealed class StubUnitOfWork : IUnitOfWork
     {
+        private readonly List<Action> _activeTransactionRollbacks = [];
+
         public bool ThrowOnNextSave { get; set; }
         public bool EnforceTemplateParamsMaxLength { get; set; }
         public int SaveAttempts { get; private set; }
+        public int TransactionCount { get; private set; }
+        public int CommittedTransactions { get; private set; }
+        public int RolledBackTransactions { get; private set; }
         public Queue<Action> BeforeSaveActions { get; } = new();
         public List<object> DetachedEntities { get; } = [];
         public StubNotificationRepository NotificationRepo { get; } = new();
-        public StubNotificationPreferenceRepository PreferenceRepo { get; } = new();
+        public StubNotificationPreferenceRepository PreferenceRepo { get; }
         public StubUserDeviceRepository DeviceRepo { get; } = new();
+
+        public StubUnitOfWork()
+        {
+            PreferenceRepo = new StubNotificationPreferenceRepository(RecordRollback);
+        }
+
+        private void RecordRollback(Action rollbackAction) => _activeTransactionRollbacks.Add(rollbackAction);
 
         public ILocationRepository Locations => throw new NotSupportedException();
         public IVehicleRepository Vehicles => throw new NotSupportedException();
@@ -566,8 +725,29 @@ public class NotificationServiceTests
             return Task.FromResult(saved);
         }
 
-        public Task<T> ExecuteInTransactionAsync<T>(Func<CancellationToken, Task<T>> action, CancellationToken cancellationToken = default) =>
-            action(cancellationToken);
+        public async Task<T> ExecuteInTransactionAsync<T>(Func<CancellationToken, Task<T>> action, CancellationToken cancellationToken = default)
+        {
+            TransactionCount++;
+            _activeTransactionRollbacks.Clear();
+            try
+            {
+                var result = await action(cancellationToken);
+                _activeTransactionRollbacks.Clear();
+                CommittedTransactions++;
+                return result;
+            }
+            catch
+            {
+                for (var i = _activeTransactionRollbacks.Count - 1; i >= 0; i--)
+                {
+                    _activeTransactionRollbacks[i]();
+                }
+
+                _activeTransactionRollbacks.Clear();
+                RolledBackTransactions++;
+                throw;
+            }
+        }
 
         public Task<ServiceResult> ExecuteInTransactionAsync(Func<CancellationToken, Task<ServiceResult>> action, CancellationToken cancellationToken = default) =>
             action(cancellationToken);
@@ -602,24 +782,41 @@ public class NotificationServiceTests
         public Task<HashSet<Guid>> GetNotifiedUserIdsForTransportAsync(Guid transportId, Guid passengerUserId, Guid driverUserId, ENotificationType type, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 
-    private sealed class StubNotificationPreferenceRepository : INotificationPreferenceRepository
+    private sealed class StubNotificationPreferenceRepository(Action<Action> recordRollback) : INotificationPreferenceRepository
     {
         public List<UserNotificationPreference> Pending { get; } = [];
         public List<UserNotificationPreference> Persisted { get; } = [];
         public List<UserNotificationPreference> TrackedCopies { get; } = [];
+        public string? DepartureReminderMinutes { get; set; }
+        public bool ThrowOnUpdateDepartureReminder { get; set; }
+        public int UpdateDepartureReminderCallCount { get; private set; }
 
         public void CommitTracked()
         {
             foreach (var copy in TrackedCopies)
             {
                 var target = Persisted.Single(p => p.Id == copy.Id);
+                var prevEmail = target.EmailEnabled;
+                var prevPush = target.PushEnabled;
+                var prevInApp = target.InAppEnabled;
+                recordRollback(() =>
+                {
+                    target.EmailEnabled = prevEmail;
+                    target.PushEnabled = prevPush;
+                    target.InAppEnabled = prevInApp;
+                });
                 target.EmailEnabled = copy.EmailEnabled;
                 target.PushEnabled = copy.PushEnabled;
                 target.InAppEnabled = copy.InAppEnabled;
             }
 
             TrackedCopies.Clear();
-            Persisted.AddRange(Pending);
+            foreach (var added in Pending)
+            {
+                Persisted.Add(added);
+                recordRollback(() => Persisted.Remove(added));
+            }
+
             Pending.Clear();
         }
 
@@ -668,8 +865,21 @@ public class NotificationServiceTests
         }
 
         public Task<int> SoftDeleteByUserIdAsync(Guid userId, DateTime deletedAtUtc, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<string?> GetDepartureReminderMinutesRawAsync(Guid userId, CancellationToken cancellationToken = default) => Task.FromResult<string?>(null);
-        public Task UpdateDepartureReminderMinutesRawAsync(Guid userId, string serializedMinutes, DateTime modifiedAtUtc, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task<string?> GetDepartureReminderMinutesRawAsync(Guid userId, CancellationToken cancellationToken = default) => Task.FromResult(DepartureReminderMinutes);
+
+        public Task UpdateDepartureReminderMinutesRawAsync(Guid userId, string serializedMinutes, DateTime modifiedAtUtc, CancellationToken cancellationToken = default)
+        {
+            UpdateDepartureReminderCallCount++;
+            if (ThrowOnUpdateDepartureReminder)
+            {
+                throw new InvalidOperationException("Simulated failure updating DepartureReminderMinutes.");
+            }
+
+            var previous = DepartureReminderMinutes;
+            recordRollback(() => DepartureReminderMinutes = previous);
+            DepartureReminderMinutes = serializedMinutes;
+            return Task.CompletedTask;
+        }
     }
 
     private sealed class StubUserDeviceRepository : IUserDeviceRepository

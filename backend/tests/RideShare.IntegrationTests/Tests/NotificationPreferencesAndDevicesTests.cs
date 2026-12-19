@@ -556,6 +556,129 @@ public partial class NotificationPreferencesAndDevicesTests : IClassFixture<Ride
     }
 
     [Fact]
+    public async Task UpdatePreferences_WhenDepartureReminderUpdateFails_RollsBackPreferenceChangesAtomically()
+    {
+        var (factory, _, _) = CreateFactoryWithRecorders();
+        using var _f = factory;
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var email = $"pref-tx-rollback-{Guid.NewGuid():N}@rideshare.ee";
+        var tokenJwt = await RegisterAsync(factory, client, email, "+372 5400 0096", "Marek", "Meri");
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", tokenJwt);
+
+        // Seed initial channel preference and departure reminder lead times via HTTP (verifies both relational and non-relational save paths).
+        var seedResp = await client.PutAsJsonAsync("api/v1/Notifications/preferences", new UpdateNotificationPreferencesRequest
+        {
+            Preferences =
+            [
+                new NotificationPreferenceItemRequest
+                {
+                    Type = nameof(ENotificationType.OfferReceived),
+                    EmailEnabled = true,
+                    PushEnabled = true,
+                    InAppEnabled = true
+                }
+            ],
+            DepartureReminderMinutes = [1440, 60]
+        });
+        seedResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var seededPrefs = await (await client.GetAsync("api/v1/Notifications/preferences"))
+            .Content.ReadFromJsonAsync<NotificationPreferencesResponse>();
+        seededPrefs!.DepartureReminderMinutes.Should().Equal([1440, 60]);
+
+        Guid userId;
+        bool isRelational;
+        using (var setupScope = factory.Services.CreateScope())
+        {
+            var setupDb = setupScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            isRelational = setupDb.Database.IsRelational();
+            userId = await setupDb.Users
+                .Where(u => u.Email == email)
+                .Select(u => u.Id)
+                .SingleAsync();
+        }
+
+        // Simulate a failure while updating User.DepartureReminderMinutes after UserNotificationPreference upserts.
+        using (var failScope = factory.Services.CreateScope())
+        {
+            var db = failScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var realUow = new UnitOfWork(db);
+            var failingUow = new FailingDepartureReminderUnitOfWork(realUow);
+            var emailSender = failScope.ServiceProvider.GetRequiredService<IEmailSender>();
+            var service = new NotificationService(failingUow, emailSender, NullLogger<NotificationService>.Instance);
+
+            var act = () => service.UpdatePreferencesAsync(userId, new UpdateNotificationPreferencesRequest
+            {
+                Preferences =
+                [
+                    new NotificationPreferenceItemRequest
+                    {
+                        Type = nameof(ENotificationType.OfferReceived),
+                        EmailEnabled = false,
+                        PushEnabled = false,
+                        InAppEnabled = false
+                    },
+                    new NotificationPreferenceItemRequest
+                    {
+                        Type = nameof(ENotificationType.ChatMessageReceived),
+                        EmailEnabled = false,
+                        PushEnabled = false,
+                        InAppEnabled = true
+                    }
+                ],
+                DepartureReminderMinutes = [30]
+            });
+
+            await act.Should().ThrowAsync<InvalidOperationException>();
+        }
+
+        using (var verifyScope = factory.Services.CreateScope())
+        {
+            var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var rawReminder = await verifyDb.Users
+                .AsNoTracking()
+                .Where(u => u.Id == userId)
+                .Select(u => u.DepartureReminderMinutes)
+                .SingleAsync();
+            rawReminder.Should().Be("1440,60");
+
+            if (isRelational)
+            {
+                var persistedPrefs = await verifyDb.UserNotificationPreferences
+                    .AsNoTracking()
+                    .Where(p => !p.IsDeleted && p.UserId == userId)
+                    .ToListAsync();
+                persistedPrefs.Should().ContainSingle(p => p.NotificationType == ENotificationType.OfferReceived);
+                persistedPrefs.Single().EmailEnabled.Should().BeTrue();
+                persistedPrefs.Single().PushEnabled.Should().BeTrue();
+                persistedPrefs.Single().InAppEnabled.Should().BeTrue();
+                persistedPrefs.Should().NotContain(p => p.NotificationType == ENotificationType.ChatMessageReceived);
+            }
+        }
+
+        // Subsequent valid update succeeds and persists both channel preferences and departure reminder minutes.
+        var updateResp = await client.PutAsJsonAsync("api/v1/Notifications/preferences", new UpdateNotificationPreferencesRequest
+        {
+            Preferences =
+            [
+                new NotificationPreferenceItemRequest
+                {
+                    Type = nameof(ENotificationType.OfferReceived),
+                    EmailEnabled = false,
+                    PushEnabled = true,
+                    InAppEnabled = true
+                }
+            ],
+            DepartureReminderMinutes = [120, 30]
+        });
+        updateResp.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var finalPrefs = await (await client.GetAsync("api/v1/Notifications/preferences"))
+            .Content.ReadFromJsonAsync<NotificationPreferencesResponse>();
+        finalPrefs!.DepartureReminderMinutes.Should().Equal([120, 30]);
+        finalPrefs.Preferences.Single(p => p.Type == nameof(ENotificationType.OfferReceived)).EmailEnabled.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task UpdatePreferences_ParallelHttpRequests_SucceedWithout500()
     {
         var (factory, _, _) = CreateFactoryWithRecorders();
@@ -912,5 +1035,70 @@ public partial class NotificationPreferencesAndDevicesTests : IClassFixture<Ride
 
         public Task<ServiceResult<T>> ExecuteInTransactionAsync<T>(Func<CancellationToken, Task<ServiceResult<T>>> action, CancellationToken cancellationToken = default) where T : notnull =>
             inner.ExecuteInTransactionAsync(action, cancellationToken);
+    }
+
+    private sealed class FailingDepartureReminderUnitOfWork(IUnitOfWork inner) : IUnitOfWork
+    {
+        private readonly FailingDepartureReminderPreferenceRepository _preferenceRepository = new(inner.NotificationPreferences);
+
+        public ILocationRepository Locations => inner.Locations;
+        public IVehicleRepository Vehicles => inner.Vehicles;
+        public ITransportNeedRepository TransportNeeds => inner.TransportNeeds;
+        public ITransportOfferRepository TransportOffers => inner.TransportOffers;
+        public ITransportRepository Transports => inner.Transports;
+        public IChatMessageRepository ChatMessages => inner.ChatMessages;
+        public INotificationRepository Notifications => inner.Notifications;
+        public INotificationPreferenceRepository NotificationPreferences => _preferenceRepository;
+        public IDepartureReminderLogRepository DepartureReminderLogs => inner.DepartureReminderLogs;
+        public ITripShareRepository TripShares => inner.TripShares;
+        public IUserDeviceRepository UserDevices => inner.UserDevices;
+        public IReviewRepository Reviews => inner.Reviews;
+        public IReportRepository Reports => inner.Reports;
+        public IFaqRepository Faqs => inner.Faqs;
+        public ISavedAlertRepository SavedAlerts => inner.SavedAlerts;
+        public IUserBlockRepository UserBlocks => inner.UserBlocks;
+        public IRefreshTokenRepository RefreshTokens => inner.RefreshTokens;
+        public IUserRepository Users => inner.Users;
+        public Schedule AddSchedule(Schedule schedule) => inner.AddSchedule(schedule);
+        public void Detach(object entity) => inner.Detach(entity);
+        public void ClearChangeTracker() => inner.ClearChangeTracker();
+        public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) => inner.SaveChangesAsync(cancellationToken);
+
+        public Task<T> ExecuteInTransactionAsync<T>(Func<CancellationToken, Task<T>> action, CancellationToken cancellationToken = default) =>
+            inner.ExecuteInTransactionAsync(action, cancellationToken);
+
+        public Task<ServiceResult> ExecuteInTransactionAsync(Func<CancellationToken, Task<ServiceResult>> action, CancellationToken cancellationToken = default) =>
+            inner.ExecuteInTransactionAsync(action, cancellationToken);
+
+        public Task<ServiceResult<T>> ExecuteInTransactionAsync<T>(Func<CancellationToken, Task<ServiceResult<T>>> action, CancellationToken cancellationToken = default) where T : notnull =>
+            inner.ExecuteInTransactionAsync(action, cancellationToken);
+    }
+
+    private sealed class FailingDepartureReminderPreferenceRepository(INotificationPreferenceRepository inner)
+        : INotificationPreferenceRepository
+    {
+        public Task<IReadOnlyList<UserNotificationPreference>> GetAllForUserReadOnlyAsync(Guid userId, CancellationToken cancellationToken = default) =>
+            inner.GetAllForUserReadOnlyAsync(userId, cancellationToken);
+
+        public Task<IReadOnlyList<UserNotificationPreference>> GetAllForUserForUpdateAsync(Guid userId, CancellationToken cancellationToken = default) =>
+            inner.GetAllForUserForUpdateAsync(userId, cancellationToken);
+
+        public Task<NotificationChannelPreference> GetEffectivePreferenceAsync(Guid userId, ENotificationType type, CancellationToken cancellationToken = default) =>
+            inner.GetEffectivePreferenceAsync(userId, type, cancellationToken);
+
+        public Task<IReadOnlyDictionary<Guid, NotificationChannelPreference>> GetEffectivePreferencesAsync(IReadOnlyCollection<Guid> userIds, ENotificationType type, CancellationToken cancellationToken = default) =>
+            inner.GetEffectivePreferencesAsync(userIds, type, cancellationToken);
+
+        public UserNotificationPreference Add(UserNotificationPreference preference) =>
+            inner.Add(preference);
+
+        public Task<int> SoftDeleteByUserIdAsync(Guid userId, DateTime deletedAtUtc, CancellationToken cancellationToken = default) =>
+            inner.SoftDeleteByUserIdAsync(userId, deletedAtUtc, cancellationToken);
+
+        public Task<string?> GetDepartureReminderMinutesRawAsync(Guid userId, CancellationToken cancellationToken = default) =>
+            inner.GetDepartureReminderMinutesRawAsync(userId, cancellationToken);
+
+        public Task UpdateDepartureReminderMinutesRawAsync(Guid userId, string serializedMinutes, DateTime modifiedAtUtc, CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("Simulated failure updating DepartureReminderMinutes.");
     }
 }
