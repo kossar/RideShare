@@ -71,11 +71,13 @@ const MessagesIndex = () => {
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
   const [selectedTransportId, setSelectedTransportId] = useState<string | null>(
     () => urlTransportId
   );
 
   const controllerRef = useRef<AbortController | null>(null);
+  const loadMoreControllerRef = useRef<AbortController | null>(null);
   const requestIdRef = useRef(0);
   const pendingNonSilentLoadRef = useRef(false);
   const selectedTransportIdRef = useRef(selectedTransportId);
@@ -108,6 +110,7 @@ const MessagesIndex = () => {
         if (!hasToken || !token) {
           pendingNonSilentLoadRef.current = false;
           setLoading(false);
+          setLoadingMore(false);
         }
         return;
       }
@@ -115,17 +118,23 @@ const MessagesIndex = () => {
       const targetPage = options?.nextPage ?? 1;
       const append = Boolean(options?.append);
 
-      if (!append) {
-        controllerRef.current?.abort();
-      }
       const controller = new AbortController();
-      if (!append) {
+      if (append) {
+        loadMoreControllerRef.current?.abort();
+        loadMoreControllerRef.current = controller;
+      } else {
+        controllerRef.current?.abort();
+        loadMoreControllerRef.current?.abort();
+        loadMoreControllerRef.current = null;
         controllerRef.current = controller;
+        setLoadingMore(false);
+        setLoadMoreError(null);
       }
 
       const reqId = ++requestIdRef.current;
       if (append) {
         setLoadingMore(true);
+        setLoadMoreError(null);
       } else if (!options?.silent) {
         pendingNonSilentLoadRef.current = true;
         setLoading(true);
@@ -139,10 +148,15 @@ const MessagesIndex = () => {
         controller.signal
       );
 
-      if (controller.signal.aborted || res.aborted) {
-        return;
+      if (append) {
+        if (loadMoreControllerRef.current === controller) {
+          loadMoreControllerRef.current = null;
+        }
+      } else if (controllerRef.current === controller) {
+        controllerRef.current = null;
       }
-      if (!append && reqId !== requestIdRef.current) {
+
+      if (controller.signal.aborted || res.aborted || reqId !== requestIdRef.current) {
         return;
       }
 
@@ -164,7 +178,13 @@ const MessagesIndex = () => {
         setTotalUnreadCount(res.data.totalUnreadCount ?? 0);
         setPage(res.data.page ?? targetPage);
         setHasMore(Boolean(res.data.hasMore));
-        setLoadError(null);
+        if (append) {
+          setLoadMoreError(null);
+        } else {
+          setLoadError(null);
+        }
+      } else if (append) {
+        setLoadMoreError(res.messages?.filter(Boolean).join(" ") || "");
       } else if (!options?.silent || hadPendingNonSilentLoad) {
         setLoadError(res.messages?.filter(Boolean).join(" ") || "");
       }
@@ -184,6 +204,9 @@ const MessagesIndex = () => {
       requestIdRef.current += 1;
       pendingNonSilentLoadRef.current = false;
       controllerRef.current?.abort();
+      loadMoreControllerRef.current?.abort();
+      controllerRef.current = null;
+      loadMoreControllerRef.current = null;
     };
   }, [loadConversations, connectivityRetryTick]);
 
@@ -484,17 +507,36 @@ const MessagesIndex = () => {
               <>
                 <Divider />
                 <Box sx={{ p: 1.5, textAlign: "center" }}>
-                  <Button
-                    size="small"
-                    variant="outlined"
-                    disabled={loadingMore}
-                    startIcon={loadingMore ? <CircularProgress size={14} /> : null}
-                    onClick={() =>
-                      void loadConversations({ nextPage: page + 1, append: true, silent: true })
-                    }
-                  >
-                    {t("common.loadMore")}
-                  </Button>
+                  {loadMoreError !== null && !serverUnreachable ? (
+                    <Alert
+                      severity="error"
+                      sx={{ textAlign: "left" }}
+                      action={
+                        <Button
+                          color="inherit"
+                          size="small"
+                          disabled={loadingMore}
+                          onClick={() =>
+                            void loadConversations({ nextPage: page + 1, append: true })
+                          }
+                        >
+                          {t("common.retry")}
+                        </Button>
+                      }
+                    >
+                      {loadMoreError || t("messages.loadFailed")}
+                    </Alert>
+                  ) : (
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      disabled={loadingMore}
+                      startIcon={loadingMore ? <CircularProgress size={14} /> : null}
+                      onClick={() => void loadConversations({ nextPage: page + 1, append: true })}
+                    >
+                      {t("common.loadMore")}
+                    </Button>
+                  )}
                 </Box>
               </>
             ) : null}
