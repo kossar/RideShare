@@ -642,4 +642,260 @@ describe("MessagesIndex", () => {
     expect(await screen.findByText("Mari Mets")).toBeInTheDocument();
     expect(getConvsSpy).toHaveBeenCalledWith(tokenUser2, 1, 20, expect.any(AbortSignal));
   });
+
+  it("aborts in-flight Load More and ignores stale page-2 response when a full reload starts", async () => {
+    const user = userEvent.setup();
+    let resolvePage2!: (
+      value: Awaited<ReturnType<typeof TransportService.getConversations>>
+    ) => void;
+    let page2Signal: AbortSignal | undefined;
+    let callCount = 0;
+
+    const refreshedConv: ConversationSummaryModel = {
+      ...sampleConv1,
+      transportId: "tr-fresh",
+      counterpartName: "Jaan Tamm",
+      unreadCount: 5,
+    };
+
+    const getConvsSpy = vi
+      .spyOn(TransportService, "getConversations")
+      .mockImplementation((_token, reqPage, _pageSize, signal) => {
+        callCount += 1;
+        if (callCount === 1) {
+          return Promise.resolve({
+            ok: true,
+            statusCode: 200,
+            data: {
+              items: [sampleConv1],
+              page: 1,
+              pageSize: 20,
+              totalCount: 2,
+              totalPages: 2,
+              hasMore: true,
+              totalUnreadCount: 2,
+            },
+          });
+        }
+        if (callCount === 2) {
+          expect(reqPage).toBe(2);
+          page2Signal = signal;
+          return new Promise((resolve) => {
+            resolvePage2 = resolve;
+          });
+        }
+        if (callCount === 3) {
+          expect(reqPage).toBe(1);
+          return Promise.resolve({
+            ok: true,
+            statusCode: 200,
+            data: {
+              items: [refreshedConv],
+              page: 1,
+              pageSize: 20,
+              totalCount: 2,
+              totalPages: 2,
+              hasMore: true,
+              totalUnreadCount: 5,
+            },
+          });
+        }
+        return Promise.resolve({
+          ok: true,
+          statusCode: 200,
+          data: {
+            items: [sampleConv2],
+            page: 2,
+            pageSize: 20,
+            totalCount: 2,
+            totalPages: 2,
+            hasMore: false,
+            totalUnreadCount: 5,
+          },
+        });
+      });
+
+    vi.spyOn(TransportService, "getMessages").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { items: [], hasMore: false },
+    });
+
+    renderInbox();
+
+    expect(await screen.findByText("Kalle Kivi")).toBeInTheDocument();
+
+    // Start Load More (page 2 stays in flight)
+    await user.click(screen.getByRole("button", { name: /Laadi veel/i }));
+    await waitFor(() => {
+      expect(callCount).toBe(2);
+    });
+    expect(page2Signal?.aborted).toBe(false);
+
+    // Trigger a full reload while page 2 is still in flight
+    act(() => {
+      mockRealtime.emitNotification({
+        id: "n-refresh-race",
+        type: "ChatMessageReceived",
+        title: "Uus sõnum",
+        body: "Tere",
+        linkUrl: "/transportoffers/offer-1?openChat=tr-fresh",
+        relatedTransportId: "tr-fresh",
+        isRead: false,
+        readAt: null,
+        createdAt: "2026-12-10T11:05:00Z",
+      });
+    });
+
+    // In-flight append request must be aborted immediately
+    expect(page2Signal?.aborted).toBe(true);
+    expect(await screen.findByText("Jaan Tamm")).toBeInTheDocument();
+    expect(screen.getByText("5 lugemata")).toBeInTheDocument();
+
+    // Even if the superseded page-2 promise resolves with stale data instead of aborted:true,
+    // the stale-response guard must prevent overwriting conversations, page, hasMore, or unread count
+    await act(async () => {
+      resolvePage2({
+        ok: true,
+        statusCode: 200,
+        data: {
+          items: [sampleConv2],
+          page: 2,
+          pageSize: 20,
+          totalCount: 2,
+          totalPages: 2,
+          hasMore: false,
+          totalUnreadCount: 1,
+        },
+      });
+    });
+
+    expect(screen.queryByText("Mari Mets")).not.toBeInTheDocument();
+    expect(screen.getByText("Jaan Tamm")).toBeInTheDocument();
+    expect(screen.getByText("5 lugemata")).toBeInTheDocument();
+
+    // Load More button must remain enabled (not stuck in loadingMore) and request page 2 again
+    const loadMoreBtn = screen.getByRole("button", { name: /Laadi veel/i });
+    expect(loadMoreBtn).toBeEnabled();
+    await user.click(loadMoreBtn);
+
+    expect(await screen.findByText("Mari Mets")).toBeInTheDocument();
+    expect(getConvsSpy).toHaveBeenLastCalledWith(
+      expect.any(String),
+      2,
+      20,
+      expect.any(AbortSignal)
+    );
+  });
+
+  it("aborts in-flight Load More request on unmount", async () => {
+    const user = userEvent.setup();
+    let page2Signal: AbortSignal | undefined;
+    let callCount = 0;
+
+    vi.spyOn(TransportService, "getConversations").mockImplementation(
+      (_token, _reqPage, _pageSize, signal) => {
+        callCount += 1;
+        if (callCount === 1) {
+          return Promise.resolve({
+            ok: true,
+            statusCode: 200,
+            data: {
+              items: [sampleConv1],
+              page: 1,
+              pageSize: 20,
+              totalCount: 2,
+              totalPages: 2,
+              hasMore: true,
+              totalUnreadCount: 2,
+            },
+          });
+        }
+        page2Signal = signal;
+        return new Promise(() => {
+          // Intentionally unresolved to simulate in-flight request during unmount
+        });
+      }
+    );
+    vi.spyOn(TransportService, "getMessages").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { items: [], hasMore: false },
+    });
+
+    const { unmount } = renderInbox();
+
+    expect(await screen.findByText("Kalle Kivi")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Laadi veel/i }));
+    await waitFor(() => {
+      expect(page2Signal).toBeDefined();
+    });
+    expect(page2Signal?.aborted).toBe(false);
+
+    unmount();
+
+    expect(page2Signal?.aborted).toBe(true);
+  });
+
+  it("displays an inline error with retry when Load More fails and recovers on retry", async () => {
+    const user = userEvent.setup();
+    const getConvsSpy = vi
+      .spyOn(TransportService, "getConversations")
+      .mockResolvedValueOnce({
+        ok: true,
+        statusCode: 200,
+        data: {
+          items: [sampleConv1],
+          page: 1,
+          pageSize: 20,
+          totalCount: 2,
+          totalPages: 2,
+          hasMore: true,
+          totalUnreadCount: 2,
+        },
+      })
+      .mockResolvedValueOnce({
+        ok: false,
+        statusCode: 500,
+        messages: ["Lehekülje laadimine ebaõnnestus"],
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        statusCode: 200,
+        data: {
+          items: [sampleConv2],
+          page: 2,
+          pageSize: 20,
+          totalCount: 2,
+          totalPages: 2,
+          hasMore: false,
+          totalUnreadCount: 2,
+        },
+      });
+    vi.spyOn(TransportService, "getMessages").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { items: [], hasMore: false },
+    });
+
+    renderInbox();
+
+    expect(await screen.findByText("Kalle Kivi")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Laadi veel/i }));
+
+    // Inline error appears while keeping existing page-1 conversations visible
+    expect(await screen.findByText("Lehekülje laadimine ebaõnnestus")).toBeInTheDocument();
+    expect(screen.getByText("Kalle Kivi")).toBeInTheDocument();
+
+    // Retry reloads page 2 and clears the error
+    await user.click(screen.getByRole("button", { name: /Proovi uuesti/i }));
+    expect(await screen.findByText("Mari Mets")).toBeInTheDocument();
+    expect(screen.queryByText("Lehekülje laadimine ebaõnnestus")).not.toBeInTheDocument();
+    expect(getConvsSpy).toHaveBeenLastCalledWith(
+      expect.any(String),
+      2,
+      20,
+      expect.any(AbortSignal)
+    );
+  });
 });
