@@ -388,7 +388,8 @@
       "matchedSegment": "Участок маршрута: {{from}} → {{to}}",
       "estimatedPickup": "Ориент. посадка: {{time}}",
       "legSeatsRemaining": "{{remaining}} / {{total}} мест на этом участке",
-      "fullRoutePriceHint": "Полный маршрут: {{price}} €"
+      "fullRoutePriceHint": "Полный маршрут: {{price}} €",
+      "selectRideAria": "Выбрать поездку: {{from}} — {{to}}, {{price}} €"
     },
     "filter": {
       "moreFilters": "Больше фильтров",
