@@ -1013,6 +1013,90 @@ public class ConcurrencyLockingUnitTests
     }
 
     [Fact]
+    public async Task MatchLifecycleService_CancelActiveMatchesAndFutureAdsForUserAsync_ClaimsWaitlistAfterCancelAndDispatchesWithCancellationTokenNone()
+    {
+        var passengerId = Guid.NewGuid();
+        var driverId = Guid.NewGuid();
+        var waitlistedUserId = Guid.NewGuid();
+        var utcNow = new DateTime(2026, 12, 20, 10, 0, 0, DateTimeKind.Utc);
+
+        var survivingOffer = new TransportOffer
+        {
+            Id = Guid.NewGuid(),
+            UserId = driverId,
+            IsAd = true,
+            AvailableSeatCount = 2,
+            StartAt = utcNow.AddDays(2),
+            StartLocation = new Location { Id = Guid.NewGuid(), City = "Tallinn", Country = "Estonia" },
+            DestinationLocation = new Location { Id = Guid.NewGuid(), City = "Tartu", Country = "Estonia" }
+        };
+
+        var acceptedMatch = new ActiveMatchCascadeInfo(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            survivingOffer.Id,
+            IsNeedAd: false,
+            "Tallinn",
+            "Tartu",
+            new ActiveMatchParticipantInfo(passengerId, "pax@test.com", "Passenger", false),
+            new ActiveMatchParticipantInfo(driverId, "drv@test.com", "Driver", false),
+            Status: ETransportStatus.Accepted,
+            StartAt: survivingOffer.StartAt);
+
+        var callLog = new List<string>();
+        var uow = new LockingTestUnitOfWork();
+        uow.OfferRepo.Offer = survivingOffer;
+        uow.OfferRepo.OnLock = o => callLog.Add($"lock-offer:{o.Id}");
+        uow.TransportRepo.UpcomingActiveMatches = [acceptedMatch];
+        uow.TransportRepo.AcceptedSeatsForOffer = 2;
+        uow.TransportRepo.CancelMatchesHandler = (ids, _, _) =>
+        {
+            callLog.Add("cancel-matches");
+            uow.TransportRepo.AcceptedSeatsForOffer = 1;
+            return Task.FromResult<IReadOnlySet<Guid>>(ids.ToHashSet());
+        };
+        uow.OfferWaitlistRepo.ClaimHandler = (offerId, ownerId, _, legRemaining, _) =>
+        {
+            callLog.Add($"claim-waitlist:{offerId}:{legRemaining[0]}");
+            return Task.FromResult<IReadOnlyList<WaitlistNotificationRecipient>>(
+            [
+                new WaitlistNotificationRecipient(waitlistedUserId, "wait@test.com", "Waiter", "en", 1, legRemaining[0])
+            ]);
+        };
+
+        var recordingNotifications = new RecordingWaitlistNotificationService();
+        var service = new MatchLifecycleService(uow, recordingNotifications);
+
+        var cascade = await service.CancelActiveMatchesAndFutureAdsForUserAsync(
+            passengerId,
+            utcNow,
+            "Participant account was suspended.",
+            "the other participant's account was suspended.");
+
+        callLog.Should().ContainInOrder(
+            $"lock-offer:{survivingOffer.Id}",
+            "cancel-matches",
+            $"claim-waitlist:{survivingOffer.Id}:1");
+        cascade.WaitlistBatches.Should().ContainSingle(b =>
+            b.OfferId == survivingOffer.Id
+            && b.OriginCity == "Tallinn"
+            && b.DestinationCity == "Tartu"
+            && b.Recipients.Count == 1
+            && b.Recipients[0].UserId == waitlistedUserId);
+
+        using var cancelledCts = new CancellationTokenSource();
+        cancelledCts.Cancel();
+        await service.DispatchCancellationNotificationsAsync(cascade, cancelledCts.Token);
+
+        recordingNotifications.Calls.Should().ContainSingle(c =>
+            c.Type == ENotificationType.AlertMatched
+            && c.CancellationToken == CancellationToken.None
+            && c.Recipients.Count == 1
+            && c.Recipients[0].RecipientUserId == waitlistedUserId
+            && c.Recipients[0].LinkUrl == $"/transportoffers/{survivingOffer.Id}");
+    }
+
+    [Fact]
     public async Task UserBlockService_BlockUserAsync_PassesSubmittedOnlyStatusPredicate_AndBroadcastsOnlyCancelledIds()
     {
         var blockerId = Guid.NewGuid();
@@ -2959,12 +3043,14 @@ public class ConcurrencyLockingUnitTests
         public StubReviewRepository ReviewRepo { get; } = new();
         public StubUserBlockRepository UserBlockRepo { get; } = new();
         public NoOpTripShareRepository TripShareRepo { get; } = new();
+        public StubOfferWaitlistRepository OfferWaitlistRepo { get; } = new();
 
         public ILocationRepository Locations => LocationRepo;
         public IVehicleRepository Vehicles => VehicleRepo;
         public ITransportNeedRepository TransportNeeds => NeedRepo;
         public ITransportOfferRepository TransportOffers => OfferRepo;
         public ITransportRepository Transports => TransportRepo;
+        public IOfferWaitlistRepository OfferWaitlists => OfferWaitlistRepo;
         public IChatMessageRepository ChatMessages => throw new NotSupportedException();
         public INotificationRepository Notifications => throw new NotSupportedException();
         public INotificationPreferenceRepository NotificationPreferences => throw new NotSupportedException();
@@ -3040,6 +3126,60 @@ public class ConcurrencyLockingUnitTests
         public Location Add(Location location) => location;
         public void Update(Location location) { }
         public void Remove(Location location) { }
+    }
+
+    private sealed class StubOfferWaitlistRepository : IOfferWaitlistRepository
+    {
+        public Func<Guid, Guid, IReadOnlyList<RouteStopInfo>, int[], DateTime, Task<IReadOnlyList<WaitlistNotificationRecipient>>>? ClaimHandler { get; set; }
+
+        public Task<OfferWaitlistEntry?> GetActiveEntryForUpdateAsync(Guid transportOfferId, Guid userId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<OfferWaitlistEntry?>(null);
+
+        public Task<bool> HasActiveEntryAsync(Guid transportOfferId, Guid userId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(false);
+
+        public Task<IReadOnlyList<WaitlistNotificationRecipient>> ClaimEligibleEntriesForNotificationAsync(
+            Guid transportOfferId,
+            Guid offerOwnerUserId,
+            IReadOnlyList<RouteStopInfo> orderedStops,
+            int[] legRemainingSeats,
+            DateTime utcNow,
+            CancellationToken cancellationToken = default) =>
+            ClaimHandler != null
+                ? ClaimHandler(transportOfferId, offerOwnerUserId, orderedStops, legRemainingSeats, utcNow)
+                : Task.FromResult<IReadOnlyList<WaitlistNotificationRecipient>>([]);
+
+        public Task<int> SoftDeleteByOfferIdsAsync(IReadOnlyCollection<Guid> offerIds, DateTime deletedAtUtc, CancellationToken cancellationToken = default) =>
+            Task.FromResult(0);
+
+        public Task<int> SoftDeleteByUserIdAsync(Guid userId, DateTime deletedAtUtc, CancellationToken cancellationToken = default) =>
+            Task.FromResult(0);
+
+        public Task<int> SoftDeleteBetweenUsersAsync(Guid userAId, Guid userBId, DateTime deletedAtUtc, CancellationToken cancellationToken = default) =>
+            Task.FromResult(0);
+
+        public OfferWaitlistEntry Add(OfferWaitlistEntry entry) => entry;
+        public void Remove(OfferWaitlistEntry entry) { }
+    }
+
+    private sealed class RecordingWaitlistNotificationService : INotificationService
+    {
+        public List<(ENotificationType Type, IReadOnlyList<NotificationRecipientPayload> Recipients, CancellationToken CancellationToken)> Calls { get; } = [];
+
+        public Task<NotificationsResponse> GetForUserAsync(Guid userId, int page = PaginationParams.DefaultPage, int pageSize = PaginationParams.DefaultPageSize, bool unreadOnly = false, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<ServiceResult<NotificationModel>> MarkAsReadAsync(Guid notificationId, Guid actingUserId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<MarkAllReadResponse> MarkAllAsReadAsync(Guid actingUserId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<NotificationPreferencesResponse> GetPreferencesAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<NotificationPreferencesResponse> UpdatePreferencesAsync(Guid userId, UpdateNotificationPreferencesRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task NotifyAsync(Guid recipientUserId, ENotificationType type, string title, string body, string? linkUrl = null, Guid? relatedTransportId = null, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task NotifyManyAsync(ENotificationType type, IReadOnlyList<NotificationRecipientPayload> recipients, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task NotifyTemplatedAsync(Guid userId, ENotificationType type, NotificationTemplate template, string? linkUrl = null, Guid? relatedTransportId = null, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task NotifyManyTemplatedAsync(ENotificationType type, IReadOnlyList<NotificationRecipientPayload> recipients, CancellationToken cancellationToken = default)
+        {
+            Calls.Add((type, recipients.ToList(), cancellationToken));
+            return Task.CompletedTask;
+        }
     }
 
     private sealed class StubVehicleRepository : IVehicleRepository

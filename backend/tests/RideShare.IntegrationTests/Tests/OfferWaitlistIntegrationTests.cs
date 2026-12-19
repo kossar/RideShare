@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using FluentAssertions;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
@@ -17,6 +18,7 @@ using RideShare.Application.DTOs.TransportNeed;
 using RideShare.Application.DTOs.TransportOffer;
 using RideShare.Application.DTOs.Vehicle;
 using RideShare.Domain.Entities;
+using RideShare.Domain.Identity;
 using RideShare.Infrastructure.Persistence;
 using RideShare.IntegrationTests.Factories;
 using RideShare.IntegrationTests.Helpers;
@@ -944,5 +946,130 @@ public class OfferWaitlistIntegrationTests : IClassFixture<RideShareWebApplicati
             .ToListAsync();
         entries.Should().HaveCount(2);
         entries.Should().OnlyContain(e => e.NotifiedAt != null && !e.IsDeleted);
+    }
+
+    [Fact]
+    public async Task Waitlist_NotifiesEligibleRiders_WhenAdminLocksBookedPassenger()
+    {
+        var (factory, timeProvider) = CreateConfiguredFactory();
+        using var _ = factory;
+        var startAt = DateTime.UtcNow.AddDays(2);
+        timeProvider.SetUtcNow(startAt.AddDays(-2));
+
+        using var anonClient = factory.CreateClient();
+        var (driverToken, _) = await RegisterAsync(factory, anonClient, "wl-lock-driver@test.ee", "Driver");
+        var (booked1Token, booked1UserId) = await RegisterAsync(factory, anonClient, "wl-lock-pax1@test.ee", "Booked1");
+        var (booked2Token, _) = await RegisterAsync(factory, anonClient, "wl-lock-pax2@test.ee", "Booked2");
+        var (wait1Token, wait1UserId) = await RegisterAsync(factory, anonClient, "wl-lock-w1@test.ee", "Wait1");
+        var (wait2Token, wait2UserId) = await RegisterAsync(factory, anonClient, "wl-lock-w2@test.ee", "Wait2");
+        await RegisterAsync(factory, anonClient, "wl-lock-admin@test.ee", "Admin");
+
+        using (var roleScope = factory.Services.CreateScope())
+        {
+            var roleManager = roleScope.ServiceProvider.GetRequiredService<RoleManager<Role>>();
+            if (!await roleManager.RoleExistsAsync("Admin"))
+            {
+                await roleManager.CreateAsync(new Role { Name = "Admin", DisplayName = "Admin" });
+            }
+
+            var userManager = roleScope.ServiceProvider.GetRequiredService<UserManager<User>>();
+            var adminUser = await userManager.FindByEmailAsync("wl-lock-admin@test.ee");
+            await userManager.AddToRoleAsync(adminUser!, "Admin");
+        }
+
+        var adminLoginResp = await anonClient.PostAsJsonAsync("api/v1/Account/Login", new Login
+        {
+            Email = "wl-lock-admin@test.ee",
+            Password = "Password1!"
+        });
+        adminLoginResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var adminJwt = (await adminLoginResp.Content.ReadFromJsonAsync<JwtResponse>())!;
+
+        using var driverClient = CreateAuthenticatedClient(factory, driverToken);
+        using var booked1Client = CreateAuthenticatedClient(factory, booked1Token);
+        using var booked2Client = CreateAuthenticatedClient(factory, booked2Token);
+        using var wait1Client = CreateAuthenticatedClient(factory, wait1Token);
+        using var wait2Client = CreateAuthenticatedClient(factory, wait2Token);
+        using var adminClient = CreateAuthenticatedClient(factory, adminJwt.Token);
+
+        var offer = await CreateOfferAsync(driverClient, startAt, availableSeatCount: 2);
+        await BookAndAcceptAsync(booked1Client, driverClient, offer.Id, personCount: 1);
+        await BookAndAcceptAsync(booked2Client, driverClient, offer.Id, personCount: 1);
+
+        (await wait1Client.PostAsJsonAsync($"api/v1/TransportOffers/{offer.Id}/waitlist", new JoinOfferWaitlistRequest { RequestedSeats = 1 }))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+        (await wait2Client.PostAsJsonAsync($"api/v1/TransportOffers/{offer.Id}/waitlist", new JoinOfferWaitlistRequest { RequestedSeats = 2 }))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+
+        var lockResp = await adminClient.PostAsync($"api/v1/Admin/users/{booked1UserId}/lock", null);
+        lockResp.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var wait1Notifs = await wait1Client.GetFromJsonAsync<NotificationsResponse>("api/v1/Notifications?page=1&pageSize=20");
+        wait1Notifs!.Items.Should().ContainSingle(n =>
+            n.TemplateKey == "notification.waitlistSeatOpened"
+            && n.LinkUrl == $"/transportoffers/{offer.Id}");
+
+        var wait2Notifs = await wait2Client.GetFromJsonAsync<NotificationsResponse>("api/v1/Notifications?page=1&pageSize=20");
+        wait2Notifs!.Items.Should().NotContain(n => n.TemplateKey == "notification.waitlistSeatOpened");
+
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var entries = await db.OfferWaitlistEntries
+            .IgnoreQueryFilters()
+            .Where(w => w.TransportOfferId == offer.Id)
+            .ToListAsync();
+        entries.Single(e => e.UserId == wait1UserId).NotifiedAt.Should().NotBeNull();
+        entries.Single(e => e.UserId == wait2UserId).NotifiedAt.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Waitlist_NotifiesEligibleRiders_WhenBookedPassengerDeletesProfile()
+    {
+        var (factory, timeProvider) = CreateConfiguredFactory();
+        using var _ = factory;
+        var startAt = DateTime.UtcNow.AddDays(2);
+        timeProvider.SetUtcNow(startAt.AddDays(-2));
+
+        using var anonClient = factory.CreateClient();
+        var (driverToken, _) = await RegisterAsync(factory, anonClient, "wl-del-driver@test.ee", "Driver");
+        var (booked1Token, _) = await RegisterAsync(factory, anonClient, "wl-del-pax1@test.ee", "Booked1");
+        var (booked2Token, _) = await RegisterAsync(factory, anonClient, "wl-del-pax2@test.ee", "Booked2");
+        var (wait1Token, wait1UserId) = await RegisterAsync(factory, anonClient, "wl-del-w1@test.ee", "Wait1");
+        var (wait2Token, wait2UserId) = await RegisterAsync(factory, anonClient, "wl-del-w2@test.ee", "Wait2");
+
+        using var driverClient = CreateAuthenticatedClient(factory, driverToken);
+        using var booked1Client = CreateAuthenticatedClient(factory, booked1Token);
+        using var booked2Client = CreateAuthenticatedClient(factory, booked2Token);
+        using var wait1Client = CreateAuthenticatedClient(factory, wait1Token);
+        using var wait2Client = CreateAuthenticatedClient(factory, wait2Token);
+
+        var offer = await CreateOfferAsync(driverClient, startAt, availableSeatCount: 2);
+        await BookAndAcceptAsync(booked1Client, driverClient, offer.Id, personCount: 1);
+        await BookAndAcceptAsync(booked2Client, driverClient, offer.Id, personCount: 1);
+
+        (await wait1Client.PostAsJsonAsync($"api/v1/TransportOffers/{offer.Id}/waitlist", new JoinOfferWaitlistRequest { RequestedSeats = 1 }))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+        (await wait2Client.PostAsJsonAsync($"api/v1/TransportOffers/{offer.Id}/waitlist", new JoinOfferWaitlistRequest { RequestedSeats = 2 }))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+
+        var deleteResp = await booked1Client.DeleteAsync("api/v1/Account/Profile");
+        deleteResp.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var wait1Notifs = await wait1Client.GetFromJsonAsync<NotificationsResponse>("api/v1/Notifications?page=1&pageSize=20");
+        wait1Notifs!.Items.Should().ContainSingle(n =>
+            n.TemplateKey == "notification.waitlistSeatOpened"
+            && n.LinkUrl == $"/transportoffers/{offer.Id}");
+
+        var wait2Notifs = await wait2Client.GetFromJsonAsync<NotificationsResponse>("api/v1/Notifications?page=1&pageSize=20");
+        wait2Notifs!.Items.Should().NotContain(n => n.TemplateKey == "notification.waitlistSeatOpened");
+
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var entries = await db.OfferWaitlistEntries
+            .IgnoreQueryFilters()
+            .Where(w => w.TransportOfferId == offer.Id)
+            .ToListAsync();
+        entries.Single(e => e.UserId == wait1UserId).NotifiedAt.Should().NotBeNull();
+        entries.Single(e => e.UserId == wait2UserId).NotifiedAt.Should().BeNull();
     }
 }
