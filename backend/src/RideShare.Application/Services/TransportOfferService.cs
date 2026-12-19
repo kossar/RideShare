@@ -487,7 +487,7 @@ public class TransportOfferService : ITransportOfferService
             var acceptedSegments = await _unitOfWork.Transports.GetAcceptedBookedSegmentsForOfferAsync(existing.Id, ct);
             var activeSegments = await _unitOfWork.Transports.GetActiveBookedSegmentsForOfferAsync(existing.Id, ct);
             var protectedSegments = activeSegments.Count > 0 ? activeSegments : acceptedSegments;
-            var previousRemainingSeats = OfferWaitlistNotificationHelper.ComputeOfferRemainingSeats(
+            var previousLegRemainingSeats = MultiStopRouteHelper.ComputeLegRemainingSeats(
                 existing.AvailableSeatCount,
                 activeStopInfos,
                 acceptedSegments);
@@ -704,20 +704,21 @@ public class TransportOfferService : ITransportOfferService
                 ? $"{originCity} → {destCity}"
                 : "your ride";
 
-            var currentRemainingSeats = OfferWaitlistNotificationHelper.ComputeOfferRemainingSeats(
+            var currentLegRemainingSeats = MultiStopRouteHelper.ComputeLegRemainingSeats(
                 existing.AvailableSeatCount,
                 updatedActiveStopInfos,
                 acceptedSegments);
 
             WaitlistDispatchBatch? waitlistBatch = null;
-            if (currentRemainingSeats > previousRemainingSeats)
+            if (OfferWaitlistNotificationHelper.HasAnyLegSeatIncrease(previousLegRemainingSeats, currentLegRemainingSeats))
             {
                 waitlistBatch = await OfferWaitlistNotificationHelper.ClaimWaitlistBatchAsync(
                     _unitOfWork,
                     existing,
                     originCity,
                     destCity,
-                    currentRemainingSeats,
+                    updatedActiveStopInfos,
+                    currentLegRemainingSeats,
                     utcNow,
                     ct);
             }
@@ -1306,10 +1307,26 @@ public class TransportOfferService : ITransportOfferService
         CancellationToken cancellationToken = default)
     {
         var requestedSeats = request?.RequestedSeats ?? OfferWaitlistEntry.MinRequestedSeats;
+        var pickupStopId = request?.PickupStopId;
+        var dropoffStopId = request?.DropoffStopId;
         if (requestedSeats is < OfferWaitlistEntry.MinRequestedSeats or > OfferWaitlistEntry.MaxRequestedSeats)
         {
             return ServiceResult.BadRequest<OfferWaitlistEntryModel>(
                 $"Requested seats must be between {OfferWaitlistEntry.MinRequestedSeats} and {OfferWaitlistEntry.MaxRequestedSeats}.",
+                ApiErrorCode.ValidationFailed);
+        }
+
+        if (pickupStopId == Guid.Empty || dropoffStopId == Guid.Empty)
+        {
+            return ServiceResult.BadRequest<OfferWaitlistEntryModel>(
+                "Stop identifiers must be valid non-empty GUIDs.",
+                ApiErrorCode.ValidationFailed);
+        }
+
+        if (pickupStopId.HasValue && dropoffStopId.HasValue && pickupStopId.Value == dropoffStopId.Value)
+        {
+            return ServiceResult.BadRequest<OfferWaitlistEntryModel>(
+                "PickupStopId and DropoffStopId cannot be the same stop.",
                 ApiErrorCode.ValidationFailed);
         }
 
@@ -1339,11 +1356,30 @@ public class TransportOfferService : ITransportOfferService
 
                 var routeData = await _unitOfWork.TransportOffers.GetRouteDataForBookingAsync(offer.Id, ct);
                 var stops = routeData?.Stops ?? [];
+                var (boardIndex, alightIndex, segmentError) = MultiStopRouteHelper.ResolveSegmentBounds(
+                    stops,
+                    pickupStopId,
+                    dropoffStopId);
+                if (segmentError != SegmentResolutionError.None)
+                {
+                    var segmentMessage = segmentError switch
+                    {
+                        SegmentResolutionError.PickupStopNotFound => "Selected pickup stop was not found on this ride offer.",
+                        SegmentResolutionError.DropoffStopNotFound => "Selected drop-off stop was not found on this ride offer.",
+                        _ => "Pickup stop must come before drop-off stop along the route."
+                    };
+                    return ServiceResult.BadRequest<OfferWaitlistEntryModel>(segmentMessage, ApiErrorCode.ValidationFailed);
+                }
+
                 var acceptedSegments = await _unitOfWork.Transports.GetAcceptedBookedSegmentsForOfferAsync(offer.Id, ct);
-                var remainingSeatCount = OfferWaitlistNotificationHelper.ComputeOfferRemainingSeats(
+                var legRemainingSeats = MultiStopRouteHelper.ComputeLegRemainingSeats(
                     offer.AvailableSeatCount,
                     stops,
                     acceptedSegments);
+                var remainingSeatCount = MultiStopRouteHelper.GetSegmentRemainingSeats(
+                    legRemainingSeats,
+                    boardIndex,
+                    alightIndex);
 
                 if (remainingSeatCount > 0 && requestedSeats <= remainingSeatCount)
                 {
@@ -1376,7 +1412,7 @@ public class TransportOfferService : ITransportOfferService
                     return postLockBlockFailure;
                 }
 
-                var entry = OfferWaitlistEntry.Create(offer.Id, userId, requestedSeats);
+                var entry = OfferWaitlistEntry.Create(offer.Id, userId, requestedSeats, pickupStopId, dropoffStopId);
                 _unitOfWork.OfferWaitlists.Add(entry);
                 await _unitOfWork.SaveChangesAsync(ct);
 
@@ -1386,6 +1422,8 @@ public class TransportOfferService : ITransportOfferService
                     TransportOfferId = entry.TransportOfferId,
                     UserId = entry.UserId,
                     RequestedSeats = entry.RequestedSeats,
+                    PickupStopId = entry.PickupStopId,
+                    DropoffStopId = entry.DropoffStopId,
                     CreatedAt = entry.CreatedAt
                 });
             }, cancellationToken);

@@ -3013,6 +3013,10 @@ export interface components {
         "RideShare.Application.DTOs.TransportOffer.JoinOfferWaitlistRequest": {
             /** Format: int32 */
             requestedSeats: number;
+            /** Format: uuid */
+            pickupStopId?: string | null;
+            /** Format: uuid */
+            dropoffStopId?: string | null;
         };
         "RideShare.Application.DTOs.TransportOffer.OfferWaitlistEntryModel": {
             /** Format: uuid */
@@ -3023,6 +3027,10 @@ export interface components {
             userId: string;
             /** Format: int32 */
             requestedSeats: number;
+            /** Format: uuid */
+            pickupStopId?: string | null;
+            /** Format: uuid */
+            dropoffStopId?: string | null;
             /** Format: date-time */
             createdAt: string;
         };

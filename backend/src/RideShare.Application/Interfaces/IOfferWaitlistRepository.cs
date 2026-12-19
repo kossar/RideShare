@@ -1,3 +1,4 @@
+using RideShare.Application.Helpers;
 using RideShare.Domain.Entities;
 
 namespace RideShare.Application.Interfaces;
@@ -7,7 +8,8 @@ public sealed record WaitlistNotificationRecipient(
     string? Email,
     string FullName,
     string? PreferredLocale,
-    int RequestedSeats);
+    int RequestedSeats,
+    int RemainingSeats);
 
 public interface IOfferWaitlistRepository
 {
@@ -24,7 +26,8 @@ public interface IOfferWaitlistRepository
     Task<IReadOnlyList<WaitlistNotificationRecipient>> ClaimEligibleEntriesForNotificationAsync(
         Guid transportOfferId,
         Guid offerOwnerUserId,
-        int remainingSeats,
+        IReadOnlyList<RouteStopInfo> orderedStops,
+        int[] legRemainingSeats,
         DateTime utcNow,
         CancellationToken cancellationToken = default);
 
@@ -71,7 +74,8 @@ public sealed class NullOfferWaitlistRepository : IOfferWaitlistRepository
     public Task<IReadOnlyList<WaitlistNotificationRecipient>> ClaimEligibleEntriesForNotificationAsync(
         Guid transportOfferId,
         Guid offerOwnerUserId,
-        int remainingSeats,
+        IReadOnlyList<RouteStopInfo> orderedStops,
+        int[] legRemainingSeats,
         DateTime utcNow,
         CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<WaitlistNotificationRecipient>>([]);

@@ -13,7 +13,6 @@ public sealed record WaitlistDispatchBatch(
     string OriginCity,
     string DestinationCity,
     DateTime StartAtUtc,
-    int RemainingSeats,
     IReadOnlyList<WaitlistNotificationRecipient> Recipients);
 
 public static class OfferWaitlistNotificationHelper
@@ -31,16 +30,46 @@ public static class OfferWaitlistNotificationHelper
         return legRemaining.Length > 0 ? legRemaining.Min() : Math.Max(0, availableSeatCount);
     }
 
+    public static bool HasAnyLegSeatIncrease(
+        int[] previousLegRemainingSeats,
+        int[] currentLegRemainingSeats)
+    {
+        if (currentLegRemainingSeats.Length == 0)
+        {
+            return false;
+        }
+
+        if (previousLegRemainingSeats.Length != currentLegRemainingSeats.Length)
+        {
+            return currentLegRemainingSeats.Any(seats => seats > 0);
+        }
+
+        for (var i = 0; i < currentLegRemainingSeats.Length; i++)
+        {
+            if (currentLegRemainingSeats[i] > previousLegRemainingSeats[i])
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     public static async Task<WaitlistDispatchBatch?> ClaimWaitlistBatchAsync(
         IUnitOfWork unitOfWork,
         TransportOffer offer,
         string originCity,
         string destinationCity,
-        int currentRemainingSeats,
+        IReadOnlyList<RouteStopInfo> orderedStops,
+        int[] currentLegRemainingSeats,
         DateTime utcNow,
         CancellationToken cancellationToken)
     {
-        if (!offer.IsAd || offer.IsDeleted || offer.StartAt <= utcNow || currentRemainingSeats <= 0)
+        if (!offer.IsAd
+            || offer.IsDeleted
+            || offer.StartAt <= utcNow
+            || currentLegRemainingSeats.Length == 0
+            || currentLegRemainingSeats.Max() <= 0)
         {
             return null;
         }
@@ -48,7 +77,8 @@ public static class OfferWaitlistNotificationHelper
         var recipients = await unitOfWork.OfferWaitlists.ClaimEligibleEntriesForNotificationAsync(
             offer.Id,
             offer.UserId,
-            currentRemainingSeats,
+            orderedStops,
+            currentLegRemainingSeats,
             utcNow,
             cancellationToken);
 
@@ -62,7 +92,6 @@ public static class OfferWaitlistNotificationHelper
             originCity.Trim(),
             destinationCity.Trim(),
             DateTime.SpecifyKind(offer.StartAt, DateTimeKind.Utc),
-            currentRemainingSeats,
             recipients);
     }
 
@@ -76,20 +105,20 @@ public static class OfferWaitlistNotificationHelper
             return;
         }
 
-        var template = new NotificationTemplate(
-            NotificationContentKey.WaitlistSeatOpened,
-            new Dictionary<string, string>
-            {
-                ["originCity"] = batch.OriginCity,
-                ["destinationCity"] = batch.DestinationCity,
-                ["startAtUtc"] = batch.StartAtUtc.ToString("O", CultureInfo.InvariantCulture),
-                ["remainingSeats"] = batch.RemainingSeats.ToString(CultureInfo.InvariantCulture)
-            });
-
+        var startAtIso = batch.StartAtUtc.ToString("O", CultureInfo.InvariantCulture);
         var linkUrl = $"/transportoffers/{batch.OfferId}";
         var payloads = new List<NotificationRecipientPayload>(batch.Recipients.Count);
         foreach (var recipient in batch.Recipients)
         {
+            var template = new NotificationTemplate(
+                NotificationContentKey.WaitlistSeatOpened,
+                new Dictionary<string, string>
+                {
+                    ["originCity"] = batch.OriginCity,
+                    ["destinationCity"] = batch.DestinationCity,
+                    ["startAtUtc"] = startAtIso,
+                    ["remainingSeats"] = recipient.RemainingSeats.ToString(CultureInfo.InvariantCulture)
+                });
             var rendered = NotificationLocalizer.Render(template, recipient.PreferredLocale);
             payloads.Add(new NotificationRecipientPayload(
                 recipient.UserId,

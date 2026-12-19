@@ -558,4 +558,271 @@ public class OfferWaitlistIntegrationTests : IClassFixture<RideShareWebApplicati
         wait1Dto2.IsOnWaitlist.Should().BeTrue();
         wait1Dto2.WaitlistRequestedSeats.Should().Be(2);
     }
+
+    [Fact]
+    public async Task Waitlist_MultiStopCancellation_NotifiesReopenedSegmentWhileOtherLegRemainsFull()
+    {
+        var (factory, timeProvider) = CreateConfiguredFactory();
+        using var _ = factory;
+        var startAt = DateTime.UtcNow.AddDays(3);
+        timeProvider.SetUtcNow(startAt.AddDays(-3));
+
+        using var anonClient = factory.CreateClient();
+        var (driverToken, _) = await RegisterAsync(factory, anonClient, "wl-seg-cancel-driver@test.ee", "Driver");
+        var (bookedLeg0Token, _) = await RegisterAsync(factory, anonClient, "wl-seg-cancel-b0@test.ee", "Booked0");
+        var (bookedLeg1Token, _) = await RegisterAsync(factory, anonClient, "wl-seg-cancel-b1@test.ee", "Booked1");
+        var (waitLeg1Token, _) = await RegisterAsync(factory, anonClient, "wl-seg-cancel-w1@test.ee", "WaitLeg1");
+        var (waitLeg0Token, _) = await RegisterAsync(factory, anonClient, "wl-seg-cancel-w0@test.ee", "WaitLeg0");
+        var (waitFullToken, _) = await RegisterAsync(factory, anonClient, "wl-seg-cancel-wf@test.ee", "WaitFull");
+        var (lateJoinerToken, _) = await RegisterAsync(factory, anonClient, "wl-seg-cancel-late@test.ee", "Late");
+
+        using var driverClient = CreateAuthenticatedClient(factory, driverToken);
+        using var bookedLeg0Client = CreateAuthenticatedClient(factory, bookedLeg0Token);
+        using var bookedLeg1Client = CreateAuthenticatedClient(factory, bookedLeg1Token);
+        using var waitLeg1Client = CreateAuthenticatedClient(factory, waitLeg1Token);
+        using var waitLeg0Client = CreateAuthenticatedClient(factory, waitLeg0Token);
+        using var waitFullClient = CreateAuthenticatedClient(factory, waitFullToken);
+        using var lateJoinerClient = CreateAuthenticatedClient(factory, lateJoinerToken);
+
+        // Tallinn -> Paide -> Tartu (3 seats)
+        var offerResp = await driverClient.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1" },
+            StopLocations =
+            [
+                new StopLocationModel { OrderIndex = 1, City = "Paide", EstimatedOffsetMinutes = 60 }
+            ],
+            Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "553AAA" },
+            AvailableSeatCount = 3,
+            Price = 15,
+            AcceptedPaymentMethods = ["Cash"],
+            IsAd = true,
+            StartAt = startAt
+        });
+        offerResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var offer = (await offerResp.Content.ReadFromJsonAsync<TransportOfferModel>())!;
+        var paideStopId = offer.StopLocations!.Single().Id!.Value;
+
+        // Fill Leg 0 (Tallinn -> Paide) and Leg 1 (Paide -> Tartu) -> [0, 0]
+        var leg0Req = await bookedLeg0Client.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offer.Id}",
+            new RequestForOfferRequest { PersonCount = 3, Price = 24, DropoffStopId = paideStopId });
+        leg0Req.StatusCode.Should().Be(HttpStatusCode.Created);
+        var leg0Match = (await leg0Req.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        (await driverClient.PostAsJsonAsync($"api/v1/Transports/{leg0Match.Id}/accept", new { }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var leg1Req = await bookedLeg1Client.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offer.Id}",
+            new RequestForOfferRequest { PersonCount = 3, Price = 24, PickupStopId = paideStopId });
+        leg1Req.StatusCode.Should().Be(HttpStatusCode.Created);
+        var leg1Match = (await leg1Req.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        (await driverClient.PostAsJsonAsync($"api/v1/Transports/{leg1Match.Id}/accept", new { }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Invalid segment bounds rejected with 400
+        (await waitLeg1Client.PostAsJsonAsync(
+            $"api/v1/TransportOffers/{offer.Id}/waitlist",
+            new JoinOfferWaitlistRequest { RequestedSeats = 1, PickupStopId = Guid.NewGuid() }))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await waitLeg1Client.PostAsJsonAsync(
+            $"api/v1/TransportOffers/{offer.Id}/waitlist",
+            new JoinOfferWaitlistRequest { RequestedSeats = 1, PickupStopId = paideStopId, DropoffStopId = paideStopId }))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        // Join segment-scoped waitlists: Leg 1 (2 seats), Leg 0 (1 seat), Full route (1 seat)
+        var joinLeg1Resp = await waitLeg1Client.PostAsJsonAsync(
+            $"api/v1/TransportOffers/{offer.Id}/waitlist",
+            new JoinOfferWaitlistRequest { RequestedSeats = 2, PickupStopId = paideStopId });
+        joinLeg1Resp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var joinLeg1Entry = await joinLeg1Resp.Content.ReadFromJsonAsync<OfferWaitlistEntryModel>();
+        joinLeg1Entry!.PickupStopId.Should().Be(paideStopId);
+        joinLeg1Entry.DropoffStopId.Should().BeNull();
+
+        (await waitLeg0Client.PostAsJsonAsync(
+            $"api/v1/TransportOffers/{offer.Id}/waitlist",
+            new JoinOfferWaitlistRequest { RequestedSeats = 1, DropoffStopId = paideStopId }))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+
+        (await waitFullClient.PostAsJsonAsync(
+            $"api/v1/TransportOffers/{offer.Id}/waitlist",
+            new JoinOfferWaitlistRequest { RequestedSeats = 1 }))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+
+        // Cancel Leg 1 booking: leg remaining goes [0, 0] -> [0, 3] while Leg 0 stays 0
+        var cancelLeg1Resp = await bookedLeg1Client.PostAsJsonAsync(
+            $"api/v1/Transports/{leg1Match.Id}/cancel",
+            new CancelTransportRequest { Reason = "Changed plans" });
+        cancelLeg1Resp.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // WaitLeg1 is notified with 3 seats opened; WaitLeg0 and WaitFull remain unnotified
+        var waitLeg1Notifs = await waitLeg1Client.GetFromJsonAsync<NotificationsResponse>("api/v1/Notifications?page=1&pageSize=20");
+        waitLeg1Notifs!.Items.Should().ContainSingle(n =>
+            n.TemplateKey == "notification.waitlistSeatOpened"
+            && n.LinkUrl == $"/transportoffers/{offer.Id}"
+            && n.Body.Contains("3 seats", StringComparison.OrdinalIgnoreCase));
+
+        var waitLeg0NotifsBefore = await waitLeg0Client.GetFromJsonAsync<NotificationsResponse>("api/v1/Notifications?page=1&pageSize=20");
+        waitLeg0NotifsBefore!.Items.Should().NotContain(n => n.TemplateKey == "notification.waitlistSeatOpened");
+
+        var waitFullNotifsBefore = await waitFullClient.GetFromJsonAsync<NotificationsResponse>("api/v1/Notifications?page=1&pageSize=20");
+        waitFullNotifsBefore!.Items.Should().NotContain(n => n.TemplateKey == "notification.waitlistSeatOpened");
+
+        // Joining waitlist for reopened Leg 1 now conflicts (seats available), while Leg 0 still allows joining
+        (await lateJoinerClient.PostAsJsonAsync(
+            $"api/v1/TransportOffers/{offer.Id}/waitlist",
+            new JoinOfferWaitlistRequest { RequestedSeats = 2, PickupStopId = paideStopId }))
+            .StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        // Cancel Leg 0 booking: leg remaining goes [0, 3] -> [3, 3]
+        var cancelLeg0Resp = await bookedLeg0Client.PostAsJsonAsync(
+            $"api/v1/Transports/{leg0Match.Id}/cancel",
+            new CancelTransportRequest { Reason = "Also cancelled" });
+        cancelLeg0Resp.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var waitLeg0NotifsAfter = await waitLeg0Client.GetFromJsonAsync<NotificationsResponse>("api/v1/Notifications?page=1&pageSize=20");
+        waitLeg0NotifsAfter!.Items.Should().ContainSingle(n => n.TemplateKey == "notification.waitlistSeatOpened");
+
+        var waitFullNotifsAfter = await waitFullClient.GetFromJsonAsync<NotificationsResponse>("api/v1/Notifications?page=1&pageSize=20");
+        waitFullNotifsAfter!.Items.Should().ContainSingle(n => n.TemplateKey == "notification.waitlistSeatOpened");
+
+        // WaitLeg1 is not notified a second time
+        var waitLeg1NotifsAfter = await waitLeg1Client.GetFromJsonAsync<NotificationsResponse>("api/v1/Notifications?page=1&pageSize=20");
+        waitLeg1NotifsAfter!.Items.Count(n => n.TemplateKey == "notification.waitlistSeatOpened").Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Waitlist_MultiStopCapacityIncrease_NotifiesReopenedSegmentWhenOtherLegIsTighter()
+    {
+        var (factory, timeProvider) = CreateConfiguredFactory();
+        using var _ = factory;
+        var startAt = DateTime.UtcNow.AddDays(3);
+        timeProvider.SetUtcNow(startAt.AddDays(-3));
+
+        using var anonClient = factory.CreateClient();
+        var (driverToken, _) = await RegisterAsync(factory, anonClient, "wl-seg-upd-driver@test.ee", "Driver");
+        var (bookedLeg0Token, _) = await RegisterAsync(factory, anonClient, "wl-seg-upd-b0@test.ee", "Booked0");
+        var (bookedLeg1Token, _) = await RegisterAsync(factory, anonClient, "wl-seg-upd-b1@test.ee", "Booked1");
+        var (waitLeg1Token, _) = await RegisterAsync(factory, anonClient, "wl-seg-upd-w1@test.ee", "WaitLeg1");
+        var (waitLeg0Token, _) = await RegisterAsync(factory, anonClient, "wl-seg-upd-w0@test.ee", "WaitLeg0");
+
+        using var driverClient = CreateAuthenticatedClient(factory, driverToken);
+        using var bookedLeg0Client = CreateAuthenticatedClient(factory, bookedLeg0Token);
+        using var bookedLeg1Client = CreateAuthenticatedClient(factory, bookedLeg1Token);
+        using var waitLeg1Client = CreateAuthenticatedClient(factory, waitLeg1Token);
+        using var waitLeg0Client = CreateAuthenticatedClient(factory, waitLeg0Token);
+
+        // Tallinn -> Paide -> Tartu (3 seats)
+        var offerResp = await driverClient.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1" },
+            StopLocations =
+            [
+                new StopLocationModel { OrderIndex = 1, City = "Paide", EstimatedOffsetMinutes = 60 }
+            ],
+            Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "553BBB" },
+            AvailableSeatCount = 3,
+            Price = 15,
+            AcceptedPaymentMethods = ["Cash"],
+            IsAd = true,
+            StartAt = startAt
+        });
+        offerResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var offer = (await offerResp.Content.ReadFromJsonAsync<TransportOfferModel>())!;
+        var paideStop = offer.StopLocations!.Single();
+        var paideStopId = paideStop.Id!.Value;
+
+        // Leg 0 booked for 3 seats (remaining 0), Leg 1 booked for 2 seats (remaining 1) -> [0, 1]
+        var leg0Req = await bookedLeg0Client.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offer.Id}",
+            new RequestForOfferRequest { PersonCount = 3, Price = 24, DropoffStopId = paideStopId });
+        leg0Req.StatusCode.Should().Be(HttpStatusCode.Created);
+        var leg0Match = (await leg0Req.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        (await driverClient.PostAsJsonAsync($"api/v1/Transports/{leg0Match.Id}/accept", new { }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var leg1Req = await bookedLeg1Client.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offer.Id}",
+            new RequestForOfferRequest { PersonCount = 2, Price = 16, PickupStopId = paideStopId });
+        leg1Req.StatusCode.Should().Be(HttpStatusCode.Created);
+        var leg1Match = (await leg1Req.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        (await driverClient.PostAsJsonAsync($"api/v1/Transports/{leg1Match.Id}/accept", new { }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Both wait for 2 seats on their respective legs
+        (await waitLeg1Client.PostAsJsonAsync(
+            $"api/v1/TransportOffers/{offer.Id}/waitlist",
+            new JoinOfferWaitlistRequest { RequestedSeats = 2, PickupStopId = paideStopId }))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+        (await waitLeg0Client.PostAsJsonAsync(
+            $"api/v1/TransportOffers/{offer.Id}/waitlist",
+            new JoinOfferWaitlistRequest { RequestedSeats = 2, DropoffStopId = paideStopId }))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+
+        // Increase capacity 3 -> 4: leg remaining goes [0, 1] -> [1, 2]
+        // Global min is 1 (< 2), but Leg 1 now has 2 seats so WaitLeg1 must be notified while WaitLeg0 waits
+        var update1Resp = await driverClient.PutAsJsonAsync($"api/v1/TransportOffers/{offer.Id}", new UpdateTransportOfferRequest
+        {
+            Id = offer.Id,
+            StartLocationId = offer.StartLocationId,
+            DestinationLocationId = offer.DestinationLocationId,
+            StopLocations =
+            [
+                new StopLocationModel
+                {
+                    Id = paideStopId,
+                    OrderIndex = paideStop.OrderIndex,
+                    City = paideStop.City,
+                    EstimatedOffsetMinutes = paideStop.EstimatedOffsetMinutes
+                }
+            ],
+            VehicleId = offer.VehicleId,
+            AvailableSeatCount = 4,
+            Price = offer.Price,
+            AcceptedPaymentMethods = offer.AcceptedPaymentMethods,
+            StartAt = startAt
+        });
+        update1Resp.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var waitLeg1Notifs = await waitLeg1Client.GetFromJsonAsync<NotificationsResponse>("api/v1/Notifications?page=1&pageSize=20");
+        waitLeg1Notifs!.Items.Should().ContainSingle(n =>
+            n.TemplateKey == "notification.waitlistSeatOpened"
+            && n.LinkUrl == $"/transportoffers/{offer.Id}"
+            && n.Body.Contains("2 seats", StringComparison.OrdinalIgnoreCase));
+
+        var waitLeg0NotifsBefore = await waitLeg0Client.GetFromJsonAsync<NotificationsResponse>("api/v1/Notifications?page=1&pageSize=20");
+        waitLeg0NotifsBefore!.Items.Should().NotContain(n => n.TemplateKey == "notification.waitlistSeatOpened");
+
+        // Increase capacity 4 -> 5: leg remaining goes [1, 2] -> [2, 3] -> WaitLeg0 is now notified
+        var update2Resp = await driverClient.PutAsJsonAsync($"api/v1/TransportOffers/{offer.Id}", new UpdateTransportOfferRequest
+        {
+            Id = offer.Id,
+            StartLocationId = offer.StartLocationId,
+            DestinationLocationId = offer.DestinationLocationId,
+            StopLocations =
+            [
+                new StopLocationModel
+                {
+                    Id = paideStopId,
+                    OrderIndex = paideStop.OrderIndex,
+                    City = paideStop.City,
+                    EstimatedOffsetMinutes = paideStop.EstimatedOffsetMinutes
+                }
+            ],
+            VehicleId = offer.VehicleId,
+            AvailableSeatCount = 5,
+            Price = offer.Price,
+            AcceptedPaymentMethods = offer.AcceptedPaymentMethods,
+            StartAt = startAt
+        });
+        update2Resp.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var waitLeg0NotifsAfter = await waitLeg0Client.GetFromJsonAsync<NotificationsResponse>("api/v1/Notifications?page=1&pageSize=20");
+        waitLeg0NotifsAfter!.Items.Should().ContainSingle(n => n.TemplateKey == "notification.waitlistSeatOpened");
+
+        var waitLeg1NotifsAfter = await waitLeg1Client.GetFromJsonAsync<NotificationsResponse>("api/v1/Notifications?page=1&pageSize=20");
+        waitLeg1NotifsAfter!.Items.Count(n => n.TemplateKey == "notification.waitlistSeatOpened").Should().Be(1);
+    }
 }

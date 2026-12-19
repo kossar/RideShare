@@ -274,6 +274,26 @@ public class AppDbContext : IdentityDbContext<
             .OnDelete(DeleteBehavior.Restrict);
 
         builder.Entity<OfferWaitlistEntry>()
+            .HasOne(w => w.PickupStop)
+            .WithMany()
+            .HasForeignKey(w => w.PickupStopId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.Entity<OfferWaitlistEntry>()
+            .HasOne(w => w.DropoffStop)
+            .WithMany()
+            .HasForeignKey(w => w.DropoffStopId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.Entity<OfferWaitlistEntry>()
+            .HasIndex(w => w.PickupStopId, "IX_OfferWaitlistEntries_PickupStopId")
+            .HasFilter("\"PickupStopId\" IS NOT NULL");
+
+        builder.Entity<OfferWaitlistEntry>()
+            .HasIndex(w => w.DropoffStopId, "IX_OfferWaitlistEntries_DropoffStopId")
+            .HasFilter("\"DropoffStopId\" IS NOT NULL");
+
+        builder.Entity<OfferWaitlistEntry>()
             .HasIndex(
                 w => new { w.TransportOfferId, w.UserId },
                 "IX_OfferWaitlistEntries_Active_Offer_User")

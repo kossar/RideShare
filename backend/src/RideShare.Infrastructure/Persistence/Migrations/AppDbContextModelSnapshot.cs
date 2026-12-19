@@ -392,6 +392,9 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                     b.Property<DateTime?>("DeletedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<Guid?>("DropoffStopId")
+                        .HasColumnType("uuid");
+
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("boolean");
 
@@ -400,6 +403,9 @@ namespace RideShare.Infrastructure.Persistence.Migrations
 
                     b.Property<DateTime?>("NotifiedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("PickupStopId")
+                        .HasColumnType("uuid");
 
                     b.Property<int>("RequestedSeats")
                         .HasColumnType("integer");
@@ -416,7 +422,13 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                         .IsUnique()
                         .HasFilter("\"IsDeleted\" = false AND \"NotifiedAt\" IS NULL");
 
+                    b.HasIndex(new[] { "DropoffStopId" }, "IX_OfferWaitlistEntries_DropoffStopId")
+                        .HasFilter("\"DropoffStopId\" IS NOT NULL");
+
                     b.HasIndex(new[] { "TransportOfferId", "IsDeleted", "NotifiedAt", "RequestedSeats" }, "IX_OfferWaitlistEntries_Offer_Active_Seats");
+
+                    b.HasIndex(new[] { "PickupStopId" }, "IX_OfferWaitlistEntries_PickupStopId")
+                        .HasFilter("\"PickupStopId\" IS NOT NULL");
 
                     b.HasIndex(new[] { "UserId", "IsDeleted", "NotifiedAt" }, "IX_OfferWaitlistEntries_User_Active");
 
@@ -1713,6 +1725,16 @@ namespace RideShare.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("RideShare.Domain.Entities.OfferWaitlistEntry", b =>
                 {
+                    b.HasOne("RideShare.Domain.Entities.TransportOfferStop", "DropoffStop")
+                        .WithMany()
+                        .HasForeignKey("DropoffStopId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("RideShare.Domain.Entities.TransportOfferStop", "PickupStop")
+                        .WithMany()
+                        .HasForeignKey("PickupStopId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("RideShare.Domain.Entities.TransportOffer", "TransportOffer")
                         .WithMany("WaitlistEntries")
                         .HasForeignKey("TransportOfferId")
@@ -1724,6 +1746,10 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.Navigation("DropoffStop");
+
+                    b.Navigation("PickupStop");
 
                     b.Navigation("TransportOffer");
 
